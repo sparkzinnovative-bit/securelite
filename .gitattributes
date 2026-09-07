@@ -1,0 +1,37 @@
+# Normalize line endings.
+#
+# Everything text is stored as LF in the repository regardless of the platform
+# it was authored on. This keeps diffs honest when the same files are edited in
+# the WordPress plugins folder on Windows and synced back here, and LF is what
+# WordPress.org expects inside a distributed plugin zip.
+* text=auto eol=lf
+
+# Explicit for the file types in this project.
+*.php   text eol=lf
+*.js    text eol=lf
+*.css   text eol=lf
+*.txt   text eol=lf
+*.md    text eol=lf
+*.pot   text eol=lf
+*.po    text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.htaccess text eol=lf
+
+# Windows-only helpers must keep CRLF or they can fail to run.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# Binary — never touch these.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.zip   binary
+*.mo    binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary

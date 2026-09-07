@@ -1,0 +1,94 @@
+<?php
+/**
+ * Main plugin orchestrator (singleton).
+ *
+ * @package SecureLite
+ */
+
+namespace SecureLite;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class Plugin {
+
+	/** @var Plugin */
+	private static $instance;
+
+	/** @var array */
+	public $settings;
+
+	public static function instance() {
+		if ( ! self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	private function __construct() {
+		$this->settings = get_option( 'securelite_settings', array() );
+		$this->boot();
+	}
+
+	/**
+	 * Wire up modules.
+	 */
+	private function boot() {
+		if ( empty( $this->settings['enabled'] ) ) {
+			return;
+		}
+
+		// Rate limiting runs first so abusive requests are dropped before any
+		// of the heavier work below.
+		if ( securelite_setting( 'rate_limit', 1 ) ) {
+			( new Rate_Limiter() )->hooks();
+		}
+
+		// Always-on collection + cloud transport.
+		( new Signal_Collector() )->hooks();
+		( new Rest_Client() )->hooks();
+
+		// Hardening modules (toggleable).
+		if ( ! empty( $this->settings['login_protection'] ) ) {
+			( new Enforcer() )->hooks();
+		}
+		if ( ! empty( $this->settings['hide_login'] ) ) {
+			( new Login_Url() )->hooks();
+		}
+		if ( ! empty( $this->settings['two_factor'] ) ) {
+			( new Two_Factor() )->hooks();
+		}
+		if ( ! empty( $this->settings['file_integrity'] ) ) {
+			( new File_Integrity() )->hooks();
+		}
+		if ( ! empty( $this->settings['firewall'] ) ) {
+			( new Firewall() )->hooks();
+		}
+		if ( securelite_setting( 'malware_scan', 1 ) ) {
+			( new Malware_Scanner() )->hooks();
+		}
+
+		( new Posture() )->hooks();
+
+		// Admin UI + admin-approved hardening actions.
+		if ( is_admin() ) {
+			( new Admin() )->hooks();
+			( new Hardening() )->hooks();
+			( new Post_Hack() )->hooks();
+			( new Verification() )->hooks();
+		}
+
+		// Capture baseline once after activation, on first admin load.
+		if ( get_option( 'securelite_needs_baseline' ) ) {
+			add_action(
+				'admin_init',
+				function () {
+					( new File_Integrity() )->capture_baseline();
+					( new Posture() )->run_scan();
+					delete_option( 'securelite_needs_baseline' );
+				}
+			);
+		}
+	}
+}

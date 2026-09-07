@@ -1,0 +1,21 @@
+# Build artifacts — release zips are produced, never committed.
+*.zip
+
+# Local environment
+.env
+*.log
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Never commit a WordPress config or its backups.
+wp-config.php
+*.securelite-bak-*
+
+# NOTE: securelite-test.php is deliberately NOT ignored. It is the black-box
+# test harness and belongs in history — exclude it when building the release
+# zip instead, not from version control.

@@ -1,0 +1,286 @@
+<?php
+/**
+ * Hardening — server-level protections the plugin applies on the admin's
+ * explicit approval. Writing to .htaccess can affect how the site is served,
+ * so it is NEVER done automatically: the admin reviews the exact rules on the
+ * dashboard and clicks "Apply". Every write is capability- and nonce-gated.
+ *
+ * Current protection: the uploads directory .htaccess —
+ *   - Options -Indexes           (no directory listing)
+ *   - deny execution of PHP      (neutralizes malicious file drops)
+ *
+ * @package SecureLite
+ */
+
+namespace SecureLite;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class Hardening {
+
+	/** Marker used for the managed # BEGIN / # END block. */
+	const MARKER = 'SecureLite Uploads Protection';
+
+	public function hooks() {
+		add_action( 'admin_post_securelite_apply_htaccess', array( $this, 'handle_apply' ) );
+		add_action( 'admin_post_securelite_revert_htaccess', array( $this, 'handle_revert' ) );
+		add_action( 'admin_post_securelite_posture_fix', array( $this, 'handle_posture_fix' ) );
+		add_action( 'update_option_securelite_settings', array( $this, 'on_settings_update' ), 10, 2 );
+	}
+
+	/**
+	 * When the "allow file editor" toggle changes, write the matching define to
+	 * wp-config.php so the WordPress file editor is actually enabled/disabled.
+	 *
+	 * @param mixed $old Old settings.
+	 * @param mixed $new New settings.
+	 */
+	public function on_settings_update( $old, $new ) {
+		$old_allow = is_array( $old ) && ! empty( $old['allow_file_edit'] );
+		$new_allow = is_array( $new ) && ! empty( $new['allow_file_edit'] );
+		if ( $old_allow === $new_allow ) {
+			return;
+		}
+		// allow == true  -> DISALLOW_FILE_EDIT false (editor on)
+		// allow == false -> DISALLOW_FILE_EDIT true  (editor off, hardened)
+		$this->define_in_wp_config( 'DISALLOW_FILE_EDIT', $new_allow ? false : true );
+		( new Posture() )->run_scan();
+	}
+
+	/**
+	 * One-click fix for a posture finding, then re-scan.
+	 */
+	public function handle_posture_fix() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-agent' ) );
+		}
+		check_admin_referer( 'securelite_posture_fix' );
+		$fix    = isset( $_POST['fix'] ) ? sanitize_key( wp_unslash( $_POST['fix'] ) ) : '';
+		$status = 'error';
+		$msg    = '';
+
+		if ( 'file_edit' === $fix ) {
+			$res = $this->define_in_wp_config( 'DISALLOW_FILE_EDIT', true );
+			if ( is_wp_error( $res ) ) {
+				$msg = $res->get_error_message();
+			} else {
+				$status = 'fixed';
+			}
+		} elseif ( 'xmlrpc' === $fix ) {
+			$o                     = get_option( 'securelite_settings', array() );
+			$o['block_xmlrpc']     = 1;
+			$o['login_protection'] = 1;
+			update_option( 'securelite_settings', $o );
+			$status = 'fixed';
+		}
+
+		// Re-run posture so the score updates immediately.
+		( new Posture() )->run_scan();
+
+		if ( '' !== $msg ) {
+			set_transient( 'securelite_htaccess_msg', $msg, 60 );
+		}
+		wp_safe_redirect( add_query_arg( array( 'page' => 'securelite', 'sl_htaccess' => $status ), admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	/**
+	 * Add or update a define() in wp-config.php (backs up first).
+	 *
+	 * @param string $name  Constant name.
+	 * @param bool   $value Boolean value.
+	 * @return true|\WP_Error
+	 */
+	public function define_in_wp_config( $name, $value ) {
+		$path = '';
+		if ( file_exists( ABSPATH . 'wp-config.php' ) ) {
+			$path = ABSPATH . 'wp-config.php';
+		} elseif ( file_exists( dirname( ABSPATH ) . '/wp-config.php' ) && ! file_exists( dirname( ABSPATH ) . '/wp-settings.php' ) ) {
+			$path = dirname( ABSPATH ) . '/wp-config.php';
+		}
+		if ( '' === $path || ! is_writable( $path ) ) {
+			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — add the define manually.', 'securelite-agent' ) );
+		}
+		$content = file_get_contents( $path );
+		if ( false === $content ) {
+			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-agent' ) );
+		}
+		@copy( $path, $path . '.securelite-bak-' . gmdate( 'YmdHis' ) );
+
+		$literal = $value ? 'true' : 'false';
+		$line    = "define( '" . $name . "', " . $literal . " );";
+		$pattern = '/define\(\s*([\'"])' . preg_quote( $name, '/' ) . '\1\s*,\s*[^)]*\)\s*;/';
+
+		if ( preg_match( $pattern, $content ) ) {
+			$content = preg_replace( $pattern, $line, $content, 1 );
+		} else {
+			// Insert before the "stop editing" marker, else after the opening tag.
+			$marker = "/* That's all, stop editing!";
+			if ( false !== strpos( $content, $marker ) ) {
+				$content = str_replace( $marker, $line . "\n\n" . $marker, $content );
+			} else {
+				$content = preg_replace( '/^<\?php\s*/', "<?php\n" . $line . "\n", $content, 1 );
+			}
+		}
+
+		if ( false === file_put_contents( $path, $content ) ) {
+			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-agent' ) );
+		}
+		return true;
+	}
+
+	/* ------------------------------------------------------------------ paths */
+
+	private function uploads_basedir() {
+		$u = wp_get_upload_dir();
+		return ( ! empty( $u['basedir'] ) ) ? $u['basedir'] : '';
+	}
+
+	/**
+	 * Full path to the uploads .htaccess.
+	 *
+	 * @return string Empty string if uploads dir can't be resolved.
+	 */
+	public function htaccess_path() {
+		$base = $this->uploads_basedir();
+		return $base ? trailingslashit( $base ) . '.htaccess' : '';
+	}
+
+	/**
+	 * The exact lines we manage. Shown to the admin before they approve.
+	 *
+	 * @return string[]
+	 */
+	public function rules() {
+		return array(
+			'Options -Indexes',
+			'<FilesMatch "\.(?i:php|phtml|php[0-9]|pht|phar)$">',
+			'    Require all denied',
+			'</FilesMatch>',
+		);
+	}
+
+	/* --------------------------------------------------------------- status */
+
+	/**
+	 * Is our managed block currently present in the uploads .htaccess?
+	 *
+	 * @return bool
+	 */
+	public function is_protected() {
+		$path = $this->htaccess_path();
+		if ( ! $path || ! file_exists( $path ) ) {
+			return false;
+		}
+		$content = @file_get_contents( $path );
+		return $content && false !== strpos( $content, '# BEGIN ' . self::MARKER );
+	}
+
+	/**
+	 * Can we write to the uploads directory at all?
+	 *
+	 * @return bool
+	 */
+	public function is_writable() {
+		$base = $this->uploads_basedir();
+		return $base && wp_is_writable( $base );
+	}
+
+	/* ---------------------------------------------------------------- apply */
+
+	/**
+	 * Insert/refresh the managed block. Idempotent.
+	 *
+	 * @return true|\WP_Error
+	 */
+	public function apply() {
+		$path = $this->htaccess_path();
+		if ( ! $path ) {
+			return new \WP_Error( 'no_uploads', __( 'Could not locate the uploads directory.', 'securelite-agent' ) );
+		}
+		if ( ! $this->is_writable() ) {
+			return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable by the web server. Apply the rules manually, or fix directory permissions.', 'securelite-agent' ) );
+		}
+		if ( ! function_exists( 'insert_with_markers' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/misc.php';
+		}
+		$ok = insert_with_markers( $path, self::MARKER, $this->rules() );
+		if ( ! $ok ) {
+			return new \WP_Error( 'write_failed', __( 'Failed to write the uploads .htaccess file.', 'securelite-agent' ) );
+		}
+		State::set( 'uploads_hardened_at', time() );
+		Queue::add( 'hardening_applied', array( 'target' => 'uploads_htaccess' ), 0 );
+		return true;
+	}
+
+	/**
+	 * Remove only our managed block (leaves any other rules untouched).
+	 *
+	 * @return true|\WP_Error
+	 */
+	public function revert() {
+		$path = $this->htaccess_path();
+		if ( $path && file_exists( $path ) ) {
+			if ( ! $this->is_writable() ) {
+				return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable — cannot remove the rules.', 'securelite-agent' ) );
+			}
+			if ( ! function_exists( 'insert_with_markers' ) ) {
+				require_once ABSPATH . 'wp-admin/includes/misc.php';
+			}
+			insert_with_markers( $path, self::MARKER, array() );
+		}
+		State::delete( 'uploads_hardened_at' );
+		Queue::add( 'hardening_reverted', array( 'target' => 'uploads_htaccess' ), 0 );
+		return true;
+	}
+
+	/* ------------------------------------------------------------- handlers */
+
+	public function handle_apply() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-agent' ) );
+		}
+		check_admin_referer( 'securelite_htaccess_apply' );
+		$res = $this->apply();
+		$this->redirect_back(
+			is_wp_error( $res ) ? 'error' : 'applied',
+			is_wp_error( $res ) ? $res->get_error_message() : ''
+		);
+	}
+
+	public function handle_revert() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-agent' ) );
+		}
+		check_admin_referer( 'securelite_htaccess_revert' );
+		$res = $this->revert();
+		$this->redirect_back(
+			is_wp_error( $res ) ? 'error' : 'reverted',
+			is_wp_error( $res ) ? $res->get_error_message() : ''
+		);
+	}
+
+	/**
+	 * Redirect back to the dashboard with a status flag (+ optional message).
+	 *
+	 * @param string $status applied|reverted|error.
+	 * @param string $msg    Optional error message.
+	 */
+	private function redirect_back( $status, $msg = '' ) {
+		if ( '' !== $msg ) {
+			set_transient( 'securelite_htaccess_msg', $msg, 60 );
+		}
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'         => 'securelite',
+					'sl_htaccess'  => $status,
+				),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+}

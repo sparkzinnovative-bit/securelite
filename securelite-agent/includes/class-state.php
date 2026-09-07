@@ -1,0 +1,68 @@
+<?php
+/**
+ * Tiny key/value store backed by the securelite_state table.
+ *
+ * @package SecureLite
+ */
+
+namespace SecureLite;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class State {
+
+	private static function table() {
+		global $wpdb;
+		return $wpdb->prefix . 'securelite_state';
+	}
+
+	/**
+	 * Get a stored value (JSON-decoded).
+	 *
+	 * @param string $key     Key.
+	 * @param mixed  $default Default.
+	 * @return mixed
+	 */
+	public static function get( $key, $default = null ) {
+		global $wpdb;
+		$raw = $wpdb->get_var(
+			$wpdb->prepare( 'SELECT sval FROM ' . self::table() . ' WHERE skey = %s', $key )
+		);
+		if ( null === $raw ) {
+			return $default;
+		}
+		$decoded = json_decode( $raw, true );
+		return ( null === $decoded && 'null' !== $raw ) ? $raw : $decoded;
+	}
+
+	/**
+	 * Set a value (JSON-encoded).
+	 *
+	 * @param string $key   Key.
+	 * @param mixed  $value Value.
+	 */
+	public static function set( $key, $value ) {
+		global $wpdb;
+		$wpdb->replace(
+			self::table(),
+			array(
+				'skey'       => $key,
+				'sval'       => wp_json_encode( $value ),
+				'updated_at' => current_time( 'mysql', true ),
+			),
+			array( '%s', '%s', '%s' )
+		);
+	}
+
+	/**
+	 * Delete a key.
+	 *
+	 * @param string $key Key.
+	 */
+	public static function delete( $key ) {
+		global $wpdb;
+		$wpdb->delete( self::table(), array( 'skey' => $key ), array( '%s' ) );
+	}
+}
