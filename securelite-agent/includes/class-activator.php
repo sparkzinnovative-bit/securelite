@@ -28,8 +28,8 @@ class Activator {
 	}
 
 	/**
-	 * Create the three agent tables. Heavy data lives in the cloud; the agent
-	 * keeps only an outbound queue, a rules cache, and key/value state.
+	 * Create the two agent tables: the local security event log, and key/value
+	 * state. Both live in this site's own database and go no further.
 	 */
 	private static function create_tables() {
 		global $wpdb;
@@ -51,15 +51,6 @@ class Activator {
 			KEY created_at (created_at)
 		) {$charset};";
 
-		$rules = "CREATE TABLE {$prefix}rules_cache (
-			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-			rule_type VARCHAR(64) NOT NULL,
-			spec LONGTEXT NOT NULL,
-			expires_at DATETIME NULL,
-			PRIMARY KEY (id),
-			KEY rule_type (rule_type)
-		) {$charset};";
-
 		$state = "CREATE TABLE {$prefix}state (
 			skey VARCHAR(191) NOT NULL,
 			sval LONGTEXT NOT NULL,
@@ -68,18 +59,15 @@ class Activator {
 		) {$charset};";
 
 		dbDelta( $queue );
-		dbDelta( $rules );
 		dbDelta( $state );
 	}
 
 	/**
-	 * Seed default settings and a per-site signing secret.
+	 * Seed default settings.
 	 */
 	private static function seed_options() {
 		$defaults = array(
 			'enabled'           => 1,
-			'cloud_endpoint'    => '',
-			'site_key'          => '',
 			'behind_proxy'      => 0,
 			'login_protection'  => 1,
 			'max_attempts'      => 5,
@@ -104,25 +92,18 @@ class Activator {
 
 		$existing = get_option( 'securelite_settings', array() );
 		update_option( 'securelite_settings', wp_parse_args( $existing, $defaults ) );
-
-		// HMAC signing secret for cloud payloads (never leaves the site).
-		if ( ! get_option( 'securelite_secret' ) ) {
-			update_option( 'securelite_secret', wp_generate_password( 64, true, true ), false );
-		}
-		if ( ! get_option( 'securelite_install_id' ) ) {
-			update_option( 'securelite_install_id', wp_generate_uuid4(), false );
-		}
 	}
 
 	/**
-	 * Schedule the heartbeat, queue flush, and integrity sweep.
+	 * Schedule the recurring local jobs.
+	 *
+	 * Note: the 'securelite_heartbeat' hook name is historical — it now drives
+	 * only the local posture rescan. Kept as-is so existing schedules are not
+	 * orphaned on upgrade.
 	 */
 	private static function schedule_events() {
 		if ( ! wp_next_scheduled( 'securelite_heartbeat' ) ) {
 			wp_schedule_event( time() + 60, 'securelite_5min', 'securelite_heartbeat' );
-		}
-		if ( ! wp_next_scheduled( 'securelite_flush_queue' ) ) {
-			wp_schedule_event( time() + 90, 'securelite_5min', 'securelite_flush_queue' );
 		}
 		if ( ! wp_next_scheduled( 'securelite_integrity_sweep' ) ) {
 			wp_schedule_event( time() + 120, 'securelite_5min', 'securelite_integrity_sweep' );

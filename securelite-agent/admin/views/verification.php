@@ -16,6 +16,7 @@ $error   = State::get( 'verification_error', '' );
 $at      = State::get( 'verification_at', null );
 $passed  = (int) State::get( 'verification_passed', 0 );
 $total   = (int) State::get( 'verification_total', 0 );
+$skipped = (int) State::get( 'verification_skipped', 0 );
 if ( ! is_array( $results ) ) {
 	$results = array();
 }
@@ -66,6 +67,19 @@ $labels = array(
 				<div class="sl-score-big"><?php echo esc_html( $passed ); ?><span style="color:var(--sl-faint);font-weight:600;"> / <?php echo esc_html( $total ); ?></span></div>
 				<div class="sl-head" style="font-size:16px;"><?php echo esc_html( sprintf( /* translators: %d: count */ _n( '%d protection needs attention', '%d protections need attention', $attention, 'securelite-agent' ), $attention ) ); ?></div>
 				<p class="sl-subhead"><?php esc_html_e( 'Use the Enable buttons below — no settings to hunt through.', 'securelite-agent' ); ?></p>
+			<?php endif; ?>
+			<?php if ( $skipped > 0 ) : ?>
+				<p class="sl-subhead" style="margin-top:6px;">
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: %d: number of checks that could not run */
+							_n( '%d check could not run and is not counted — see the table.', '%d checks could not run and are not counted — see the table.', $skipped, 'securelite-agent' ),
+							$skipped
+						)
+					);
+					?>
+				</p>
 			<?php endif; ?>
 			<?php if ( $at ) : ?>
 				<div class="sl-verified-line"><?php echo esc_html( sprintf( /* translators: 1: site, 2: date */ __( 'Verified for %1$s on %2$s', 'securelite-agent' ), wp_parse_url( home_url(), PHP_URL_HOST ), wp_date( 'M j, Y H:i', (int) $at ) ) ); ?></div>

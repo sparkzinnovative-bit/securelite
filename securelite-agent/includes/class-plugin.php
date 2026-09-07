@@ -45,9 +45,9 @@ class Plugin {
 			( new Rate_Limiter() )->hooks();
 		}
 
-		// Always-on collection + cloud transport.
+		// Local security event log. Everything stays in this site's own
+		// database — the plugin makes no outbound connections of any kind.
 		( new Signal_Collector() )->hooks();
-		( new Rest_Client() )->hooks();
 
 		// Hardening modules (toggleable).
 		if ( ! empty( $this->settings['login_protection'] ) ) {

@@ -27,6 +27,22 @@
  *   or in phpMyAdmin: DELETE FROM wp_options WHERE option_name LIKE '%securelite_lf_%';
  */
 
+/*
+ * HARD GATE — command line only.
+ *
+ * This harness fires real attack traffic: brute-force login POSTs, SQLi, XSS,
+ * traversal and enumeration. It must never be reachable over HTTP. Under a web
+ * SAPI getopt() returns nothing, so it would silently fall back to the default
+ * target below and attack whatever site is serving it.
+ *
+ * This file is excluded from release builds by .distignore. This gate is the
+ * backstop for a stray copy left sitting in a webroot.
+ */
+if ('cli' !== PHP_SAPI) {
+    http_response_code(403);
+    exit('SecureLite test harness: command line only.');
+}
+
 error_reporting(E_ALL & ~E_DEPRECATED);
 
 /* ------------------------------------------------------------------ args - */

@@ -1,8 +1,21 @@
 <?php
 /**
- * Posture — configuration hardening checks. Produces a simple local risk score
- * and a list of findings the dashboard renders. Cloud later enriches this with
- * contextual CVE scoring.
+ * Posture — configuration hardening checks.
+ *
+ * Findings come in two kinds, and the distinction is deliberate:
+ *
+ *  SCORED     Things the site owner can put right now, usually from inside this
+ *             plugin. These move the posture score.
+ *
+ *  ADVISORY   Environment and maintenance hygiene — PHP version, unused plugins
+ *             and themes. Real advice, but often outside the owner's immediate
+ *             control (a host controls the PHP version; removing a plugin needs
+ *             a decision). These are shown but NEVER affect the score.
+ *
+ * The reason for the split: a score nobody can reach 100 on stops being read. If
+ * an outdated PHP version pins every site at 85 forever, owners learn to ignore
+ * the number, and it can no longer tell them the thing it exists to tell them —
+ * whether the protections they control are actually on.
  *
  * @package SecureLite
  */
@@ -14,6 +27,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class Posture {
+
+	/**
+	 * PHP version we advise moving to. Deliberately a constant with a date so it
+	 * is obvious when it has gone stale — review this each year, since a security
+	 * plugin recommending an unsupported version is worse than saying nothing.
+	 * Last reviewed: September 2026.
+	 */
+	const PHP_RECOMMENDED = '8.3';
 
 	public function hooks() {
 		add_action( 'securelite_heartbeat', array( $this, 'run_scan' ) );
@@ -52,14 +73,63 @@ class Posture {
 			$findings[] = $this->finding( 'no_https', 2, __( 'Site does not appear to enforce HTTPS.', 'securelite-agent' ), __( 'Install an SSL certificate and force HTTPS.', 'securelite-agent' ) );
 		}
 
-		// 6. Outdated PHP.
-		if ( version_compare( PHP_VERSION, '8.1', '<' ) ) {
-			$findings[] = $this->finding( 'php_version', 1, sprintf( /* translators: %s: PHP version */ __( 'PHP %s is outdated and may miss security fixes.', 'securelite-agent' ), PHP_VERSION ), __( 'Upgrade to PHP 8.1 or newer.', 'securelite-agent' ) );
+		/* ------------------------------------------------------------------
+		 * Advisory from here down. Shown to the owner, never scored — see the
+		 * class docblock for why.
+		 * ---------------------------------------------------------------- */
+
+		// A1. PHP behind the recommended version. The host usually controls this.
+		if ( version_compare( PHP_VERSION, self::PHP_RECOMMENDED, '<' ) ) {
+			$findings[] = $this->finding(
+				'php_version',
+				1,
+				sprintf( /* translators: %s: current PHP version */ __( 'PHP %s is behind the currently recommended version.', 'securelite-agent' ), PHP_VERSION ),
+				sprintf( /* translators: %s: recommended PHP version */ __( 'Ask your host to move this site to PHP %s or newer.', 'securelite-agent' ), self::PHP_RECOMMENDED ),
+				false
+			);
 		}
 
-		// Score: start at 100, subtract weighted findings.
-		$penalty = 0;
+		// A2/A3. Unused plugins and themes still on disk. Deactivated code is
+		// still code an attacker can reach, and it stops getting updated because
+		// nobody thinks of it as installed.
+		$unused = $this->unused_extensions();
+
+		if ( $unused['plugins'] > 0 ) {
+			$findings[] = $this->finding(
+				'inactive_plugins',
+				1,
+				sprintf(
+					/* translators: %d: number of inactive plugins */
+					_n( '%d inactive plugin is still installed.', '%d inactive plugins are still installed.', $unused['plugins'], 'securelite-agent' ),
+					$unused['plugins']
+				),
+				__( 'Delete plugins you are not using — deactivating leaves the code in place, and it will not be updated.', 'securelite-agent' ),
+				false
+			);
+		}
+
+		if ( $unused['themes'] > 0 ) {
+			$findings[] = $this->finding(
+				'inactive_themes',
+				1,
+				sprintf(
+					/* translators: %d: number of inactive themes */
+					_n( '%d inactive theme is still installed.', '%d inactive themes are still installed.', $unused['themes'], 'securelite-agent' ),
+					$unused['themes']
+				),
+				__( 'Delete themes you are not using. Your active theme, its parent, and one default fallback are not counted here.', 'securelite-agent' ),
+				false
+			);
+		}
+
+		// Score: start at 100, subtract weighted SCORED findings only.
+		$penalty   = 0;
+		$advisories = 0;
 		foreach ( $findings as $f ) {
+			if ( empty( $f['scored'] ) ) {
+				++$advisories;
+				continue;
+			}
 			$penalty += ( 2 === $f['severity'] ) ? 15 : 8;
 		}
 		$score = max( 0, 100 - $penalty );
@@ -69,13 +139,68 @@ class Posture {
 		State::set( 'posture_scanned_at', time() );
 
 		if ( ! empty( $findings ) ) {
-			Queue::add( 'posture_scan', array( 'score' => $score, 'count' => count( $findings ) ), 0 );
+			Queue::add(
+				'posture_scan',
+				array(
+					'score'      => $score,
+					'count'      => count( $findings ) - $advisories,
+					'advisories' => $advisories,
+				),
+				0
+			);
 		}
 
 		return array(
 			'score'    => $score,
 			'findings' => $findings,
 		);
+	}
+
+	/**
+	 * Count plugins and themes that are installed but not in use.
+	 *
+	 * Mirrors the allowances WordPress Site Health makes: the active theme, its
+	 * parent when it is a child theme, and one default fallback theme are all
+	 * legitimate to keep, so none of them are counted.
+	 *
+	 * @return array{plugins:int,themes:int}
+	 */
+	private function unused_extensions() {
+		$out = array(
+			'plugins' => 0,
+			'themes'  => 0,
+		);
+
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		if ( function_exists( 'get_plugins' ) ) {
+			$installed = array_keys( (array) get_plugins() );
+			$active    = (array) get_option( 'active_plugins', array() );
+
+			if ( is_multisite() ) {
+				$active = array_merge( $active, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+			}
+
+			$out['plugins'] = max( 0, count( array_diff( $installed, $active ) ) );
+		}
+
+		if ( function_exists( 'wp_get_themes' ) ) {
+			$current = wp_get_theme();
+			$keep    = array( $current->get_stylesheet() );
+
+			if ( $current->parent() ) {
+				$keep[] = $current->get_template();
+			}
+			if ( defined( 'WP_DEFAULT_THEME' ) && WP_DEFAULT_THEME ) {
+				$keep[] = WP_DEFAULT_THEME;
+			}
+
+			$out['themes'] = max( 0, count( array_diff( array_keys( (array) wp_get_themes() ), $keep ) ) );
+		}
+
+		return $out;
 	}
 
 	/**
@@ -106,13 +231,22 @@ class Posture {
 
 	/**
 	 * Build a finding row.
+	 *
+	 * @param string $id       Stable identifier.
+	 * @param int    $severity 1 medium, 2 high.
+	 * @param string $message  What is wrong.
+	 * @param string $fix      What to do about it.
+	 * @param bool   $scored   Whether this finding moves the posture score.
+	 *                         False for environment/maintenance advice.
+	 * @return array
 	 */
-	private function finding( $id, $severity, $message, $fix ) {
+	private function finding( $id, $severity, $message, $fix, $scored = true ) {
 		return array(
 			'id'       => $id,
 			'severity' => (int) $severity,
 			'message'  => $message,
 			'fix'      => $fix,
+			'scored'   => (bool) $scored,
 		);
 	}
 }

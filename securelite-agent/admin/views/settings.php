@@ -73,14 +73,27 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 						}
 						?>
 					</p>
-					<?php if ( ! $sl_trusted && filter_var( $sl_ip, FILTER_VALIDATE_IP ) ) : ?>
+					<?php if ( filter_var( $sl_ip, FILTER_VALIDATE_IP ) ) : ?>
 						<p>
-							<button type="button" class="button sl-allow-my-ip" data-sl-ip="<?php echo esc_attr( $sl_ip ); ?>" data-sl-target="sl_allow" data-sl-added="<?php esc_attr_e( 'Added — now click Save', 'securelite-agent' ); ?>">
-								<?php esc_html_e( 'Add my current IP', 'securelite-agent' ); ?>
+							<button type="button"
+								class="button sl-allow-my-ip"
+								data-sl-ip="<?php echo esc_attr( $sl_ip ); ?>"
+								data-sl-target="sl_allow"
+								data-sl-mode="<?php echo $sl_trusted ? 'remove' : 'add'; ?>"
+								data-sl-done="<?php echo $sl_trusted ? esc_attr__( 'Removed — now click Save', 'securelite-agent' ) : esc_attr__( 'Added — now click Save', 'securelite-agent' ); ?>">
+								<?php
+								if ( $sl_trusted ) {
+									esc_html_e( 'Remove my IP from the list', 'securelite-agent' );
+								} else {
+									esc_html_e( 'Add my current IP', 'securelite-agent' );
+								}
+								?>
 							</button>
-							<span class="description" style="margin-left:8px;"><?php esc_html_e( 'Puts it in the box above — nothing changes until you save.', 'securelite-agent' ); ?></span>
+							<span class="description" style="margin-left:8px;"><?php esc_html_e( 'Edits the box above — nothing changes until you save.', 'securelite-agent' ); ?></span>
 						</p>
-						<?php if ( ! filter_var( $sl_ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) : ?>
+						<?php if ( $sl_trusted ) : ?>
+							<p class="description"><em><?php esc_html_e( 'While your address is trusted, the brute-force lockout cannot be tested from this machine — the Verification screen will report that check as skipped rather than guess.', 'securelite-agent' ); ?></em></p>
+						<?php elseif ( ! filter_var( $sl_ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) : ?>
 							<p class="description"><em><?php esc_html_e( 'Note: this is a private/local address, so it only identifies you on this network — not from the public internet.', 'securelite-agent' ); ?></em></p>
 						<?php else : ?>
 							<p class="description"><em><?php esc_html_e( 'Note: most home and mobile connections get a new IP periodically. If yours changes, this entry stops matching — use a CIDR range for an office line, and keep the wp-config fallback below in mind.', 'securelite-agent' ); ?></em></p>
@@ -204,18 +217,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 		</table>
 
-		<h2 class="title"><?php esc_html_e( 'SecureLite Cloud (optional)', 'securelite-agent' ); ?></h2>
-		<p class="description"><?php esc_html_e( 'Leave blank to run fully standalone. Connect the cloud for contextual CVE scoring, cross-site correlation, and tamper alerts.', 'securelite-agent' ); ?></p>
-		<table class="form-table" role="presentation">
-			<tr>
-				<th scope="row"><label for="sl_endpoint"><?php esc_html_e( 'Cloud endpoint URL', 'securelite-agent' ); ?></label></th>
-				<td><input id="sl_endpoint" type="url" name="securelite_settings[cloud_endpoint]" value="<?php echo esc_attr( $g( 'cloud_endpoint' ) ); ?>" class="regular-text" placeholder="https://api.securelite.app" /></td>
-			</tr>
-			<tr>
-				<th scope="row"><label for="sl_key"><?php esc_html_e( 'Site key', 'securelite-agent' ); ?></label></th>
-				<td><input id="sl_key" type="text" name="securelite_settings[site_key]" value="<?php echo esc_attr( $g( 'site_key' ) ); ?>" class="regular-text" autocomplete="off" /></td>
-			</tr>
-		</table>
+		<h2 class="title"><?php esc_html_e( 'Data and privacy', 'securelite-agent' ); ?></h2>
+		<p class="description" style="max-width:72ch;">
+			<?php esc_html_e( 'SecureLite makes no outbound connections. Security events are written to a table in this site\'s own database, capped at the most recent entries, and are never transmitted anywhere. Uninstalling the plugin drops them.', 'securelite-agent' ); ?>
+		</p>
 
 		<?php submit_button(); ?>
 	</form>

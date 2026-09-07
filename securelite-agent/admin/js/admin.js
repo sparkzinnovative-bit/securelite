@@ -10,14 +10,19 @@
 	'use strict';
 
 	/**
-	 * "Add my current IP" — appends the address to the trusted-IP textarea.
+	 * Add or remove the admin's own address in the trusted-IP textarea.
 	 *
-	 * It only edits the field. Saving is still an explicit act by the admin, so
-	 * nothing about the site's security posture changes on a stray click.
+	 * The button flips function rather than disappearing once the address is on
+	 * the list: a control that vanishes reads as a bug, and it leaves no
+	 * one-click way back out of a change you just made.
+	 *
+	 * It only edits the field. Saving stays an explicit act, so nothing about
+	 * the site's security posture changes on a stray click.
 	 */
-	function addMyIp( button ) {
+	function toggleMyIp( button ) {
 		var ip       = button.getAttribute( 'data-sl-ip' ) || '';
 		var targetId = button.getAttribute( 'data-sl-target' ) || '';
+		var mode     = button.getAttribute( 'data-sl-mode' ) || 'add';
 		var field    = targetId ? document.getElementById( targetId ) : null;
 
 		if ( ! ip || ! field ) {
@@ -28,7 +33,11 @@
 			return '' !== entry;
 		} );
 
-		if ( -1 === entries.indexOf( ip ) ) {
+		if ( 'remove' === mode ) {
+			entries = entries.filter( function ( entry ) {
+				return entry.toLowerCase() !== ip.toLowerCase();
+			} );
+		} else if ( -1 === entries.indexOf( ip ) ) {
 			entries.push( ip );
 		}
 
@@ -36,7 +45,7 @@
 		field.focus();
 
 		button.disabled    = true;
-		button.textContent = button.getAttribute( 'data-sl-added' ) || 'Added — remember to save';
+		button.textContent = button.getAttribute( 'data-sl-done' ) || 'Done — remember to save';
 	}
 
 	document.addEventListener( 'click', function ( event ) {
@@ -48,7 +57,7 @@
 
 		var button = target.closest( '.sl-allow-my-ip' );
 		if ( button ) {
-			addMyIp( button );
+			toggleMyIp( button );
 		}
 	} );
 }() );

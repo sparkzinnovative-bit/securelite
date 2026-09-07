@@ -1,7 +1,7 @@
 <?php
 /**
- * Outbound event queue. Events are buffered locally and flushed to the cloud
- * asynchronously, so collection never blocks a page load and survives outages.
+ * Local security event log. Writes are cheap and never block a page load; the
+ * table is a rolling buffer capped at MAX_ROWS. Nothing here is transmitted.
  *
  * @package SecureLite
  */

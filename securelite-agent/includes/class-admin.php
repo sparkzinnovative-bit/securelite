@@ -107,8 +107,6 @@ class Admin {
 		$out['rate_max']      = isset( $input['rate_max'] ) ? max( 10, min( 5000, (int) $input['rate_max'] ) ) : 120;
 		$out['rate_window']   = isset( $input['rate_window'] ) ? max( 5, min( 3600, (int) $input['rate_window'] ) ) : 60;
 
-		$out['cloud_endpoint'] = isset( $input['cloud_endpoint'] ) ? esc_url_raw( trim( $input['cloud_endpoint'] ) ) : '';
-		$out['site_key']       = isset( $input['site_key'] ) ? sanitize_text_field( $input['site_key'] ) : '';
 		$out['max_attempts']   = isset( $input['max_attempts'] ) ? max( 1, min( 50, (int) $input['max_attempts'] ) ) : 5;
 		$out['lockout_minutes']= isset( $input['lockout_minutes'] ) ? max( 1, min( 1440, (int) $input['lockout_minutes'] ) ) : 15;
 

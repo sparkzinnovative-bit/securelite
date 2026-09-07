@@ -1,0 +1,30 @@
+# Excluded from the distributed plugin zip (wp dist-archive / build script).
+#
+# securelite-test.php is the black-box attack harness. It fires real
+# brute-force, SQLi, XSS and traversal traffic and must never ship to users
+# or to WordPress.org. It stays in the repository; it does not go in the build.
+
+/securelite-test.php
+
+# class-rest-client.php is the retired cloud transport. It is unreferenced —
+# nothing in the plugin loads it — and it is kept in the repository only as the
+# starting point for the heartbeat service planned for a later release. It must
+# not ship: transport code in a package that documents itself as making no
+# outbound connections is exactly the contradiction a reviewer will fail.
+/includes/class-rest-client.php
+
+# Version control and tooling
+/.git
+/.github
+/.gitignore
+/.gitattributes
+/.distignore
+/node_modules
+/vendor/bin
+
+# Build output and local noise
+*.zip
+*.log
+*.bak
+.DS_Store
+Thumbs.db

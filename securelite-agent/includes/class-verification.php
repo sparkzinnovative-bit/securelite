@@ -182,21 +182,32 @@ class Verification {
 		$results[] = $this->xmlrpc_probe( $token );
 		$results[] = $this->fw_probe( 'bot', __( 'Bot / scanner signature', 'securelite-agent' ), $base, $token, 'GET', array( 'headers' => array( 'User-Agent' => 'sqlmap/1.7' ) ) );
 		$results[] = $this->scanner_probe();
+		$results[] = $this->uploads_exec_probe( $token );
+		$results[] = $this->exposure_probe( 'exposure_vcs', __( 'Version-control exposure (.git)', 'securelite-agent' ), '.git/config', $token, __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-agent' ) );
+		$results[] = $this->exposure_probe( 'exposure_readme', __( 'WordPress version disclosure (readme.html)', 'securelite-agent' ), 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-agent' ) );
 
 		// Teardown: remove anything the run created.
 		$this->cleanup( $token );
 
-		$passed = 0;
+		// A check that could not run is not a protection needing attention, and
+		// it must not sit in the denominator either — otherwise the screen can
+		// never reach a clean result and people stop reading it.
+		$passed  = 0;
+		$skipped = 0;
 		foreach ( $results as $r ) {
 			if ( 'passed' === $r['status'] ) {
 				++$passed;
+			} elseif ( 'error' === $r['status'] ) {
+				++$skipped;
 			}
 		}
+		$applicable = count( $results ) - $skipped;
 
 		State::delete( 'verification_error' );
 		State::set( 'verification_results', $results );
 		State::set( 'verification_passed', $passed );
-		State::set( 'verification_total', count( $results ) );
+		State::set( 'verification_total', $applicable );
+		State::set( 'verification_skipped', $skipped );
 		State::set( 'verification_at', time() );
 		Queue::add( 'verification_run', array( 'passed' => $passed, 'total' => count( $results ) ), 0 );
 	}
@@ -450,6 +461,145 @@ class Verification {
 				__( 'The scanner did not flag: %s. Signatures or scan coverage need attention.', 'securelite-agent' ),
 				implode( ', ', $missed )
 			)
+		);
+	}
+
+	/**
+	 * Does PHP actually execute inside the uploads directory?
+	 *
+	 * This is the single most important piece of server-side hardening on a
+	 * WordPress site: almost every successful compromise ends with a PHP file
+	 * dropped in uploads. An .htaccess rule is the usual defence, but a rule is
+	 * only a claim — Nginx ignores .htaccess entirely, and on Apache the rule
+	 * may be overridden by a vhost. So rather than assume, write an inert file
+	 * and ask the server for it.
+	 *
+	 * The sample echoes a marker and nothing else. If the marker comes back,
+	 * uploads is executable and a dropped shell would run.
+	 *
+	 * @param string $token Self-test token.
+	 * @return array Result row.
+	 */
+	private function uploads_exec_probe( $token ) {
+		$key   = 'uploads_exec';
+		$label = __( 'PHP execution blocked in uploads', 'securelite-agent' );
+
+		// The marker is split across concatenated literals so the full string
+		// exists ONLY in the executed output, never in the file's source. If the
+		// server serves the file as plain text instead of running it, the source
+		// comes back — and a whole-marker source would make us report execution
+		// that never happened, a false critical on the most important check here.
+		$part_a = 'SL-UPLOADS-EXEC';
+		$part_b = strtoupper( substr( md5( $token ), 0, 8 ) );
+		$marker = $part_a . '-' . $part_b;
+
+		$up = wp_upload_dir();
+		if ( ! empty( $up['error'] ) || empty( $up['basedir'] ) || empty( $up['baseurl'] ) ) {
+			return $this->result( $key, $label, 'error', __( 'Could not resolve the uploads directory.', 'securelite-agent' ) );
+		}
+
+		$dirname = self::SELFTEST_DIR_PREFIX . wp_generate_password( 8, false );
+		$dir     = trailingslashit( $up['basedir'] ) . $dirname;
+		if ( ! wp_mkdir_p( $dir ) ) {
+			return $this->result( $key, $label, 'error', __( 'The uploads directory is not writable, so this could not be tested.', 'securelite-agent' ) );
+		}
+
+		$file = $dir . '/sl-exec-probe.php';
+		$url  = trailingslashit( $up['baseurl'] ) . $dirname . '/sl-exec-probe.php';
+
+		try {
+			$body = '<?php echo ' . var_export( $part_a, true ) . " . '-' . " . var_export( $part_b, true ) . '; // SecureLite inert execution probe';
+			if ( false === @file_put_contents( $file, $body ) ) { // phpcs:ignore
+				return $this->result( $key, $label, 'error', __( 'Could not write the probe file into uploads.', 'securelite-agent' ) );
+			}
+
+			$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
+			if ( is_wp_error( $res ) ) {
+				return $this->result( $key, $label, 'error', $res->get_error_message() );
+			}
+
+			$code = (int) wp_remote_retrieve_response_code( $res );
+			$out  = (string) wp_remote_retrieve_body( $res );
+
+			// The marker came back: the server ran our PHP. This is the finding
+			// that matters most on this whole screen.
+			if ( false !== strpos( $out, $marker ) ) {
+				return $this->result(
+					$key,
+					$label,
+					'failed',
+					__( 'PHP RUNS in your uploads folder. A file dropped there by an attacker would execute. Apply the uploads hardening on the dashboard, or add a server rule denying PHP under wp-content/uploads.', 'securelite-agent' )
+				);
+			}
+
+			if ( 403 === $code || 404 === $code ) {
+				return $this->result(
+					$key,
+					$label,
+					'passed',
+					sprintf( /* translators: %d: HTTP status code */ __( 'The server refused to serve a PHP file from uploads (HTTP %d).', 'securelite-agent' ), $code )
+				);
+			}
+
+			// Served, but not executed — the source came back as text. The shell
+			// would not run, though the file is still readable.
+			if ( 200 === $code ) {
+				return $this->result(
+					$key,
+					$label,
+					'passed',
+					__( 'PHP does not execute in uploads — the file was served as plain text, not run. Denying access outright would be tidier, but a dropped shell could not run.', 'securelite-agent' )
+				);
+			}
+
+			return $this->result( $key, $label, 'error', sprintf( /* translators: %d: HTTP status code */ __( 'Inconclusive: the server answered with HTTP %d.', 'securelite-agent' ), $code ) );
+		} finally {
+			$this->remove_selftest_dir( $dir );
+		}
+	}
+
+	/**
+	 * Is a sensitive path readable over HTTP? Used for files that never boot
+	 * WordPress — the plugin cannot block these itself, so it reports honestly
+	 * instead of pretending to protect them.
+	 *
+	 * @param string $key      Check key.
+	 * @param string $label    Display label.
+	 * @param string $rel_path Path relative to the site root.
+	 * @param string $token    Self-test token.
+	 * @param string $advice   What to do when it is reachable.
+	 * @return array Result row.
+	 */
+	private function exposure_probe( $key, $label, $rel_path, $token, $advice ) {
+		$url = home_url( '/' . ltrim( $rel_path, '/' ) );
+		$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
+
+		if ( is_wp_error( $res ) ) {
+			return $this->result( $key, $label, 'error', $res->get_error_message() );
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $res );
+		$len  = strlen( (string) wp_remote_retrieve_body( $res ) );
+
+		if ( 200 === $code && $len > 0 ) {
+			return $this->result(
+				$key,
+				$label,
+				'failed',
+				sprintf(
+					/* translators: 1: path, 2: what to do about it */
+					__( '/%1$s is readable by anyone. %2$s', 'securelite-agent' ),
+					ltrim( $rel_path, '/' ),
+					$advice
+				)
+			);
+		}
+
+		return $this->result(
+			$key,
+			$label,
+			'passed',
+			sprintf( /* translators: 1: path, 2: HTTP status code */ __( '/%1$s is not publicly readable (HTTP %2$d).', 'securelite-agent' ), ltrim( $rel_path, '/' ), $code )
 		);
 	}
 

@@ -13,11 +13,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 $score        = State::get( 'posture_score', null );
 $findings     = State::get( 'posture_findings', array() );
-$last_hb      = State::get( 'last_heartbeat', null );
-$last_ack     = State::get( 'last_heartbeat_ack', null );
+$last_hb      = State::get( 'posture_scanned_at', null );
 $last_changes = State::get( 'integrity_last_changes', array() );
 $pending      = Queue::pending();
-$connected    = securelite_setting( 'cloud_endpoint' ) && securelite_setting( 'site_key' );
 
 $rl_on        = securelite_setting( 'rate_limit', 1 );
 $rl_mode      = ( 'monitor' === securelite_setting( 'rate_mode', 'block' ) ) ? 'monitor' : 'block';
@@ -94,26 +92,33 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			<h2><?php esc_html_e( 'Agent status', 'securelite-agent' ); ?></h2>
 			<p>
 				<strong><?php esc_html_e( 'Mode:', 'securelite-agent' ); ?></strong>
-				<?php echo $connected ? esc_html__( 'Cloud-connected', 'securelite-agent' ) : esc_html__( 'Standalone (local-only)', 'securelite-agent' ); ?>
+				<?php esc_html_e( 'Local only — no data leaves this site', 'securelite-agent' ); ?>
 			</p>
 			<p>
-				<strong><?php esc_html_e( 'Last heartbeat:', 'securelite-agent' ); ?></strong>
+				<strong><?php esc_html_e( 'Last posture scan:', 'securelite-agent' ); ?></strong>
 				<?php echo $last_hb ? esc_html( human_time_diff( $last_hb ) . ' ' . __( 'ago', 'securelite-agent' ) ) : esc_html__( 'never', 'securelite-agent' ); ?>
 			</p>
-			<?php if ( $connected ) : ?>
-				<p>
-					<strong><?php esc_html_e( 'Cloud ack:', 'securelite-agent' ); ?></strong>
-					<?php echo $last_ack ? esc_html( human_time_diff( $last_ack ) . ' ' . __( 'ago', 'securelite-agent' ) ) : esc_html__( 'pending', 'securelite-agent' ); ?>
-				</p>
-			<?php endif; ?>
-			<p><strong><?php esc_html_e( 'Events queued:', 'securelite-agent' ); ?></strong> <?php echo esc_html( $pending ); ?></p>
+			<p><strong><?php esc_html_e( 'Events logged:', 'securelite-agent' ); ?></strong> <?php echo esc_html( $pending ); ?></p>
 		</div>
 	</div>
 
+	<?php
+	// Scored findings drive the number. Advisories are shown separately and
+	// never move it — see Posture's class docblock.
+	$sl_scored     = array();
+	$sl_advisories = array();
+	foreach ( (array) $findings as $sl_f ) {
+		if ( empty( $sl_f['scored'] ) ) {
+			$sl_advisories[] = $sl_f;
+		} else {
+			$sl_scored[] = $sl_f;
+		}
+	}
+	?>
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Posture findings', 'securelite-agent' ); ?></h2>
-		<?php if ( empty( $findings ) ) : ?>
-			<p class="securelite-ok"><?php esc_html_e( 'No issues detected. Nice work.', 'securelite-agent' ); ?></p>
+		<?php if ( empty( $sl_scored ) ) : ?>
+			<p class="securelite-ok"><?php esc_html_e( 'Everything under your control is set correctly.', 'securelite-agent' ); ?></p>
 		<?php else : ?>
 			<table class="widefat striped">
 				<thead><tr>
@@ -124,7 +129,7 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 				<tbody>
 				<?php
 				$fix_actions = array( 'file_edit', 'xmlrpc' );
-				foreach ( $findings as $f ) :
+				foreach ( $sl_scored as $f ) :
 					?>
 					<tr>
 						<td><span class="securelite-sev sev-<?php echo (int) $f['severity']; ?>"><?php echo 2 === (int) $f['severity'] ? esc_html__( 'High', 'securelite-agent' ) : esc_html__( 'Medium', 'securelite-agent' ); ?></span></td>
@@ -148,6 +153,31 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			</table>
 		<?php endif; ?>
 	</div>
+
+	<?php if ( ! empty( $sl_advisories ) ) : ?>
+		<div class="securelite-card">
+			<h2><?php esc_html_e( 'Recommended improvements', 'securelite-agent' ); ?></h2>
+			<p class="description" style="max-width:74ch;">
+				<?php esc_html_e( 'Worth doing when you get the chance. These do not affect your posture score — they depend on your host or on a decision about what to remove, and a score you can never clear is a score you stop reading.', 'securelite-agent' ); ?>
+			</p>
+			<table class="widefat striped">
+				<thead><tr>
+					<th style="width:110px;"><?php esc_html_e( 'Type', 'securelite-agent' ); ?></th>
+					<th><?php esc_html_e( 'Observation', 'securelite-agent' ); ?></th>
+					<th><?php esc_html_e( 'Suggestion', 'securelite-agent' ); ?></th>
+				</tr></thead>
+				<tbody>
+				<?php foreach ( $sl_advisories as $a ) : ?>
+					<tr>
+						<td><span class="securelite-sev"><?php esc_html_e( 'Advisory', 'securelite-agent' ); ?></span></td>
+						<td><?php echo esc_html( $a['message'] ); ?></td>
+						<td class="description"><?php echo esc_html( $a['fix'] ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		</div>
+	<?php endif; ?>
 
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Malware scan', 'securelite-agent' ); ?></h2>
@@ -341,6 +371,6 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 	</div>
 
 	<p class="description">
-		<?php esc_html_e( 'SecureLite Agent runs standalone today. Connect SecureLite Cloud in Settings for contextual CVE scoring, cross-site threat correlation, and tamper alerts.', 'securelite-agent' ); ?>
+		<?php esc_html_e( 'Every protection above runs on this site. Nothing is sent anywhere, and there is no account to create — which also means no third party can see your security events, and no outage elsewhere can affect your site.', 'securelite-agent' ); ?>
 	</p>
 </div>

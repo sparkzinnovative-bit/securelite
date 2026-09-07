@@ -2,12 +2,12 @@
 /**
  * Plugin Name:       SecureLite Agent
  * Plugin URI:        https://securelite.app/
- * Description:       Lightweight, assume-breach WordPress security agent. Login hardening, TOTP 2FA, real-time signal collection, file-integrity monitoring, config posture checks, and a tamper-evident dead-man's-switch heartbeat. Works standalone; connects to SecureLite Cloud for contextual risk scoring and cross-site correlation.
+ * Description:       Firewall, malware scanning, login hardening and 2FA — with a one-click simulation that proves each protection actually blocks a real attack. Runs entirely on your site; makes no outbound connections.
  * Version:           0.2.1
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            SecureLite
- * License:           GPL-2.0-or-later
+ * License:           GPLv2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       securelite-agent
  *

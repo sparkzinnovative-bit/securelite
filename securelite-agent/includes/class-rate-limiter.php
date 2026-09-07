@@ -109,15 +109,23 @@ class Rate_Limiter {
 		if ( securelite_ip_allowed() ) {
 			return true;
 		}
-		// Trust anyone carrying a WordPress logged-in cookie (cheap check, no
-		// pluggable functions needed this early).
-		if ( ! empty( $_COOKIE ) ) {
-			foreach ( array_keys( $_COOKIE ) as $name ) {
-				if ( 0 === strpos( (string) $name, 'wordpress_logged_in_' ) ) {
-					return true;
-				}
-			}
+
+		// Trust a logged-in visitor — but only on a cookie that actually
+		// VALIDATES. Matching the cookie name alone (as this once did) let any
+		// anonymous client switch the limiter off with a forged header, which
+		// defeated the entire flood protection.
+		//
+		// wp_validate_auth_cookie() is safe to call here: pluggable.php is
+		// loaded before plugins_loaded fires, and unlike is_user_logged_in() it
+		// does not set up the current user this early — doing that would cache
+		// the user before other plugins can filter authentication.
+		//
+		// Cost note: with no cookie present it returns false immediately, so
+		// the anonymous flood path (the one that matters) stays cheap.
+		if ( function_exists( 'wp_validate_auth_cookie' ) && wp_validate_auth_cookie( '', 'logged_in' ) ) {
+			return true;
 		}
+
 		return false;
 	}
 

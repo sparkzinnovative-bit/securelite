@@ -3,7 +3,7 @@
  * Enforcer — login hardening and rule enforcement.
  * MVP scope: brute-force lockout (per-IP AND per-username), "admin" username
  * throttling, XML-RPC and user-enumeration blocking. Future: applies
- * firewall/session rules pushed from the cloud (rules_cache).
+ * additional firewall/session rules.
  *
  * @package SecureLite
  */

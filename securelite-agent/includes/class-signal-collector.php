@@ -1,7 +1,7 @@
 <?php
 /**
- * Signal Collector — hooks WordPress events and enqueues structured signals.
- * The agent only collects; all scoring/decisions happen in the cloud.
+ * Signal Collector — hooks WordPress events and records structured entries in
+ * the local security log that the dashboard renders. Nothing is transmitted.
  *
  * @package SecureLite
  */

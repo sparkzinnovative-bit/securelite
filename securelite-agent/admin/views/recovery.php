@@ -18,7 +18,7 @@ if ( $msg ) {
 	delete_transient( 'securelite_recovery_msg' );
 }
 $admins  = $ph->admin_users();
-$recent  = $ph->recent_files( 7, 40 );
+$recent  = $ph->recent_changes( 7 );
 $post    = esc_url( admin_url( 'admin-post.php' ) );
 ?>
 <div class="wrap securelite-wrap">
@@ -112,20 +112,65 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Recently modified files (last 7 days)', 'securelite-agent' ); ?></h2>
-		<p class="description"><?php esc_html_e( 'A file changed around the time of the incident is often the injection point. Uploads are skipped here — use the malware scanner for those.', 'securelite-agent' ); ?></p>
-		<?php if ( empty( $recent ) ) : ?>
+		<p class="description" style="max-width:78ch;"><?php esc_html_e( 'A file changed around the time of an incident is often the injection point. Changes are grouped by what owns them, because installing a plugin rewrites every file it ships and would otherwise bury the one file that matters. Uploads are skipped — use the malware scanner for those.', 'securelite-agent' ); ?></p>
+		<?php
+		$sl_groups = isset( $recent['groups'] ) ? $recent['groups'] : array();
+		if ( empty( $sl_groups ) ) :
+			?>
 			<p class="securelite-ok"><?php esc_html_e( 'No code files modified in the last 7 days.', 'securelite-agent' ); ?></p>
 		<?php else : ?>
 			<table class="widefat striped">
 				<thead><tr>
-					<th><?php esc_html_e( 'Modified', 'securelite-agent' ); ?></th>
-					<th><?php esc_html_e( 'File', 'securelite-agent' ); ?></th>
+					<th style="width:120px;"><?php esc_html_e( 'Pattern', 'securelite-agent' ); ?></th>
+					<th><?php esc_html_e( 'Where', 'securelite-agent' ); ?></th>
+					<th style="width:150px;"><?php esc_html_e( 'Most recent', 'securelite-agent' ); ?></th>
 				</tr></thead>
 				<tbody>
-				<?php foreach ( $recent as $r ) : ?>
+				<?php foreach ( $sl_groups as $g ) : ?>
 					<tr>
-						<td><?php echo esc_html( human_time_diff( (int) $r['mtime'] ) . ' ' . __( 'ago', 'securelite-agent' ) ); ?></td>
-						<td><code style="word-break:break-all;"><?php echo esc_html( $r['path'] ); ?></code></td>
+						<td>
+							<?php if ( empty( $g['bulk'] ) ) : ?>
+								<span class="securelite-sev sev-1"><?php esc_html_e( 'Targeted', 'securelite-agent' ); ?></span>
+							<?php else : ?>
+								<span class="securelite-sev"><?php esc_html_e( 'Bulk copy', 'securelite-agent' ); ?></span>
+							<?php endif; ?>
+						</td>
+						<td>
+							<strong><?php echo esc_html( $g['label'] ); ?></strong><br />
+							<span class="description">
+								<?php
+								printf(
+									/* translators: 1: number of changed files, 2: total files in that location */
+									esc_html__( '%1$d of %2$d files changed.', 'securelite-agent' ),
+									(int) $g['changed'],
+									(int) $g['total']
+								);
+								echo ' ';
+								if ( empty( $g['bulk'] ) ) {
+									esc_html_e( 'Only part of this location changed — that is what an injection into existing code looks like. Worth opening.', 'securelite-agent' );
+								} else {
+									esc_html_e( 'Nearly everything here was written at once, which is an install or an update rather than an edit.', 'securelite-agent' );
+								}
+								?>
+							</span>
+							<div style="margin-top:7px;">
+								<?php foreach ( $g['samples'] as $sl_path => $sl_m ) : ?>
+									<code style="display:block;word-break:break-all;font-size:11px;margin:2px 0;"><?php echo esc_html( $sl_path ); ?></code>
+								<?php endforeach; ?>
+								<?php if ( (int) $g['changed'] > count( $g['samples'] ) ) : ?>
+									<span class="description" style="font-size:11px;">
+										<?php
+										printf(
+											/* translators: %d: number of further changed files not listed */
+											esc_html__( '…and %d more', 'securelite-agent' ),
+											(int) $g['changed'] - count( $g['samples'] )
+										);
+										?>
+									</span>
+								<?php endif; ?>
+							</div>
+						</td>
+						<td><?php echo esc_html( human_time_diff( (int) $g['newest'] ) . ' ' . __( 'ago', 'securelite-agent' ) ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				</tbody>

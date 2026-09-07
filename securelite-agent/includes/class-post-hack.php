@@ -126,18 +126,32 @@ class Post_Hack {
 	}
 
 	/**
-	 * Files modified within the last N days (possible injection entry points).
+	 * Files modified within the last N days, grouped by what owns them.
 	 *
-	 * @param int $days  Look-back window.
-	 * @param int $limit Max files.
-	 * @return array
+	 * A flat list is useless here: installing one plugin rewrites every file it
+	 * ships, so a few hundred vendor files bury the one file that matters. What
+	 * an investigator actually needs is the SHAPE of the change.
+	 *
+	 * So each plugin, theme or core directory is summarised, and two numbers
+	 * decide how it reads:
+	 *
+	 *   BULK      nearly every file in the directory changed, within seconds of
+	 *             each other. That is a copy — an install or an update. Expected.
+	 *   TARGETED  a handful of files changed while the rest of the directory did
+	 *             not. That is what an injection into existing code looks like.
+	 *
+	 * Targeted groups sort first, because they are the ones worth opening.
+	 *
+	 * @param int $days Look-back window.
+	 * @return array{groups:array,total_changed:int}
 	 */
-	public function recent_files( $days = 7, $limit = 40 ) {
-		$cutoff = time() - ( $days * DAY_IN_SECONDS );
-		$exts   = array( 'php', 'phtml', 'js', 'html', 'htm', 'phar', 'inc' );
-		$self   = wp_normalize_path( rtrim( SECURELITE_DIR, '/\\' ) );
-		$found  = array();
-		$count  = 0;
+	public function recent_changes( $days = 7 ) {
+		$cutoff  = time() - ( $days * DAY_IN_SECONDS );
+		$exts    = array( 'php', 'phtml', 'js', 'html', 'htm', 'phar', 'inc' );
+		$self    = wp_normalize_path( rtrim( SECURELITE_DIR, '/\\' ) );
+		$groups  = array();
+		$changed = 0;
+		$count   = 0;
 
 		$roots = array( ABSPATH, WP_CONTENT_DIR );
 		foreach ( array_unique( $roots ) as $root ) {
@@ -171,26 +185,126 @@ class Post_Hack {
 					if ( ! in_array( strtolower( $file->getExtension() ), $exts, true ) ) {
 						continue;
 					}
+					$path  = wp_normalize_path( $file->getPathname() );
+					$owner = $this->owner_of( $path );
+
+					if ( ! isset( $groups[ $owner['key'] ] ) ) {
+						$groups[ $owner['key'] ] = array(
+							'key'     => $owner['key'],
+							'label'   => $owner['label'],
+							'changed' => 0,
+							'total'   => 0,
+							'newest'  => 0,
+							'oldest'  => PHP_INT_MAX,
+							'samples' => array(),
+						);
+					}
+					$g = &$groups[ $owner['key'] ];
+					++$g['total'];
+
 					$m = $file->getMTime();
 					if ( $m >= $cutoff ) {
-						$found[ $file->getPathname() ] = $m;
+						++$g['changed'];
+						++$changed;
+						$g['newest'] = max( $g['newest'], $m );
+						$g['oldest'] = min( $g['oldest'], $m );
+						$g['samples'][ str_replace( ABSPATH, '', $path ) ] = $m;
 					}
+					unset( $g );
 				}
 			} catch ( \Exception $e ) {
 				continue;
 			}
 		}
 
-		arsort( $found );
-		$found = array_slice( $found, 0, $limit, true );
-		$out   = array();
-		foreach ( $found as $path => $mtime ) {
-			$out[] = array(
-				'path'  => str_replace( ABSPATH, '', $path ),
-				'mtime' => $mtime,
+		// Keep only groups that actually changed, and decide how each one reads.
+		$out = array();
+		foreach ( $groups as $g ) {
+			if ( $g['changed'] < 1 ) {
+				continue;
+			}
+
+			$spread = max( 0, $g['newest'] - $g['oldest'] );
+			$ratio  = $g['total'] > 0 ? ( $g['changed'] / $g['total'] ) : 1.0;
+
+			// A copy: most of the directory, written within a few minutes.
+			$g['bulk']  = ( $g['changed'] >= 8 && $ratio >= 0.6 && $spread <= 600 );
+			$g['ratio'] = $ratio;
+
+			arsort( $g['samples'] );
+			$g['samples'] = array_slice( $g['samples'], 0, $g['bulk'] ? 3 : 12, true );
+
+			$out[] = $g;
+		}
+
+		// Targeted changes first — those are the ones worth opening.
+		usort(
+			$out,
+			function ( $a, $b ) {
+				if ( $a['bulk'] !== $b['bulk'] ) {
+					return $a['bulk'] ? 1 : -1;
+				}
+				return $b['newest'] - $a['newest'];
+			}
+		);
+
+		return array(
+			'groups'        => $out,
+			'total_changed' => $changed,
+		);
+	}
+
+	/**
+	 * Which plugin, theme or part of core does this path belong to?
+	 *
+	 * @param string $path Normalised absolute path.
+	 * @return array{key:string,label:string}
+	 */
+	private function owner_of( $path ) {
+		$content = wp_normalize_path( rtrim( WP_CONTENT_DIR, '/\\' ) );
+		$abs     = wp_normalize_path( rtrim( ABSPATH, '/\\' ) );
+
+		foreach ( array( 'plugins', 'themes' ) as $kind ) {
+			$base = $content . '/' . $kind . '/';
+			if ( 0 === strpos( $path, $base ) ) {
+				$rest = substr( $path, strlen( $base ) );
+				$slug = strtok( $rest, '/' );
+				if ( false !== $slug && '' !== $slug ) {
+					return array(
+						'key'   => $kind . ':' . $slug,
+						'label' => ( 'plugins' === $kind )
+							/* translators: %s: plugin folder name */
+							? sprintf( __( 'Plugin — %s', 'securelite-agent' ), $slug )
+							/* translators: %s: theme folder name */
+							: sprintf( __( 'Theme — %s', 'securelite-agent' ), $slug ),
+					);
+				}
+			}
+		}
+
+		if ( 0 === strpos( $path, $content . '/mu-plugins/' ) ) {
+			return array(
+				'key'   => 'mu-plugins',
+				'label' => __( 'Must-use plugins', 'securelite-agent' ),
 			);
 		}
-		return $out;
+		if ( 0 === strpos( $path, $abs . '/wp-admin/' ) || 0 === strpos( $path, $abs . '/wp-includes/' ) ) {
+			return array(
+				'key'   => 'core',
+				'label' => __( 'WordPress core', 'securelite-agent' ),
+			);
+		}
+		if ( 0 === strpos( $path, $content . '/' ) ) {
+			return array(
+				'key'   => 'wp-content',
+				'label' => __( 'wp-content (drop-ins and loose files)', 'securelite-agent' ),
+			);
+		}
+
+		return array(
+			'key'   => 'root',
+			'label' => __( 'Site root', 'securelite-agent' ),
+		);
 	}
 
 	/* ----------------------------------------------------------- actions ---- */
