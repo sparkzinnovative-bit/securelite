@@ -77,6 +77,7 @@ class Plugin {
 			( new Hardening() )->hooks();
 			( new Post_Hack() )->hooks();
 			( new Verification() )->hooks();
+			( new Support() )->hooks();
 		}
 
 		// Capture baseline once after activation, on first admin load.

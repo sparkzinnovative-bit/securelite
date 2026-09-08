@@ -217,6 +217,30 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 		</table>
 
+		<h2 class="title"><?php esc_html_e( 'Support contact', 'securelite-agent' ); ?></h2>
+		<p class="description" style="max-width:72ch;">
+			<?php esc_html_e( 'Optional. If you look after this site for someone else, put your details here and they will appear on the Support screen — so whoever uses the site knows who to call. Leave it blank and the Support screen simply points at the WordPress.org forum.', 'securelite-agent' ); ?>
+		</p>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><label for="sl_sup_name"><?php esc_html_e( 'Who to contact', 'securelite-agent' ); ?></label></th>
+				<td><input id="sl_sup_name" type="text" name="securelite_settings[support_name]" value="<?php echo esc_attr( $g( 'support_name' ) ); ?>" class="regular-text" placeholder="<?php esc_attr_e( 'Your agency name', 'securelite-agent' ); ?>" /></td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="sl_sup_link"><?php esc_html_e( 'Link or email', 'securelite-agent' ); ?></label></th>
+				<td>
+					<input id="sl_sup_link" type="text" name="securelite_settings[support_link]" value="<?php echo esc_attr( $g( 'support_link' ) ); ?>" class="regular-text" placeholder="https://example.com/support" />
+					<p class="description"><?php esc_html_e( 'A web address or an email address — either works.', 'securelite-agent' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="sl_sup_note"><?php esc_html_e( 'One line of context', 'securelite-agent' ); ?></label></th>
+				<td>
+					<input id="sl_sup_note" type="text" name="securelite_settings[support_note]" value="<?php echo esc_attr( $g( 'support_note' ) ); ?>" class="large-text" maxlength="200" placeholder="<?php esc_attr_e( 'e.g. Covered by your monthly care plan — reply within one business day.', 'securelite-agent' ); ?>" />
+				</td>
+			</tr>
+		</table>
+
 		<h2 class="title"><?php esc_html_e( 'Data and privacy', 'securelite-agent' ); ?></h2>
 		<p class="description" style="max-width:72ch;">
 			<?php esc_html_e( 'SecureLite makes no outbound connections. Security events are written to a table in this site\'s own database, capped at the most recent entries, and are never transmitted anywhere. Uninstalling the plugin drops them.', 'securelite-agent' ); ?>

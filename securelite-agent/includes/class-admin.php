@@ -110,6 +110,37 @@ class Admin {
 		$out['max_attempts']   = isset( $input['max_attempts'] ) ? max( 1, min( 50, (int) $input['max_attempts'] ) ) : 5;
 		$out['lockout_minutes']= isset( $input['lockout_minutes'] ) ? max( 1, min( 1440, (int) $input['lockout_minutes'] ) ) : 15;
 
+		// Support contact — free text shown on the Support screen. The link may
+		// be a URL or an email address, so it is validated as whichever it looks
+		// like rather than forced through esc_url_raw (which would mangle an
+		// address into a relative URL and quietly break the button).
+		$out['support_name'] = isset( $input['support_name'] ) ? sanitize_text_field( wp_unslash( $input['support_name'] ) ) : '';
+		$out['support_note'] = isset( $input['support_note'] ) ? substr( sanitize_text_field( wp_unslash( $input['support_note'] ) ), 0, 200 ) : '';
+
+		$support_link = isset( $input['support_link'] ) ? trim( (string) wp_unslash( $input['support_link'] ) ) : '';
+		if ( '' === $support_link ) {
+			$out['support_link'] = '';
+		} elseif ( is_email( $support_link ) ) {
+			$out['support_link'] = sanitize_email( $support_link );
+		} else {
+			// People type "example.com". Assume https rather than rejecting it —
+			// but only when no scheme was given at all, so javascript: and other
+			// unwanted schemes still fall through to esc_url_raw and are refused.
+			if ( ! preg_match( '#^[a-z][a-z0-9+.\-]*:#i', $support_link ) ) {
+				$support_link = 'https://' . ltrim( $support_link, '/' );
+			}
+
+			$clean = esc_url_raw( $support_link, array( 'http', 'https' ) );
+			$out['support_link'] = $clean ? $clean : '';
+			if ( ! $clean ) {
+				add_settings_error(
+					'securelite_settings',
+					'bad_support_link',
+					__( 'The support link was not saved — it is neither a valid http(s) address nor an email address.', 'securelite-agent' )
+				);
+			}
+		}
+
 		// Trusted IPs — one per line, exact address or CIDR. Bad entries are
 		// dropped and reported rather than stored, so a typo can never sit in
 		// the list looking like protection that isn't there.
