@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.1
+Stable tag: 0.2.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -90,6 +90,14 @@ None. SecureLite Agent does not connect to any external service, does not send t
 
 == Changelog ==
 
+= 0.2.2 =
+* Security: wp-config.php backups were written next to wp-config.php in the site root, where a default server configuration serves them as plain text. They are now kept under wp-content in a protected directory with an unguessable filename, only the three most recent are retained, and any backup left in the site root by an earlier version is deleted automatically on update.
+* Fixed: being asked for a two-factor code counted as a failed login, so users with two-factor enabled could be locked out of their own site while entering the correct password. Wrong authenticator codes now have their own, more forgiving budget.
+* Fixed: retrying while locked out extended the lockout by the full window each time.
+* Verified search-engine crawlers (Google, Bing, Yandex, Baidu, DuckDuckGo, Apple) are no longer rate limited. Each is confirmed by forward-confirmed reverse DNS, so a spoofed user-agent gains nothing. robots.txt and sitemaps are always served.
+* Rate limiting now ships in monitor mode, and the default allowance is 240 requests per minute rather than 120. A per-IP cap also counts everyone sharing one address, so the log should be reviewed before it starts turning requests away.
+* SecureLite now refuses to edit wp-config.php at all if it cannot write a backup first.
+
 = 0.2.1 =
 * SecureLite now runs entirely on your own site. The optional cloud transport has been removed along with its settings, so the plugin makes no outbound connections of any kind.
 * Added a trusted-IP allowlist (exact address or CIDR, IPv4 and IPv6) exempting the brute-force lockout and rate limiter.
@@ -109,6 +117,9 @@ None. SecureLite Agent does not connect to any external service, does not send t
 * Initial release: login hardening, TOTP two-factor, signal collection, file-integrity monitoring, posture scoring, heartbeat.
 
 == Upgrade Notice ==
+
+= 0.2.2 =
+Security fix: wp-config.php backups written by earlier versions sit in your site root and can be read over the web, exposing your database password. Updating removes them automatically. Also fixes a bug that could lock users with two-factor enabled out of their own sites, and stops verified search engines being rate limited. Update as soon as you can.
 
 = 0.2.1 =
 Fixes a rate-limiter bypass in which a forged cookie name was accepted as proof of login. Adds a trusted-IP allowlist and a wp-config recovery constant. Recommended for all users.

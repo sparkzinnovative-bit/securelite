@@ -43,7 +43,13 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_max"><?php esc_html_e( 'Max attempts', 'securelite-agent' ); ?></label></th>
-				<td><input id="sl_max" type="number" min="1" max="50" name="securelite_settings[max_attempts]" value="<?php echo esc_attr( $g( 'max_attempts', 5 ) ); ?>" class="small-text" /></td>
+				<td><input id="sl_max" type="number" min="1" max="50" name="securelite_settings[max_attempts]" value="<?php echo esc_attr( $g( 'max_attempts', 5 ) ); ?>" class="small-text" />
+				<p class="description"><?php esc_html_e( 'Wrong passwords only. Being asked for a two-factor code does not count against this.', 'securelite-agent' ); ?></p></td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="sl_tmax"><?php esc_html_e( 'Max two-factor codes', 'securelite-agent' ); ?></label></th>
+				<td><input id="sl_tmax" type="number" min="3" max="50" name="securelite_settings[totp_max_attempts]" value="<?php echo esc_attr( $g( 'totp_max_attempts', 10 ) ); ?>" class="small-text" />
+				<p class="description"><?php esc_html_e( 'Wrong authenticator codes get their own, more forgiving budget. Whoever is typing a code already had the right password, and the owner of the account types one every time they sign in.', 'securelite-agent' ); ?></p></td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_lock"><?php esc_html_e( 'Lockout (minutes)', 'securelite-agent' ); ?></label></th>
@@ -109,6 +115,24 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 						);
 						?>
 					</p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Password policy', 'securelite-agent' ); ?></th>
+				<td>
+					<label><input type="checkbox" name="securelite_settings[password_policy]" value="1" <?php checked( $g( 'password_policy', 0 ), 1 ); ?> /> <?php esc_html_e( 'Refuse weak passwords when they are set', 'securelite-agent' ); ?></label>
+					<p class="description" style="max-width:72ch;">
+						<?php
+						printf(
+							/* translators: 1: minimum length for admins and editors, 2: minimum for everyone else, 3: passphrase length */
+							esc_html__( 'WordPress warns about weak passwords but still accepts them. This refuses them: at least %1$d characters for administrators and editors, %2$d for everyone else, and no passwords that are in every attacker wordlist or that contain the username. Passphrases of %3$d characters or more skip the mixed-character rule, because length beats complexity.', 'securelite-agent' ),
+							12,
+							8,
+							16
+						);
+						?>
+					</p>
+					<p class="description"><em><?php esc_html_e( 'It can only check passwords as they are set — existing ones are hashed, so no plugin can grade the passwords already on your site.', 'securelite-agent' ); ?></em></p>
 				</td>
 			</tr>
 			<tr>
@@ -197,19 +221,24 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Mode', 'securelite-agent' ); ?></th>
 				<td>
-					<?php $rmode = ( 'monitor' === $g( 'rate_mode', 'block' ) ) ? 'monitor' : 'block'; ?>
-					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[rate_mode]" value="block" <?php checked( $rmode, 'block' ); ?> /> <?php esc_html_e( 'Block — return 429 to IPs over the limit (gives CPU relief)', 'securelite-agent' ); ?></label>
-					<label style="display:block;"><input type="radio" name="securelite_settings[rate_mode]" value="monitor" <?php checked( $rmode, 'monitor' ); ?> /> <?php esc_html_e( 'Monitor — log only, do not block', 'securelite-agent' ); ?></label>
+					<?php $rmode = ( 'block' === $g( 'rate_mode', 'monitor' ) ) ? 'block' : 'monitor'; ?>
+					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[rate_mode]" value="monitor" <?php checked( $rmode, 'monitor' ); ?> /> <?php esc_html_e( 'Monitor — log what would be limited, do not block (recommended to start)', 'securelite-agent' ); ?></label>
+					<label style="display:block;"><input type="radio" name="securelite_settings[rate_mode]" value="block" <?php checked( $rmode, 'block' ); ?> /> <?php esc_html_e( 'Block — refuse requests over the limit (gives CPU relief)', 'securelite-agent' ); ?></label>
+					<p class="description"><?php esc_html_e( 'Run in Monitor for a few days and check the dashboard first. A per-IP cap also counts everyone sharing one address — an office, a school, a mobile network — so the log tells you whether the limit fits your traffic before it starts turning people away.', 'securelite-agent' ); ?></p>
 				</td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_rmax"><?php esc_html_e( 'Max requests', 'securelite-agent' ); ?></label></th>
-				<td><input id="sl_rmax" type="number" min="10" max="5000" name="securelite_settings[rate_max]" value="<?php echo esc_attr( $g( 'rate_max', 120 ) ); ?>" class="small-text" /> <?php esc_html_e( 'per IP', 'securelite-agent' ); ?></td>
+				<td><input id="sl_rmax" type="number" min="10" max="5000" name="securelite_settings[rate_max]" value="<?php echo esc_attr( $g( 'rate_max', 240 ) ); ?>" class="small-text" /> <?php esc_html_e( 'per IP', 'securelite-agent' ); ?></td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_rwin"><?php esc_html_e( 'Window (seconds)', 'securelite-agent' ); ?></label></th>
 				<td><input id="sl_rwin" type="number" min="5" max="3600" name="securelite_settings[rate_window]" value="<?php echo esc_attr( $g( 'rate_window', 60 ) ); ?>" class="small-text" />
-				<p class="description"><?php esc_html_e( 'Default 120 requests / 60 seconds is generous for humans; only floods trip it.', 'securelite-agent' ); ?></p></td>
+				<p class="description"><?php esc_html_e( 'Default 240 requests / 60 seconds is generous for humans; only floods trip it.', 'securelite-agent' ); ?></p></td>
+			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Search engines', 'securelite-agent' ); ?></th>
+				<td><p class="description"><?php esc_html_e( 'Googlebot, Bingbot and other major crawlers are never limited. Each one is confirmed by forward-confirmed reverse DNS before it is trusted, so a spoofed user-agent gains nothing. robots.txt and your sitemaps are always served.', 'securelite-agent' ); ?></p></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Tame WP Heartbeat', 'securelite-agent' ); ?></th>

@@ -37,6 +37,14 @@ class Signal_Collector {
 	}
 
 	public function on_login( $user_login, $user ) {
+		// Stamp the account so posture can spot dormant administrators later.
+		// WordPress does not record a last-login date, so this only ever knows
+		// about logins since SecureLite was installed — reported honestly as
+		// "unknown" rather than counted as dormant.
+		if ( isset( $user->ID ) && $user->ID ) {
+			update_user_meta( (int) $user->ID, 'securelite_last_login', time() );
+		}
+
 		Queue::add(
 			'login_success',
 			array(

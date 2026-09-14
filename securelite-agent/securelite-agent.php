@@ -3,7 +3,7 @@
  * Plugin Name:       SecureLite Agent
  * Plugin URI:        https://securelite.app/
  * Description:       Firewall, malware scanning, login hardening and 2FA — with a one-click simulation that proves each protection actually blocks a real attack. Runs entirely on your site; makes no outbound connections.
- * Version:           0.2.1
+ * Version:           0.2.2
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            SecureLite
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'SECURELITE_VERSION', '0.2.1' );
+define( 'SECURELITE_VERSION', '0.2.2' );
 define( 'SECURELITE_FILE', __FILE__ );
 define( 'SECURELITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECURELITE_URL', plugin_dir_url( __FILE__ ) );
@@ -61,6 +61,12 @@ add_filter(
 // Activation / deactivation.
 register_activation_hook( __FILE__, array( 'SecureLite\\Activator', 'activate' ) );
 register_deactivation_hook( __FILE__, array( 'SecureLite\\Deactivator', 'deactivate' ) );
+
+/**
+ * Updating a plugin in place does not fire the activation hook, so version-gated
+ * work runs here instead. One option read per admin request when up to date.
+ */
+add_action( 'admin_init', array( 'SecureLite\\Activator', 'maybe_upgrade' ), 1 );
 
 /**
  * Boot the plugin once all plugins are loaded.

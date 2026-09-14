@@ -20,11 +20,45 @@ class Activator {
 		self::create_tables();
 		self::seed_options();
 		self::schedule_events();
+		self::run_migrations( '' );
 
 		// Capture an initial file-integrity baseline on the next request.
 		update_option( 'securelite_needs_baseline', 1, false );
 
 		flush_rewrite_rules();
+	}
+
+	/**
+	 * Run once per version change, on an admin request.
+	 *
+	 * Activation hooks do not fire when a plugin is updated in place, so anything
+	 * that must reach existing installs — a security cleanup above all — needs a
+	 * version check like this one rather than a line in activate().
+	 */
+	public static function maybe_upgrade() {
+		$stored = (string) get_option( 'securelite_version', '' );
+		if ( SECURELITE_VERSION === $stored ) {
+			return;
+		}
+		self::create_tables();
+		self::seed_options();
+		self::run_migrations( $stored );
+		update_option( 'securelite_version', SECURELITE_VERSION, true );
+	}
+
+	/**
+	 * Version-gated one-time tasks.
+	 *
+	 * @param string $from Previously stored version ('' on first run).
+	 */
+	private static function run_migrations( $from ) {
+		// Up to and including 0.2.1, wp-config backups were written next to
+		// wp-config.php in the web root, where a default server configuration
+		// serves them as plain text — exposing the database password and every
+		// auth salt. Remove any that exist. Safe to run repeatedly.
+		if ( '' === $from || version_compare( $from, '0.2.2', '<' ) ) {
+			Hardening::cleanup_legacy_backups();
+		}
 	}
 
 	/**
@@ -71,8 +105,10 @@ class Activator {
 			'behind_proxy'      => 0,
 			'login_protection'  => 1,
 			'max_attempts'      => 5,
+			'totp_max_attempts' => 10,
 			'lockout_minutes'   => 15,
 			'allowlist_ips'     => '',
+			'password_policy'   => 0,
 			'support_name'      => '',
 			'support_link'      => '',
 			'support_note'      => '',
@@ -84,8 +120,8 @@ class Activator {
 			'firewall_mode'     => 'monitor',
 			'malware_scan'      => 1,
 			'rate_limit'        => 1,
-			'rate_mode'         => 'block',
-			'rate_max'          => 120,
+			'rate_mode'         => 'monitor',
+			'rate_max'          => 240,
 			'rate_window'       => 60,
 			'tame_heartbeat'    => 1,
 			'hide_login'        => 0,

@@ -20,8 +20,10 @@ class Enforcer {
 		// Block locked-out IPs/usernames before authentication runs.
 		add_filter( 'authenticate', array( $this, 'pre_auth_gate' ), 5, 3 );
 
-		// Count failures / clear on success.
-		add_action( 'wp_login_failed', array( $this, 'register_failure' ), 20, 1 );
+		// Count failures / clear on success. Two arguments: core passes the
+		// WP_Error alongside the username, and we need it to tell a real bad
+		// password apart from our own two-factor prompt.
+		add_action( 'wp_login_failed', array( $this, 'register_failure' ), 20, 2 );
 		add_action( 'wp_login', array( $this, 'clear_failures' ), 20, 2 );
 
 		// Optional hardening.
@@ -52,6 +54,22 @@ class Enforcer {
 
 	private function user_key( $username ) {
 		return 'lockout_user_' . md5( strtolower( (string) $username ) );
+	}
+
+	/**
+	 * Separate counter for wrong two-factor codes.
+	 *
+	 * A mistyped 6-digit code is not a guessed password: the attacker already
+	 * needs valid credentials to reach this step, and the legitimate owner
+	 * reaches it every single time they log in. Counting both on one budget is
+	 * what locks people out of their own sites, so TOTP gets its own counter and
+	 * its own (much higher) threshold.
+	 *
+	 * @param string $ip Client IP.
+	 * @return string
+	 */
+	private function totp_key( $ip ) {
+		return 'lockout_totp_' . md5( (string) $ip );
 	}
 
 	/**
@@ -87,7 +105,9 @@ class Enforcer {
 			return $user;
 		}
 
-		if ( $this->is_locked( $this->ip_key( $ip ) ) || $this->is_locked( $this->user_key( $username ) ) ) {
+		if ( $this->is_locked( $this->ip_key( $ip ) ) ||
+			$this->is_locked( $this->totp_key( $ip ) ) ||
+			$this->is_locked( $this->user_key( $username ) ) ) {
 			Queue::add( 'login_blocked', array( 'user' => sanitize_user( $username ) ), 2 );
 			return new \WP_Error(
 				'securelite_locked',
@@ -101,15 +121,41 @@ class Enforcer {
 	/**
 	 * Increment failure counters for the current IP and the attempted username.
 	 *
-	 * @param string $username Attempted username.
+	 * Core fires wp_login_failed for ANY WP_Error returned from the authenticate
+	 * chain — including the ones SecureLite returns itself. Two of those must not
+	 * be counted as failed logins:
+	 *
+	 *  - securelite_totp_required is a prompt. The password was correct; we are
+	 *    asking for the second factor. Counting it meant every 2FA login spent a
+	 *    brute-force strike, and a user with 2FA on could be locked out of their
+	 *    own site while typing the right password every time.
+	 *  - securelite_locked is our own refusal. Counting it let a locked-out user
+	 *    extend their own lockout by the full window with every retry.
+	 *
+	 * A wrong TOTP code IS worth counting, but on its own budget — see totp_key().
+	 *
+	 * @param string         $username Attempted username.
+	 * @param \WP_Error|null $error    The error core is reporting, when available.
 	 */
-	public function register_failure( $username ) {
+	public function register_failure( $username, $error = null ) {
 		$ip = securelite_client_ip();
 
 		// Count nothing from a trusted IP. Skipping only the IP counter would
 		// still let an admin mistyping their own password lock that username
 		// everywhere, which is the lockout we are trying to avoid.
 		if ( securelite_ip_allowed( $ip ) ) {
+			return;
+		}
+
+		$codes = is_wp_error( $error ) ? $error->get_error_codes() : array();
+
+		if ( in_array( 'securelite_totp_required', $codes, true ) ||
+			in_array( 'securelite_locked', $codes, true ) ) {
+			return;
+		}
+
+		if ( in_array( 'securelite_totp_bad', $codes, true ) ) {
+			$this->bump( $this->totp_key( $ip ), 1, 'totp', (int) securelite_setting( 'totp_max_attempts', 10 ) );
 			return;
 		}
 
@@ -123,12 +169,13 @@ class Enforcer {
 	/**
 	 * Add weight to a counter and trip the lock when it crosses the threshold.
 	 *
-	 * @param string $key    State key.
-	 * @param int    $weight Increment.
-	 * @param string $scope  'ip' or 'user' (for the queued event).
+	 * @param string   $key    State key.
+	 * @param int      $weight Increment.
+	 * @param string   $scope  'ip', 'user' or 'totp' (for the queued event).
+	 * @param int|null $max    Threshold; defaults to the max_attempts setting.
 	 */
-	private function bump( $key, $weight, $scope ) {
-		$max    = (int) securelite_setting( 'max_attempts', 5 );
+	private function bump( $key, $weight, $scope, $max = null ) {
+		$max    = ( null === $max ) ? (int) securelite_setting( 'max_attempts', 5 ) : max( 1, (int) $max );
 		$window = max( 1, (int) securelite_setting( 'lockout_minutes', 15 ) ) * MINUTE_IN_SECONDS;
 		$now    = time();
 
@@ -159,7 +206,9 @@ class Enforcer {
 	 * @param \WP_User $user       User object.
 	 */
 	public function clear_failures( $user_login, $user ) {
-		State::delete( $this->ip_key( securelite_client_ip() ) );
+		$ip = securelite_client_ip();
+		State::delete( $this->ip_key( $ip ) );
+		State::delete( $this->totp_key( $ip ) );
 		State::delete( $this->user_key( $user_login ) );
 	}
 

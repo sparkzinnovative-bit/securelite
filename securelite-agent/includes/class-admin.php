@@ -84,7 +84,7 @@ class Admin {
 	public function sanitize( $input ) {
 		$out = get_option( 'securelite_settings', array() );
 
-		$checkboxes = array( 'enabled', 'behind_proxy', 'login_protection', 'block_xmlrpc', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit' );
+		$checkboxes = array( 'enabled', 'behind_proxy', 'login_protection', 'block_xmlrpc', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit', 'password_policy' );
 		foreach ( $checkboxes as $key ) {
 			$out[ $key ] = empty( $input[ $key ] ) ? 0 : 1;
 		}
@@ -103,12 +103,13 @@ class Admin {
 		}
 
 		$out['firewall_mode'] = ( isset( $input['firewall_mode'] ) && 'block' === $input['firewall_mode'] ) ? 'block' : 'monitor';
-		$out['rate_mode']     = ( isset( $input['rate_mode'] ) && 'monitor' === $input['rate_mode'] ) ? 'monitor' : 'block';
-		$out['rate_max']      = isset( $input['rate_max'] ) ? max( 10, min( 5000, (int) $input['rate_max'] ) ) : 120;
+		$out['rate_mode']     = ( isset( $input['rate_mode'] ) && 'block' === $input['rate_mode'] ) ? 'block' : 'monitor';
+		$out['rate_max']      = isset( $input['rate_max'] ) ? max( 10, min( 5000, (int) $input['rate_max'] ) ) : 240;
 		$out['rate_window']   = isset( $input['rate_window'] ) ? max( 5, min( 3600, (int) $input['rate_window'] ) ) : 60;
 
-		$out['max_attempts']   = isset( $input['max_attempts'] ) ? max( 1, min( 50, (int) $input['max_attempts'] ) ) : 5;
-		$out['lockout_minutes']= isset( $input['lockout_minutes'] ) ? max( 1, min( 1440, (int) $input['lockout_minutes'] ) ) : 15;
+		$out['max_attempts']      = isset( $input['max_attempts'] ) ? max( 1, min( 50, (int) $input['max_attempts'] ) ) : 5;
+		$out['totp_max_attempts'] = isset( $input['totp_max_attempts'] ) ? max( 3, min( 50, (int) $input['totp_max_attempts'] ) ) : 10;
+		$out['lockout_minutes']   = isset( $input['lockout_minutes'] ) ? max( 1, min( 1440, (int) $input['lockout_minutes'] ) ) : 15;
 
 		// Support contact — free text shown on the Support screen. The link may
 		// be a URL or an email address, so it is validated as whichever it looks

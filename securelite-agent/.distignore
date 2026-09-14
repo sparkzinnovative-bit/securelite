@@ -6,6 +6,14 @@
 
 /securelite-test.php
 
+# Unit harnesses. They stub a small amount of WordPress and exercise the
+# lockout, crawler-verification and backup logic directly, so they run on any
+# machine with PHP and no WordPress at all:
+#   php tests/test-lockout-and-crawlers.php
+#   php tests/test-config-backups.php
+# Repository only — never in the build.
+/tests
+
 # class-rest-client.php is the retired cloud transport. It is unreferenced —
 # nothing in the plugin loads it — and it is kept in the repository only as the
 # starting point for the heartbeat service planned for a later release. It must

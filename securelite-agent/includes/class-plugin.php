@@ -65,6 +65,13 @@ class Plugin {
 		if ( ! empty( $this->settings['firewall'] ) ) {
 			( new Firewall() )->hooks();
 		}
+		$policy = new Password_Policy();
+		if ( securelite_setting( 'password_policy' ) ) {
+			$policy->hooks();
+		}
+		// The "require a new password" flag is enforced whether or not the policy
+		// itself is switched on — see Password_Policy::force_hooks().
+		$policy->force_hooks();
 		if ( securelite_setting( 'malware_scan', 1 ) ) {
 			( new Malware_Scanner() )->hooks();
 		}

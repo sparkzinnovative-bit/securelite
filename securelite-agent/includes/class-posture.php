@@ -73,10 +73,55 @@ class Posture {
 			$findings[] = $this->finding( 'no_https', 2, __( 'Site does not appear to enforce HTTPS.', 'securelite-agent' ), __( 'Install an SSL certificate and force HTTPS.', 'securelite-agent' ) );
 		}
 
+		// 7. No password policy. Scored, because it is one toggle away — and
+		// because a weak administrator password makes every other protection on
+		// this list a speed bump rather than a wall.
+		if ( empty( securelite_setting( 'password_policy' ) ) ) {
+			$findings[] = $this->finding(
+				'password_policy',
+				2,
+				__( 'Weak passwords are not being refused.', 'securelite-agent' ),
+				__( 'Turn on the password policy in SecureLite settings. WordPress warns about weak passwords but still accepts them.', 'securelite-agent' )
+			);
+		}
+
 		/* ------------------------------------------------------------------
 		 * Advisory from here down. Shown to the owner, never scored — see the
 		 * class docblock for why.
 		 * ---------------------------------------------------------------- */
+
+		// A0. Administrator accounts. Advisory because the right number is a
+		// judgement about who does what here, not something we can assert — and
+		// a finding nobody can clear is one they stop reading.
+		$admins = Password_Policy::admin_accounts();
+
+		if ( $admins['total'] > 3 ) {
+			$findings[] = $this->finding(
+				'admin_count',
+				1,
+				sprintf(
+					/* translators: %d: number of administrator accounts */
+					_n( '%d administrator account exists.', '%d administrator accounts exist.', $admins['total'], 'securelite-agent' ),
+					$admins['total']
+				),
+				__( 'Every administrator is another password that can be the weak one. Demote anyone who does not genuinely need full access.', 'securelite-agent' ),
+				false
+			);
+		}
+
+		if ( $admins['dormant'] > 0 ) {
+			$findings[] = $this->finding(
+				'admin_dormant',
+				1,
+				sprintf(
+					/* translators: %d: number of dormant administrator accounts */
+					_n( '%d administrator has not signed in for six months.', '%d administrators have not signed in for six months.', $admins['dormant'], 'securelite-agent' ),
+					$admins['dormant']
+				),
+				__( 'An account nobody uses is an account nobody notices being used. Remove it, or drop it to a lower role until it is needed again.', 'securelite-agent' ),
+				false
+			);
+		}
 
 		// A1. PHP behind the recommended version. The host usually controls this.
 		if ( version_compare( PHP_VERSION, self::PHP_RECOMMENDED, '<' ) ) {

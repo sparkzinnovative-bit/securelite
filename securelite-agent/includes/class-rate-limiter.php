@@ -13,6 +13,14 @@
  * - A much stricter cap for UNauthenticated admin-ajax.php (a common flood
  *   target that bypasses page cache and runs PHP every time).
  * - Logged-in users are never limited.
+ * - Verified search-engine crawlers are never limited. Throttling Googlebot is
+ *   the most expensive false positive a security plugin can produce: sustained
+ *   429s cost crawl budget and pages drop out of the index over weeks, with
+ *   nothing in the site's own logs to explain it. Verification is
+ *   forward-confirmed reverse DNS, so a spoofed user-agent gains nothing.
+ * - Ships in MONITOR mode. A per-IP cap also catches shared NAT — an office, a
+ *   school, a mobile carrier — so the default is to log what it would block and
+ *   let the site owner look before switching it on.
  * - Tames the WP Heartbeat API to cut constant background load.
  *
  * Counter storage prefers APCu, then a persistent object cache, then transients.
@@ -64,7 +72,7 @@ class Rate_Limiter {
 		}
 
 		$window = max( 5, (int) securelite_setting( 'rate_window', 60 ) );
-		$max    = max( 10, (int) securelite_setting( 'rate_max', 120 ) );
+		$max    = max( 10, (int) securelite_setting( 'rate_max', 240 ) );
 
 		// Unauthenticated admin-ajax gets a much tighter budget.
 		if ( $this->is_ajax() ) {
@@ -76,15 +84,29 @@ class Rate_Limiter {
 			return;
 		}
 
+		// Over the limit. Only NOW is it worth paying for a crawler check: the
+		// verification costs two DNS lookups, and doing it on every request to
+		// keep bypass() "complete" would put a network round-trip in front of
+		// normal page loads. Counting a crawler is free; acting on one is not.
+		$claims_crawler = $this->crawler_domains();
+		if ( $claims_crawler && $this->is_verified_crawler( $ip, $claims_crawler ) ) {
+			return;
+		}
+
 		// Log once, on the request that crosses the threshold.
 		if ( $count === $max + 1 ) {
 			Queue::add( 'rate_limited', array( 'count' => $count, 'window' => $window ), 2 );
 			$this->record( $ip, $count );
 		}
 
-		if ( 'block' === securelite_setting( 'rate_mode', 'block' ) ) {
+		if ( 'block' === securelite_setting( 'rate_mode', 'monitor' ) ) {
 			if ( ! headers_sent() ) {
-				status_header( 429 );
+				// A client claiming to be a crawler that did not verify is most
+				// likely an impostor — but if it is a real crawler we could not
+				// confirm (a DNS failure, an operator we don't know), 503 tells it
+				// "temporary, come back" while 429 can be read as a durable limit.
+				// Either way the request is refused; only the wording differs.
+				status_header( $claims_crawler ? 503 : 429 );
 				header( 'Retry-After: ' . $window );
 				nocache_headers();
 				header( 'Content-Type: text/plain; charset=utf-8' );
@@ -92,6 +114,129 @@ class Rate_Limiter {
 			exit( 'Too many requests. Please slow down and try again shortly.' );
 		}
 		// Monitor mode: logged only, request proceeds.
+	}
+
+	/* ------------------------------------------------------------- crawlers */
+
+	/**
+	 * Hostname suffixes a well-known crawler must reverse-resolve to, or an
+	 * empty array when this request's user-agent does not claim to be one.
+	 *
+	 * Matching the user-agent alone proves nothing — it is a header anyone can
+	 * send — so this only decides whether verification is worth attempting.
+	 *
+	 * @return string[]
+	 */
+	private function crawler_domains() {
+		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+		if ( '' === $ua ) {
+			return array();
+		}
+
+		$known = array(
+			'googlebot'        => array( '.googlebot.com', '.google.com' ),
+			'google-inspectiontool' => array( '.googlebot.com', '.google.com' ),
+			'storebot-google'  => array( '.googlebot.com', '.google.com' ),
+			'adsbot-google'    => array( '.googlebot.com', '.google.com' ),
+			'mediapartners-google' => array( '.googlebot.com', '.google.com' ),
+			'bingbot'          => array( '.search.msn.com' ),
+			'adidxbot'         => array( '.search.msn.com' ),
+			'msnbot'           => array( '.search.msn.com' ),
+			'duckduckbot'      => array( '.duckduckgo.com' ),
+			'yandexbot'        => array( '.yandex.ru', '.yandex.net', '.yandex.com' ),
+			'baiduspider'      => array( '.baidu.com', '.baidu.jp' ),
+			'applebot'         => array( '.applebot.apple.com' ),
+		);
+
+		$ua_lower = strtolower( $ua );
+		foreach ( $known as $token => $domains ) {
+			if ( false !== strpos( $ua_lower, $token ) ) {
+				return $domains;
+			}
+		}
+		return array();
+	}
+
+	/**
+	 * Forward-confirmed reverse DNS: the check every major search engine
+	 * publishes as the way to tell its crawler from something wearing its name.
+	 *
+	 * Reverse-resolve the IP, require the hostname to sit under one of the
+	 * operator's domains, then resolve that hostname forward and require it to
+	 * come back to the same IP. Faking the first step is easy; faking both needs
+	 * control of the operator's DNS.
+	 *
+	 * The verdict is cached for a day, and a DNS failure is cached briefly too —
+	 * otherwise a resolver outage would put a slow lookup in front of every
+	 * request from a busy crawler.
+	 *
+	 * @param string   $ip      Client IP.
+	 * @param string[] $domains Acceptable hostname suffixes.
+	 * @return bool
+	 */
+	private function is_verified_crawler( $ip, $domains ) {
+		$key    = 'sl_bot_' . md5( $ip );
+		$cached = get_transient( $key );
+		if ( false !== $cached ) {
+			return ( '1' === $cached );
+		}
+
+		$verified = $this->reverse_forward_match( $ip, $domains );
+
+		// A positive result is stable for a day; a negative one is re-checked
+		// sooner, so a transient DNS failure cannot mislabel a real crawler for
+		// long.
+		set_transient( $key, $verified ? '1' : '0', $verified ? DAY_IN_SECONDS : 10 * MINUTE_IN_SECONDS );
+
+		return $verified;
+	}
+
+	/**
+	 * The DNS half of the crawler check.
+	 *
+	 * @param string   $ip      Client IP.
+	 * @param string[] $domains Acceptable hostname suffixes.
+	 * @return bool
+	 */
+	private function reverse_forward_match( $ip, $domains ) {
+		$host = @gethostbyaddr( $ip ); // phpcs:ignore
+		if ( ! $host || $host === $ip ) {
+			return false;
+		}
+		$host = strtolower( rtrim( $host, '.' ) );
+
+		$suffix_ok = false;
+		foreach ( $domains as $domain ) {
+			$len = strlen( $domain );
+			if ( strlen( $host ) > $len && substr( $host, -$len ) === $domain ) {
+				$suffix_ok = true;
+				break;
+			}
+		}
+		if ( ! $suffix_ok ) {
+			return false;
+		}
+
+		// Forward-confirm. gethostbyname() is IPv4-only and returns the hostname
+		// unchanged on failure, so IPv6 has to go through dns_get_record.
+		if ( false !== strpos( $ip, ':' ) ) {
+			if ( ! function_exists( 'dns_get_record' ) ) {
+				return false;
+			}
+			$records = @dns_get_record( $host, DNS_AAAA ); // phpcs:ignore
+			if ( ! is_array( $records ) ) {
+				return false;
+			}
+			$target = @inet_pton( $ip ); // phpcs:ignore
+			foreach ( $records as $record ) {
+				if ( ! empty( $record['ipv6'] ) && @inet_pton( $record['ipv6'] ) === $target ) { // phpcs:ignore
+					return true;
+				}
+			}
+			return false;
+		}
+
+		return ( @gethostbyname( $host ) === $ip ); // phpcs:ignore
 	}
 
 	/**
@@ -107,6 +252,16 @@ class Rate_Limiter {
 			return true;
 		}
 		if ( securelite_ip_allowed() ) {
+			return true;
+		}
+
+		// robots.txt and the sitemaps are how a crawler discovers what to fetch
+		// and how fast to fetch it. Throttling those turns a polite crawler into
+		// a confused one, and they are cheap, cacheable and useless to a flood.
+		// (The REST API is deliberately NOT exempt here — it is a real flood
+		// target, and the block editor's callers are logged in and already
+		// bypassed below.)
+		if ( $this->is_crawl_infrastructure() ) {
 			return true;
 		}
 
@@ -127,6 +282,23 @@ class Rate_Limiter {
 		}
 
 		return false;
+	}
+
+	/**
+	 * robots.txt or a WordPress sitemap?
+	 *
+	 * @return bool
+	 */
+	private function is_crawl_infrastructure() {
+		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		$path = strtolower( (string) wp_parse_url( $uri, PHP_URL_PATH ) );
+		if ( '' === $path ) {
+			return false;
+		}
+		return ( '/robots.txt' === $path
+			|| false !== strpos( $path, 'wp-sitemap' )
+			|| false !== strpos( $path, 'sitemap.xml' )
+			|| false !== strpos( $path, 'sitemap_index.xml' ) );
 	}
 
 	/**
