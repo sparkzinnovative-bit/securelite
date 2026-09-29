@@ -234,3 +234,248 @@
 }
 
 /* dark admin scheme: keep our surfaces light & legible regardless */
+
+/* ---------------------------------------------------------------------------
+   Toggle switches
+   ---------------------------------------------------------------------------
+   The real <input type="checkbox"> stays in the DOM and stays focusable — the
+   track and knob are drawn from it with CSS alone. No JavaScript, no change to
+   how the form posts, and screen readers, keyboard users and browser autofill
+   all keep working exactly as they did.
+
+   Colour: brand teal for on, neutral grey for off — deliberately NOT green/red.
+   Three reasons:
+     1. Green is already spent. It means "passed" on the Verification screen and
+        "safe" in the severity scale; reusing it for "switched on" would make the
+        same colour mean two different things in one interface.
+     2. Not every toggle is safer when on. "Allow the built-in file editor" and
+        "Trust forwarded IP headers" are both LESS safe enabled — a green ON
+        beside them would be telling the user the opposite of the truth.
+     3. Red for off reads as an error. Most of these being off is an ordinary
+        choice, and a settings screen full of red alarms teaches people to stop
+        reading warnings, which is the opposite of the job.
+--------------------------------------------------------------------------- */
+
+.securelite-wrap .sl-toggle {
+	display: inline-flex;
+	align-items: flex-start;
+	gap: 10px;
+	cursor: pointer;
+	line-height: 1.5;
+}
+
+/* Kept in the layout and focusable, just not painted. */
+.securelite-wrap .sl-toggle > input[type="checkbox"] {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.securelite-wrap .sl-toggle-track {
+	position: relative;
+	flex: none;
+	width: 38px;
+	height: 22px;
+	margin-top: 1px;
+	border-radius: 999px;
+	background: #c3ccd6;
+	border: 1px solid #b2bcc8;
+	transition: background .15s ease, border-color .15s ease;
+}
+
+.securelite-wrap .sl-toggle-track::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #fff;
+	transition: transform .15s ease;
+}
+
+.securelite-wrap .sl-toggle > input:checked + .sl-toggle-track {
+	background: var(--sl-brand);
+	border-color: var(--sl-brand-d);
+}
+
+.securelite-wrap .sl-toggle > input:checked + .sl-toggle-track::after {
+	transform: translateX(16px);
+}
+
+/* A visible focus ring is the whole reason the input stays in the DOM. */
+.securelite-wrap .sl-toggle > input:focus-visible + .sl-toggle-track {
+	outline: 2px solid var(--sl-brand-2);
+	outline-offset: 2px;
+}
+
+.securelite-wrap .sl-toggle-text { color: var(--sl-ink); }
+
+.securelite-wrap .sl-toggle > input:disabled + .sl-toggle-track {
+	opacity: .55;
+	background: #c3ccd6;
+	border-color: #b2bcc8;
+}
+
+.securelite-wrap .sl-toggle:has(> input:disabled) {
+	cursor: not-allowed;
+}
+
+.securelite-wrap .sl-toggle:has(> input:disabled) .sl-toggle-text {
+	color: var(--sl-muted);
+}
+
+/* "Managed by another plugin" — a real state, not a styling variant. The
+   setting genuinely is not ours to change, and pretending otherwise produces a
+   switch that flips in the UI and changes nothing on the site. */
+.securelite-wrap .sl-managed {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: 8px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+	color: var(--sl-warn);
+	background: var(--sl-warn-bg);
+	border: 1px solid currentColor;
+	border-radius: 999px;
+	padding: 2px 9px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.securelite-wrap .sl-toggle-track,
+	.securelite-wrap .sl-toggle-track::after {
+		transition: none;
+	}
+}
+
+/* Recovery hint under "Login protection": one quiet line until opened. */
+.securelite-wrap .sl-recovery { margin: 4px 0 6px; max-width: 860px; }
+.securelite-wrap .sl-recovery summary {
+	cursor: pointer; display: inline-block; color: var(--sl-muted); font-size: 12.5px;
+	padding: 2px 0; list-style-position: inside;
+}
+.securelite-wrap .sl-recovery summary:hover,
+.securelite-wrap .sl-recovery[open] summary { color: var(--sl-ink); }
+.securelite-wrap .sl-recovery-body {
+	margin-top: 6px; padding: 10px 14px; border-left: 2px solid var(--sl-border);
+	font-size: 13px; color: var(--sl-ink);
+}
+.securelite-wrap .sl-recovery-body ol { margin: 0 0 0 1.2em; }
+.securelite-wrap .sl-recovery-body li { margin: 6px 0; }
+.securelite-wrap .sl-recovery-copy { display: flex; gap: 6px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
+.securelite-wrap .sl-recovery-copy input { width: min(100%, 440px); font-size: 12px; }
+
+/* ---------------------------------------------------------------------------
+ * Live Attack Simulation
+ * ------------------------------------------------------------------------- */
+.securelite-wrap .sl-sim {
+	background: var(--sl-surface); border: 1px solid var(--sl-border); border-radius: var(--sl-radius);
+	padding: 22px 24px 10px; margin: 16px 0 20px; max-width: 900px;
+}
+.securelite-wrap .sl-sim-head { display: flex; align-items: center; gap: 16px; }
+.securelite-wrap .sl-sim-heading { flex: 1; min-width: 0; }
+.securelite-wrap .sl-sim-title { font-size: 18px; font-weight: 800; letter-spacing: -.01em; color: var(--sl-ink); }
+.securelite-wrap .sl-sim-sub { font-size: 13px; color: var(--sl-muted); margin-top: 2px; }
+.securelite-wrap .sl-sim-count {
+	font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13px; color: var(--sl-muted);
+	background: var(--sl-surface-2); border: 1px solid var(--sl-border); border-radius: 999px; padding: 4px 12px; white-space: nowrap;
+}
+
+/* Shield: pulses while attacks are going out, settles into the verdict. */
+.securelite-wrap .sl-sim-radar { position: relative; width: 48px; height: 48px; flex: none; }
+.securelite-wrap .sl-sim-radar svg { width: 48px; height: 48px; display: block; position: relative; z-index: 1; }
+.securelite-wrap .sl-sim-radar path { fill: var(--sl-surface-2); stroke: var(--sl-brand); stroke-width: 2.4; stroke-linejoin: round; transition: fill .4s, stroke .4s; }
+.securelite-wrap .sl-sim.is-running .sl-sim-radar::before,
+.securelite-wrap .sl-sim.is-running .sl-sim-radar::after {
+	content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--sl-brand);
+	opacity: 0; animation: sl-ping 1.8s cubic-bezier(.2,.6,.3,1) infinite;
+}
+.securelite-wrap .sl-sim.is-running .sl-sim-radar::after { animation-delay: .9s; }
+.securelite-wrap .sl-sim.is-pass .sl-sim-radar path { fill: var(--sl-ok-bg); stroke: var(--sl-ok); }
+.securelite-wrap .sl-sim.is-attention .sl-sim-radar path { fill: var(--sl-warn-bg); stroke: var(--sl-warn); }
+.securelite-wrap .sl-sim.is-pass .sl-sim-radar,
+.securelite-wrap .sl-sim.is-attention .sl-sim-radar { animation: sl-pop .5s cubic-bezier(.2,.9,.3,1.3) both; }
+@keyframes sl-ping { 0% { transform: scale(.7); opacity: .55; } 100% { transform: scale(1.7); opacity: 0; } }
+
+.securelite-wrap .sl-sim-bar { height: 6px; border-radius: 999px; background: var(--sl-surface-2); border: 1px solid var(--sl-border); overflow: hidden; margin: 18px 0 8px; }
+.securelite-wrap .sl-sim-bar span {
+	display: block; height: 100%; width: 0; border-radius: 999px;
+	background: linear-gradient(90deg, var(--sl-brand), var(--sl-brand-2)); transition: width .45s ease;
+}
+
+.securelite-wrap .sl-sim-list { list-style: none; margin: 0; padding: 0; }
+.securelite-wrap .sl-sim-actions { display: flex; gap: 10px; flex-wrap: wrap; padding: 14px 0 12px; border-top: 1px solid var(--sl-border); animation: sl-pop .35s ease both; }
+.securelite-wrap .sl-sim-row {
+	display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+	padding: 11px 2px; border-bottom: 1px solid var(--sl-border); transition: opacity .3s, background-color .3s;
+}
+.securelite-wrap .sl-sim-row:last-child { border-bottom: 0; }
+.securelite-wrap .sl-sim-row.is-queued { opacity: .45; }
+.securelite-wrap .sl-sim-row.is-running { background: linear-gradient(90deg, var(--sl-info-bg), transparent 70%); border-radius: 8px; }
+.securelite-wrap .sl-sim-text { display: flex; flex-direction: column; min-width: 0; }
+.securelite-wrap .sl-sim-label { font-weight: 600; color: var(--sl-ink); font-size: 13.5px; }
+.securelite-wrap .sl-sim-detail { font-size: 12.5px; color: var(--sl-muted); overflow-wrap: anywhere; }
+.securelite-wrap .sl-sim-row.is-queued .sl-sim-detail { display: none; }
+
+.securelite-wrap .sl-sim-icon { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--sl-surface-2); border: 1.5px solid var(--sl-border-s); box-sizing: border-box; }
+.securelite-wrap .sl-sim-icon svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.securelite-wrap .sl-sim-icon svg circle { fill: #fff; stroke: none; }
+.securelite-wrap .sl-sim-row.is-running .sl-sim-icon { border: 2.5px solid var(--sl-info-bg); border-top-color: var(--sl-info); background: transparent; animation: sl-spin .8s linear infinite; }
+.securelite-wrap .sl-sim-row.is-passed .sl-sim-icon { background: var(--sl-ok); border-color: var(--sl-ok); animation: sl-pop .35s cubic-bezier(.2,.9,.3,1.4) both; }
+.securelite-wrap .sl-sim-row.is-failed .sl-sim-icon { background: var(--sl-crit); border-color: var(--sl-crit); animation: sl-pop .35s cubic-bezier(.2,.9,.3,1.4) both; }
+.securelite-wrap .sl-sim-row.is-off .sl-sim-icon { background: var(--sl-warn); border-color: var(--sl-warn); animation: sl-pop .35s cubic-bezier(.2,.9,.3,1.4) both; }
+.securelite-wrap .sl-sim-row.is-error .sl-sim-icon { background: var(--sl-faint); border-color: var(--sl-faint); }
+.securelite-wrap .sl-sim-row.is-passed .sl-sim-icon path { stroke-dasharray: 20; stroke-dashoffset: 20; animation: sl-draw .35s .12s ease forwards; }
+@keyframes sl-spin { to { transform: rotate(360deg); } }
+
+.securelite-wrap .sl-sim-chip { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; color: var(--sl-muted); background: var(--sl-surface-2); }
+.securelite-wrap .sl-sim-row.is-running .sl-sim-chip { visibility: hidden; }
+.securelite-wrap .sl-sim-row.is-passed .sl-sim-chip { color: var(--sl-ok); background: var(--sl-ok-bg); }
+.securelite-wrap .sl-sim-row.is-failed .sl-sim-chip { color: var(--sl-crit); background: var(--sl-crit-bg); }
+.securelite-wrap .sl-sim-row.is-off .sl-sim-chip { color: var(--sl-warn); background: var(--sl-warn-bg); }
+
+@media (max-width: 600px) {
+	.securelite-wrap .sl-sim { padding: 16px 14px 6px; }
+	.securelite-wrap .sl-sim-count { display: none; }
+	.securelite-wrap .sl-sim-row { grid-template-columns: 24px minmax(0, 1fr); }
+	.securelite-wrap .sl-sim-chip { grid-column: 2; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.securelite-wrap .sl-sim *,
+	.securelite-wrap .sl-sim-radar::before,
+	.securelite-wrap .sl-sim-radar::after { animation: none !important; transition: none !important; }
+	.securelite-wrap .sl-sim-row.is-passed .sl-sim-icon path { stroke-dashoffset: 0; }
+	.securelite-wrap .sl-sim-row.is-running .sl-sim-icon { border-color: var(--sl-info); }
+}
+
+/* Finished report rendered by the server: same look, no motion. */
+.securelite-wrap .sl-sim.is-static .sl-sim-radar,
+.securelite-wrap .sl-sim.is-static .sl-sim-icon,
+.securelite-wrap .sl-sim.is-static .sl-sim-icon path { animation: none; stroke-dashoffset: 0; }
+.securelite-wrap .sl-sim-fix { margin-top: 8px; }
+.securelite-wrap .sl-sim-row { align-items: start; }
+.securelite-wrap .sl-sim-row .sl-sim-icon, .securelite-wrap .sl-sim-row .sl-sim-chip { margin-top: 1px; }
+
+@media print {
+	#adminmenumain, #wpadminbar, #wpfooter, .notice, .sl-no-print, .update-nag { display: none !important; }
+	#wpcontent, #wpbody-content { margin: 0 !important; padding: 0 !important; }
+	.securelite-wrap .sl-sim { border: 0; max-width: none; }
+	.securelite-wrap .sl-sim-row { break-inside: avoid; }
+	.securelite-wrap .sl-sim-icon, .securelite-wrap .sl-sim-chip { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Recovery: reset other users' passwords */
+.securelite-wrap .sl-reset-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.securelite-wrap .sl-reset-notify { display: inline-flex; align-items: center; gap: 6px; }
+.securelite-wrap .sl-empty-note { padding: 12px 14px; border-radius: 10px; background: #f3f6fb; border: 1px solid #dfe6f1; max-width: 78ch; font-size: 13px; line-height: 1.55; }
+.securelite-wrap .sl-empty-note strong { display: block; margin-bottom: 2px; }
+.securelite-wrap .sl-empty-note .button { margin-top: 10px; }

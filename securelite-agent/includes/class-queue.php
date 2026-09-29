@@ -12,6 +12,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// This class is the only reader and writer of the plugin's own event table.
+// There is no core API for a custom table, and the rows are an append-only
+// log read in aggregate, so neither the direct queries nor the lack of an
+// object cache is an oversight.
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
 class Queue {
 
 	const MAX_ROWS = 5000; // Safety cap so a local-only site can't fill the DB.
@@ -32,11 +38,9 @@ class Queue {
 		global $wpdb;
 
 		// Trim the oldest rows if we're over the cap (cheap backpressure).
-		$count = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() );
+		$count = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', self::table() ) );
 		if ( $count >= self::MAX_ROWS ) {
-			$wpdb->query(
-				'DELETE FROM ' . self::table() . ' ORDER BY id ASC LIMIT 500'
-			);
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i ORDER BY id ASC LIMIT 500', self::table() ) );
 		}
 
 		$wpdb->insert(
@@ -62,7 +66,7 @@ class Queue {
 	public static function batch( $limit = 100 ) {
 		global $wpdb;
 		return $wpdb->get_results(
-			$wpdb->prepare( 'SELECT * FROM ' . self::table() . ' ORDER BY id ASC LIMIT %d', $limit ),
+			$wpdb->prepare( 'SELECT * FROM %i ORDER BY id ASC LIMIT %d', self::table(), $limit ),
 			ARRAY_A
 		);
 	}
@@ -78,8 +82,9 @@ class Queue {
 		if ( empty( $ids ) ) {
 			return;
 		}
-		$in = implode( ',', $ids );
-		$wpdb->query( 'DELETE FROM ' . self::table() . " WHERE id IN ($in)" );
+		$in = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $in is a list of %d placeholders built above.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE id IN ($in)", array_merge( array( self::table() ), $ids ) ) );
 	}
 
 	/**
@@ -93,8 +98,61 @@ class Queue {
 		if ( empty( $ids ) ) {
 			return;
 		}
-		$in = implode( ',', $ids );
-		$wpdb->query( 'UPDATE ' . self::table() . " SET attempts = attempts + 1 WHERE id IN ($in)" );
+		$in = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $in is a list of %d placeholders built above.
+		$wpdb->query( $wpdb->prepare( "UPDATE %i SET attempts = attempts + 1 WHERE id IN ($in)", array_merge( array( self::table() ), $ids ) ) );
+	}
+
+	/**
+	 * Event counts by type over a recent window, for the daily digest.
+	 *
+	 * Counts, never rows. A digest that enumerated every blocked IP would be
+	 * the thing it exists to prevent: the plugin that mails you 183 times in
+	 * twelve hours and teaches you to filter it to trash.
+	 *
+	 * @param int $hours Look-back window.
+	 * @return array<string,int> type => count, highest first.
+	 */
+	public static function counts_since( $hours = 24 ) {
+		global $wpdb;
+		$since = gmdate( 'Y-m-d H:i:s', time() - ( max( 1, (int) $hours ) * HOUR_IN_SECONDS ) );
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT type, COUNT(*) AS n FROM %i WHERE created_at >= %s GROUP BY type',
+				self::table(),
+				$since
+			),
+			ARRAY_A
+		);
+
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			$out[ $row['type'] ] = (int) $row['n'];
+		}
+		arsort( $out );
+		return $out;
+	}
+
+	/**
+	 * How many distinct IPs were involved in an event type recently. A single
+	 * number is useful ("47 addresses"); the list of addresses is not.
+	 *
+	 * @param string $type  Event type.
+	 * @param int    $hours Look-back window.
+	 * @return int
+	 */
+	public static function distinct_ips( $type, $hours = 24 ) {
+		global $wpdb;
+		$since = gmdate( 'Y-m-d H:i:s', time() - ( max( 1, (int) $hours ) * HOUR_IN_SECONDS ) );
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(DISTINCT ip) FROM %i WHERE type = %s AND created_at >= %s',
+				self::table(),
+				sanitize_key( $type ),
+				$since
+			)
+		);
 	}
 
 	/**
@@ -104,6 +162,6 @@ class Queue {
 	 */
 	public static function pending() {
 		global $wpdb;
-		return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . self::table() );
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', self::table() ) );
 	}
 }

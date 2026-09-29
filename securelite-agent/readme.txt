@@ -1,10 +1,10 @@
 === SecureLite Agent ===
-Contributors: securelite
+Contributors: naveenkumartds
 Tags: security, firewall, malware scanner, brute force, two-factor
-Requires at least: 5.8
+Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.2
+Stable tag: 0.2.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,24 +14,37 @@ Firewall, malware scanning, login hardening and 2FA, with a one-click simulation
 
 Most security plugins give you a list of switches and leave you hoping they work. SecureLite adds a button that finds out.
 
-**Run Attack Simulation** fires ten real but harmless attacks at your own site over loopback — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, scanner signatures, and a planted malware sample — then reports, per protection, whether it actually blocked, is switched off, or failed. Anything short of a pass gets an Enable & re-test button. The result is a printable report you can hand to a client.
+**Run Attack Simulation** fires fourteen real but harmless checks at your own site over loopback — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, scanner signatures, a planted malware sample, PHP execution in your uploads folder, and whether your .git directory, readme.html or configuration backups can be downloaded by anyone — then reports, per protection, whether it actually blocked, is switched off, or failed. Anything short of a pass gets an Enable & re-test button. The result is a printable report you can hand to a client.
 
 Everything runs on your site. There is no reverse proxy in front of your domain, so your caching, your CDN and your visitors' real IP addresses all keep working exactly as they did.
 
 = Protection =
 
-* **Firewall** — inspects query strings, POST bodies, cookies, URLs and user agents for SQL injection, XSS, directory traversal and known scanner tools. Monitor mode first, then block when you're confident.
+* **Firewall** — inspects query strings, POST bodies, cookies, URLs and user agents for SQL injection, XSS, directory traversal and known scanner tools. Monitor mode first, then block when you're confident. Editors and authors can save a post that explains `javascript:` links or quotes an `onclick=` attribute without the firewall refusing it.
 * **Malicious upload blocking** — a virtual patch for the executable-upload vulnerability class, including PHP disguised with an image extension.
-* **Brute-force lockout** — persistent per-IP and per-username, surviving cache flushes. Guesses at "admin" count double. Login errors never disclose whether a username exists.
-* **Two-factor authentication** — TOTP (RFC 6238), per-user enrollment, works with any authenticator app.
-* **Hidden login URL** — serve wp-login.php at a secret slug and 404 the default.
+* **Brute-force lockout** — persistent per-IP and per-username, surviving cache flushes. Addresses that keep coming back are locked for longer each time, up to 24 hours. Guesses at "admin" count double. Login errors never disclose whether a username exists. A locked username still opens for the right password, so nobody can lock you out of your own account by knowing your login name.
+* **Two-factor authentication** — TOTP (RFC 6238), per-user enrollment, works with any authenticator app. You cannot switch it on until you have entered a code your app actually produced, and ten single-use recovery codes are issued at the same time.
+* **Hidden login URL** — serve wp-login.php at a secret slug and 404 the default. The new address is tested before it is kept, and emailed to you.
 * **Malware and injection scanning** — signature and heuristic scanning of PHP, JavaScript and HTML for backdoors, web shells and packed payloads, plus the database for injected fake-captcha and redirect scripts that a file scanner would never find.
 * **File-integrity monitoring** — event-driven, with a lightweight sweep over the paths attackers actually touch: wp-config.php, .htaccess, mu-plugins, dropins, theme functions.php, and any PHP appearing in uploads.
 * **Rate limiting** — caps requests per IP before the page renders, with a tighter budget for unauthenticated admin-ajax.
 * **Uploads hardening** — an admin-approved .htaccess rule that stops PHP executing in your uploads folder.
 * **Posture scoring** — a local security score with prioritized findings and one-click fixes.
+* **Notifications** — a daily summary and two immediate alerts, sent by your own site. Never one email per blocked request.
 * **Post-hack recovery** — log everyone out, regenerate salts, reset passwords, rename the user 1 account.
 * **Trusted IPs** — exempt your own address or office range from the lockout and rate limiter, so you can't shut yourself out.
+* **Works behind Cloudflare and proxies** — a Cloudflare preset and a trusted-proxy list, so lockouts see each visitor's real address. Forwarded IP headers are only believed when the connection really comes from a trusted proxy, so they cannot be forged to dodge a lockout.
+* **Clean removal** — SecureLite changes two things outside its own database: a rule in your uploads .htaccess and a line in wp-config.php. Deactivating gives both back and reactivating restores them; uninstalling removes them, its tables and its settings entirely. Nothing of this plugin outlives it.
+
+= What's coming next =
+
+SecureLite is new, and these are planned — no dates promised, and nothing already in the plugin will ever move behind a paywall:
+
+* An emailed unlock link on the lockout screen, so getting back in never needs FTP.
+* Optional alerts when an installed plugin has a known vulnerability, clearly disclosed and off unless you turn it on.
+* A dashboard for agencies looking after many sites.
+
+Tell us what you'd like next in the support forum.
 
 = What this plugin is not =
 
@@ -48,13 +61,44 @@ The firewall starts in Monitor mode so you can watch what it would have blocked 
 
 == Frequently Asked Questions ==
 
+= I'm locked out of my own site. How do I get back in? =
+
+Any one of these works without logging in:
+
+1. **Wait.** Login pauses for 15 minutes by default, then opens again. An address that keeps getting locked waits longer, up to 24 hours. The lockout message shows how long is left.
+2. **Trust your address.** Add this line to wp-config.php, above the line that says "That's all, stop editing!", using your own IP address: `define( 'SECURELITE_ALLOW_IP', '203.0.113.45' );`
+3. **Switch SecureLite off.** Rename the `wp-content/plugins/securelite-agent` folder to `securelite-agent-off` using FTP or your host's file manager. The normal login page returns immediately.
+4. **With SSH access**, run `wp plugin deactivate securelite-agent`.
+
+Forgot your hidden login address? It was emailed to the site administrator when you set it. Otherwise, option 3 restores the normal login page.
+
+Lost your two-factor phone? Sign in with one of the ten recovery codes you saved when you turned two-factor on.
+
+To be ready before it happens, use **Add my IP to wp-config.php** under Settings > Login protection.
+
 = Will this lock me out of my own site? =
 
-It can, the same as any plugin that limits login attempts — which is why there are three ways back in. Lockouts expire on their own after the window you set (15 minutes by default). Adding your IP under Settings > Trusted IPs exempts you in advance. And if you are already locked out and cannot reach the settings screen, add this to wp-config.php:
+Two-factor cannot be switched on until you have proved it works, and it issues ten single-use recovery codes when you do. Changing your login URL is tested before the change is kept, and switches itself back off if the new address does not answer.
+
+Lockouts are the remaining case, the same as with any plugin that limits login attempts — and there are three ways back in. Lockouts expire on their own after the window you set (15 minutes by default). Adding your IP under Settings > Trusted IPs exempts you in advance. And if you are already locked out and cannot reach the settings screen, add this to wp-config.php:
 
 `define( 'SECURELITE_ALLOW_IP', '203.0.113.45' );`
 
+You can also rename the `wp-content/plugins/securelite-agent` folder over FTP, or run `wp plugin deactivate securelite-agent`. Better still, set it up before you need it: under Settings > Login protection, **Add my IP to wp-config.php** writes that line for you (backing up the file first). If the file is locked by your host, it tells you why and gives you the exact line to paste. All three ways back in are also on the Support screen and emailed to you once, the first time you save with login protection on.
+
+= My site is behind Cloudflare. Do I need to change anything? =
+
+Yes — turn on **Behind a proxy/CDN** and the **Cloudflare** preset under Settings > General. Without them every visitor arrives from a Cloudflare address, so a lockout aimed at one attacker would lock out everyone sharing that edge. The settings screen tells you when it sees Cloudflare traffic with proxy mode off, and shows which address SecureLite believes you are connecting from.
+
 That address is then trusted immediately, with every protection still active for everyone else. File access alone is enough — you never need database access to recover.
+
+One case is deliberately not a lockout at all. If someone attacks your account from many addresses, your username gets locked — but entering the correct password still lets you in and clears it. Knowing your login name is not enough to keep you out of your own site.
+
+= What happens if I deactivate or delete it? =
+
+Everything goes back. SecureLite changes exactly two things outside its own database — the rule in your uploads .htaccess and the DISALLOW_FILE_EDIT line in wp-config.php — and deactivating hands both back, while activating again restores them. Your settings, trusted IPs and security log survive deactivation untouched, because deactivating a plugin is how people troubleshoot.
+
+Deleting the plugin removes all of it: the two changes above, both database tables, every setting, the two-factor secrets and recovery codes, and the scheduled jobs. It only ever removes its own work — a DISALLOW_FILE_EDIT line that was already in your wp-config.php is put back the way you had it, and one that another plugin manages is never touched.
 
 = Does it slow my site down? =
 
@@ -66,7 +110,11 @@ It ships in Monitor mode precisely so you can find out on your own site before e
 
 = Does it phone home? =
 
-No. SecureLite makes no outbound connections at all. There is no account to create, no API key, no telemetry, and no third-party service involved. Every protection runs on your own server, which also means no outage anywhere else can affect your site and nobody but you can see your security events.
+No. SecureLite does not contact any server, and nothing leaves your site unless you deliberately set up a connection yourself. There is nothing to set up today — no account, no API key, no telemetry, no third-party service.
+
+Two commitments come with that, and they are permanent. Nothing in this plugin will ever require an account or a key to keep working. And no protection will ever behave differently because you have not connected the plugin to anything — the firewall, the scanner, the lockout and two-factor do exactly the same job either way, forever.
+
+Every protection runs on your own server, which also means no outage anywhere else can affect your site, and nobody but you can see your security events.
 
 = What does it store on my site? =
 
@@ -82,13 +130,70 @@ None. SecureLite Agent does not connect to any external service, does not send t
 
 == Screenshots ==
 
-1. Security Verification — ten real attacks fired at your own site, with an honest pass, not-enabled or failed result for each, and a printable report.
+1. Security Verification — fourteen real checks fired at your own site, with an honest pass, not-enabled or failed result for each, and a printable report.
 2. Dashboard — posture score, recent firewall blocks, and current malware scan findings.
 3. Firewall — blocked requests with the rule that matched and the parameter it matched on.
 4. Login protection — lockout thresholds, two-factor, hidden login URL and trusted IPs.
 5. Recovery — log out all sessions, regenerate salts, reset passwords, rename the user 1 account.
 
 == Changelog ==
+
+= 0.2.8 =
+* Security: the per-address lockout did not hold. WordPress's own password check replaced SecureLite's refusal, so a locked address saw the "too many failed attempts" message but could still sign in with the right password, or keep guessing under a different username. A locked address is now refused for the whole lockout window, whatever the password or username. The per-username lock is unchanged: the right password from another address still gets in.
+* "PHP execution blocked in uploads" can now be fixed from the Verification screen with Enable & re-test, which writes the uploads rule and re-runs the check. If the rule is already there but PHP still runs, the result says your server is ignoring .htaccess and what to change, instead of sending you back to apply it again.
+* Fixed: an uploads .htaccess holding only an empty SecureLite block, left behind after deactivating an older version, counted as protection. The check then blamed the server for ignoring .htaccess and hid the fix button. SecureLite now looks for the actual rule, and deactivating no longer leaves an empty block (or an empty file) behind.
+* Fixed: the uploads rule included "Options -Indexes", which returns a 500 error for every image in uploads on hosts that don't allow that directive. It is removed, the rule now also works on Apache 2.2, and sites that already applied the old rule get the new one automatically.
+* Attack Simulation now runs live: each attack goes out one at a time and you watch every protection answer, with a progress bar and the result appearing on each row. When it finishes the results stay on screen in the same design, with Enable & re-test on anything that can be fixed and a print/save button; the saved report uses the same layout. Enable & re-test now re-runs the same live view, so you watch the fix turn green.
+* Repeat offenders are locked out longer. An address locked again within a day waits at least 1 hour, and after that at least 24 hours, so a bot that returns whenever a lock lifts gets a handful of guesses a day instead of hundreds. A person who mistypes once still waits only the normal window, and signing in successfully clears the address's history. Username locks never escalate.
+* A repeat offender posting to the login form is refused with HTTP 429 and a Retry-After header before WordPress does any login work, which saves server resources under a sustained attack. A first-time lockout still shows the normal login screen.
+* The lockout message now says how long login is paused, instead of "try again later", and links to a help page on getting back into your own site. It shows no recovery details itself, because attackers see it too, and it reads the same for an address lock and a username lock.
+* Attack Simulation's brute-force check now also tries a fresh username from the locked address, and fails if that attempt is not refused, so this kind of gap cannot pass the check again.
+* Security: with "Behind a proxy/CDN" on, a forwarded IP header was believed from any connection, so an attacker could send a fake X-Forwarded-For and dodge the lockout, or claim a trusted IP. Forwarded headers are now only read when the connection comes from a trusted proxy: your private network, Cloudflare's edges (new preset), or addresses you list. X-Forwarded-For is read from the right, so the address a client claims for itself is never taken on trust.
+* Sites that already had proxy mode on get the Cloudflare preset switched on during the update, so visitors keep their real addresses.
+* The settings screen shows which address SecureLite sees you connecting from and where it read it, and warns when Cloudflare traffic arrives with proxy mode off. Both problems also appear as posture findings.
+* Fixed: in block mode the firewall could refuse an editor's or author's post that mentioned `javascript:`, `onclick=` or `document.cookie`, losing the draft. Content saved through wp-admin, admin-ajax or the REST API by users who can edit posts is no longer signature-matched; their URLs, cookies and uploads still are.
+* Fixed: any form field containing the text "wp-config.php" was treated as a traversal attack. It now only matches when the whole value is a path to the file.
+* Firewall log entries now record the role of the user who tripped them.
+* One click to add your IP to wp-config.php as the lockout escape hatch. wp-config.php is backed up first, the change is read back to confirm it landed, and an existing SECURELITE_ALLOW_IP line is added to rather than duplicated. If the file cannot be written, the message says why — locked permissions, the file not found, or a definition SecureLite should not rewrite — and gives you the line to add by hand. Deactivating removes the line and reactivating puts it back, like SecureLite's other wp-config.php changes.
+* SecureLite refuses to trust a Cloudflare address, whether from that button or typed into Trusted IPs, because it is shared by huge numbers of visitors. It tells you to set up proxy mode instead.
+* Three ways back in after a lockout — a wp-config.php line with your current IP already filled in, a folder rename, and a WP-CLI command — are now on the Support screen and one click away under Login protection. They are also emailed to you once, the first time you save with a lockout feature on, and the save message tells you it was sent.
+* SecureLite now shows an admin notice and stops loading, instead of causing a fatal error, if the server is later moved to a PHP or WordPress version older than it supports.
+* Recovery → Reset passwords now shows exactly whose passwords it will reset, with a count and the usernames in the confirmation. When you are the only administrator it says so instead of reporting "Reset 0 password(s)", and links to your profile to change your own password.
+* Security: resetting a password now also signs that account out everywhere and deletes its application passwords, which keep working for the REST API after a password change. It can email each account a link to choose a new password, and says plainly if the server could not send mail.
+* Requires WordPress 6.2 or newer.
+
+= 0.2.7 =
+* SecureLite now removes what it added. Deactivating the plugin takes back the two changes it makes outside its own database — the rule in your uploads .htaccess and the DISALLOW_FILE_EDIT line in wp-config.php — and activating it again puts them back exactly as they were. Uninstalling removes them for good.
+* It only ever undoes its own work. A DISALLOW_FILE_EDIT line that was in wp-config.php before you installed SecureLite is restored to its original text rather than deleted, and one that another plugin manages is not touched at all.
+* Your settings, trusted IPs and security log are never touched by deactivation. Deactivating a plugin is how people troubleshoot, and it should not cost them their configuration.
+* Security: the per-username lockout could be used against you. Anyone who knew an administrator's username could hold that account shut for everyone not on the trusted-IP list — including the real administrator, on mobile data, who then could not log in to add their address. The username lock is now decided after the password has been checked: a wrong password is refused exactly as before, and a correct one gets in and clears the lock. Guessing gains an attacker nothing, and someone who already has your password was never what this counter was protecting you from.
+* A per-username lock is now capped at 30 minutes however long your lockout window is set. It is the one counter a stranger can drive up deliberately, so its duration is not theirs to choose.
+* The system report now shows both lock durations.
+
+= 0.2.6 =
+* The system report on the Support screen now answers "why was I not locked out?" — it shows your own address and whether it is trusted, the live failure counts against their thresholds, when the current window opened, and when any active lock expires.
+* The report also lists every plugin that has a hand in your login, in the order they run. A second security plugin answering the login before SecureLite is the quiet cause of half the reports that a lockout does nothing, and it was previously invisible.
+* Added a Common problems entry for the same question, with the four causes in the order they turn out to be true.
+* Fixed: the report still quoted the old rate-limiting defaults (block mode, 120 requests a minute) rather than the ones shipped since 0.2.2.
+
+= 0.2.5 =
+* Settings switches are now toggles rather than checkboxes, so the state of each protection reads at a glance.
+* The theme and plugin file editor setting now detects when another plugin already controls it. Rather than showing a switch that would change nothing, it locks, shows what is actually true on your site, and explains where to change it.
+
+= 0.2.4 =
+* Added email notifications, sent by your own site with no external service involved. A daily summary plus an immediate email for two findings only: malware detected, or a watched file changed.
+* SecureLite never sends one email per blocked request. That traffic is counted and summarised, never itemised, and the summary reports numbers of addresses rather than lists of them.
+* On a quiet day, no summary is sent. An email that says nothing happened is how people learn to ignore a sender.
+* Immediate alerts are limited to one per hour and only fire for a finding that is new — a condition that is still true tomorrow is not a new alert.
+* Notifications can be set to summary-plus-alerts, alerts only, or off entirely. The local security log keeps recording either way.
+
+= 0.2.3 =
+* Two-factor authentication can no longer be switched on by ticking a box. You must enter a code your authenticator app produced, and if it is not accepted nothing changes and you stay signed in.
+* Two-factor now issues ten single-use recovery codes at setup, shown once, stored hashed. Any of them will sign you in if you lose your phone, and you are warned when three or fewer remain.
+* The setup secret is now kept between page loads, so scanning the QR code and then reloading the page no longer silently invalidates it.
+* Changing your login URL is now proved before it is kept: the new address is requested over loopback, and if it does not return a login form the setting switches itself back off and tells you why. The new address is also emailed to the site administrator.
+* Login slugs that collide with an existing page, post or category are refused, along with slugs under three characters.
+* Attack Simulation gained a fourteenth check: it plants an inert file in the configuration backup directory, asks the server for it, and fails if the server hands it over.
 
 = 0.2.2 =
 * Security: wp-config.php backups were written next to wp-config.php in the site root, where a default server configuration serves them as plain text. They are now kept under wp-content in a protected directory with an unguessable filename, only the three most recent are retained, and any backup left in the site root by an earlier version is deleted automatically on update.
@@ -118,8 +223,26 @@ None. SecureLite Agent does not connect to any external service, does not send t
 
 == Upgrade Notice ==
 
+= 0.2.8 =
+Security fixes: a locked-out address could still sign in, and forged proxy headers could bypass lockouts. Adds a Cloudflare preset, one-click wp-config.php escape hatch, and stops the firewall refusing editors' posts. Requires WordPress 6.2.
+
+= 0.2.7 =
+Fixes a lockout that a stranger could trigger against your own account, and makes the plugin remove its own server-level changes when you deactivate or uninstall it. Recommended for all users.
+
+= 0.2.6 =
+The system report now shows the live state of the login lockout and every plugin involved in your login, so "it isn't locking me out" is a question the screen answers rather than one you have to ask.
+
+= 0.2.5 =
+Settings switches are now toggles, and the file editor setting no longer shows a control that another plugin has already overridden.
+
+= 0.2.4 =
+Adds email notifications: a daily summary and two immediate alerts, sent by your own site. Designed so it cannot become the flood of mail that makes people switch security alerts off.
+
+= 0.2.3 =
+Two-factor now has recovery codes and refuses to switch on until you have proved your app works. Changing your login URL is tested before it is kept. Both close the ways a security plugin most often locks people out of their own sites.
+
 = 0.2.2 =
-Security fix: wp-config.php backups written by earlier versions sit in your site root and can be read over the web, exposing your database password. Updating removes them automatically. Also fixes a bug that could lock users with two-factor enabled out of their own sites, and stops verified search engines being rate limited. Update as soon as you can.
+Security fix: removes readable wp-config.php backups left in the site root by earlier versions. Also fixes a two-factor lockout and stops verified search engines being rate limited. Update as soon as you can.
 
 = 0.2.1 =
 Fixes a rate-limiter bypass in which a forged cookie name was accepted as proof of login. Adds a trusted-IP allowlist and a wp-config recovery constant. Recommended for all users.

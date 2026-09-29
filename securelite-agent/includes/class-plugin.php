@@ -78,6 +78,10 @@ class Plugin {
 
 		( new Posture() )->hooks();
 
+		// Email. Registered on every request, not just admin ones, because both
+		// the digest and the critical check run from cron.
+		( new Notifier() )->hooks();
+
 		// Admin UI + admin-approved hardening actions.
 		if ( is_admin() ) {
 			( new Admin() )->hooks();

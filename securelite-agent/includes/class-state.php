@@ -11,6 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// Key/value store on the plugin's own table; no core API exists for it.
+// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
 class State {
 
 	private static function table() {
@@ -28,7 +31,7 @@ class State {
 	public static function get( $key, $default = null ) {
 		global $wpdb;
 		$raw = $wpdb->get_var(
-			$wpdb->prepare( 'SELECT sval FROM ' . self::table() . ' WHERE skey = %s', $key )
+			$wpdb->prepare( 'SELECT sval FROM %i WHERE skey = %s', self::table(), $key )
 		);
 		if ( null === $raw ) {
 			return $default;

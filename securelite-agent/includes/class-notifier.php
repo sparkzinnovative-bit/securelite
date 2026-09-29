@@ -1,0 +1,347 @@
+<?php
+/**
+ * Notifier — email that a person will still be reading in six months.
+ *
+ * The design is a direct response to what the category gets wrong. Alert floods
+ * are 8.9% of all negative reviews of the major security plugins: "183 emails in
+ * 12 hours", "more than 100k notification emails", "I have disabled most mails
+ * from them, but one does want security alerts". The last one is the real cost —
+ * people who drown in noise switch everything off, including the alert that
+ * mattered, and the plugin has made them less safe while appearing to do more.
+ *
+ * Four rules follow from that, and they are not tunable:
+ *
+ *  1. NEVER one email per blocked request, per locked IP, or per failed login.
+ *     Those are counted, never mailed. A digest reports "blocked 412 login
+ *     attempts from 47 addresses"; it does not list 412 of anything.
+ *  2. Silence when nothing happened. No "nothing to report" mail, ever — that
+ *     is the redundancy that teaches people to filter the sender.
+ *  3. Immediate mail for two findings only, deduplicated to once an hour, and
+ *     only when the finding is NEW. A condition that is still true tomorrow is
+ *     not a new alert.
+ *  4. Routine events in routine language. A bot hitting wp-login is "blocked
+ *     412 login attempts", never "your site was attacked".
+ *
+ * This module sends from the site, with wp_mail(), to an address stored in the
+ * site's own options. Nothing leaves for anywhere else. Its one structural
+ * weakness is honest and worth stating: a site that is down cannot email you.
+ *
+ * @package SecureLite
+ */
+
+namespace SecureLite;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class Notifier {
+
+	/** Cron hook for the daily digest. */
+	const CRON_DIGEST = 'securelite_daily_digest';
+
+	/** At most one immediate alert of a given kind per this many seconds. */
+	const ALERT_COOLDOWN = HOUR_IN_SECONDS;
+
+	public function hooks() {
+		add_action( self::CRON_DIGEST, array( $this, 'send_digest' ) );
+
+		// Critical checks ride the existing 5-minute heartbeat rather than
+		// adding a schedule of their own.
+		add_action( 'securelite_heartbeat', array( $this, 'check_critical' ) );
+	}
+
+	/* ------------------------------------------------------------ plumbing */
+
+	/**
+	 * Where notifications go. Blank falls back to the site administrator.
+	 *
+	 * @return string Empty when there is nowhere valid to send.
+	 */
+	public function recipient() {
+		$to = trim( (string) securelite_setting( 'notify_email', '' ) );
+		if ( '' === $to ) {
+			$to = (string) get_option( 'admin_email' );
+		}
+		return is_email( $to ) ? $to : '';
+	}
+
+	/**
+	 * Current mode: digest | critical | off.
+	 *
+	 * @return string
+	 */
+	private function mode() {
+		$mode = (string) securelite_setting( 'notify_mode', 'digest' );
+		return in_array( $mode, array( 'digest', 'critical', 'off' ), true ) ? $mode : 'digest';
+	}
+
+	/**
+	 * Send, with the site name in the subject so it survives a busy inbox.
+	 *
+	 * @param string $subject Subject, without the site prefix.
+	 * @param string $body    Plain-text body.
+	 * @return bool
+	 */
+	private function send( $subject, $body ) {
+		$to = $this->recipient();
+		if ( '' === $to ) {
+			return false;
+		}
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+
+		return (bool) wp_mail(
+			$to,
+			sprintf( '[%1$s] %2$s', $site, $subject ),
+			$body . "\n\n" . $this->footer()
+		);
+	}
+
+	/**
+	 * Every message says how to make it stop. A person who cannot find the off
+	 * switch uses their mail client's instead, and then you have lost the
+	 * channel permanently.
+	 *
+	 * @return string
+	 */
+	private function footer() {
+		return sprintf(
+			/* translators: %s: settings screen URL */
+			__( "—\nSent by SecureLite, from your own site. Change what you receive, or turn this off entirely:\n%s", 'securelite-agent' ),
+			admin_url( 'admin.php?page=securelite-settings' )
+		);
+	}
+
+	/* ----------------------------------------------------------- immediate */
+
+	/**
+	 * Two findings are worth interrupting someone for. Both are polled from
+	 * state rather than pushed by the scanners, so the detection code needs no
+	 * knowledge of notification at all, and a condition that is merely STILL
+	 * true does not re-alert.
+	 */
+	public function check_critical() {
+		if ( 'off' === $this->mode() ) {
+			return;
+		}
+
+		$this->check_malware();
+		$this->check_integrity();
+	}
+
+	/**
+	 * A severity-2 malware finding that was not there last time we looked.
+	 */
+	private function check_malware() {
+		$findings = State::get( 'malware_findings', array() );
+		if ( ! is_array( $findings ) ) {
+			return;
+		}
+
+		$critical = array();
+		foreach ( $findings as $f ) {
+			if ( isset( $f['severity'] ) && 2 === (int) $f['severity'] ) {
+				$critical[] = isset( $f['path'] ) ? (string) $f['path'] : '';
+			}
+		}
+		if ( ! $critical ) {
+			State::delete( 'notified_malware' );
+			return;
+		}
+
+		sort( $critical );
+		$fingerprint = md5( implode( '|', $critical ) );
+		if ( State::get( 'notified_malware' ) === $fingerprint || ! $this->may_alert( 'malware' ) ) {
+			return;
+		}
+
+		$count = count( $critical );
+		$body  = sprintf(
+			/* translators: %d: number of files */
+			_n(
+				"SecureLite's scan found %d file that matches a known malware signature.",
+				"SecureLite's scan found %d files that match known malware signatures.",
+				$count,
+				'securelite-agent'
+			),
+			$count
+		);
+		$body .= "\n\n" . __( 'Highest-confidence matches:', 'securelite-agent' ) . "\n";
+		foreach ( array_slice( $critical, 0, 5 ) as $path ) {
+			$body .= '  ' . $path . "\n";
+		}
+		if ( $count > 5 ) {
+			$body .= '  ' . sprintf(
+				/* translators: %d: number of additional files */
+				_n( 'and %d more', 'and %d more', $count - 5, 'securelite-agent' ),
+				$count - 5
+			) . "\n";
+		}
+		$body .= "\n" . sprintf(
+			/* translators: %s: dashboard URL */
+			__( 'Review them before deleting anything — the dashboard shows what matched and why: %s', 'securelite-agent' ),
+			admin_url( 'admin.php?page=securelite' )
+		);
+
+		if ( $this->send( __( 'Malware scan found something', 'securelite-agent' ), $body ) ) {
+			State::set( 'notified_malware', $fingerprint );
+			$this->stamp_alert( 'malware' );
+		}
+	}
+
+	/**
+	 * A change to one of the files an attacker edits first.
+	 */
+	private function check_integrity() {
+		$changes = State::get( 'integrity_last_changes', array() );
+		if ( ! is_array( $changes ) || ! $changes ) {
+			State::delete( 'notified_integrity' );
+			return;
+		}
+
+		$paths = array();
+		foreach ( $changes as $c ) {
+			$paths[] = ( isset( $c['path'] ) ? (string) $c['path'] : '' ) . ':' . ( isset( $c['change'] ) ? (string) $c['change'] : '' );
+		}
+		sort( $paths );
+		$fingerprint = md5( implode( '|', $paths ) );
+
+		if ( State::get( 'notified_integrity' ) === $fingerprint || ! $this->may_alert( 'integrity' ) ) {
+			return;
+		}
+
+		$count = count( $changes );
+		$body  = sprintf(
+			/* translators: %d: number of files */
+			_n(
+				'%d watched file changed since the last check.',
+				'%d watched files changed since the last check.',
+				$count,
+				'securelite-agent'
+			),
+			$count
+		);
+		$body .= "\n\n";
+		foreach ( array_slice( $changes, 0, 10 ) as $c ) {
+			$body .= '  ' . ( isset( $c['change'] ) ? $c['change'] : '?' ) . '  ' . ( isset( $c['path'] ) ? $c['path'] : '?' ) . "\n";
+		}
+		$body .= "\n" . __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-agent' );
+		$body .= "\n\n" . admin_url( 'admin.php?page=securelite' );
+
+		if ( $this->send( __( 'Watched files changed', 'securelite-agent' ), $body ) ) {
+			State::set( 'notified_integrity', $fingerprint );
+			$this->stamp_alert( 'integrity' );
+		}
+	}
+
+	/**
+	 * Rate limit: at most one alert of a kind per cooldown, whatever happens.
+	 *
+	 * @param string $kind Alert kind.
+	 * @return bool
+	 */
+	private function may_alert( $kind ) {
+		return false === get_transient( 'securelite_alert_' . $kind );
+	}
+
+	/**
+	 * @param string $kind Alert kind.
+	 */
+	private function stamp_alert( $kind ) {
+		set_transient( 'securelite_alert_' . $kind, 1, self::ALERT_COOLDOWN );
+	}
+
+	/* -------------------------------------------------------------- digest */
+
+	/**
+	 * Human labels for the event types worth reporting. Anything not listed
+	 * here is deliberately absent from the digest — a log is not a report, and
+	 * the value of this email is what it leaves out.
+	 *
+	 * @return array<string,string>
+	 */
+	private function labels() {
+		return array(
+			'firewall_blocked'  => __( 'malicious requests blocked', 'securelite-agent' ),
+			'firewall_alert'    => __( 'suspicious requests seen (monitor mode, not blocked)', 'securelite-agent' ),
+			'login_blocked'     => __( 'login attempts refused from locked-out addresses', 'securelite-agent' ),
+			'ip_locked'         => __( 'lockouts triggered', 'securelite-agent' ),
+			'rate_limited'      => __( 'clients rate limited', 'securelite-agent' ),
+			'xmlrpc_blocked'    => __( 'XML-RPC requests blocked', 'securelite-agent' ),
+			'user_enum_blocked' => __( 'username-enumeration attempts blocked', 'securelite-agent' ),
+			'login_url_blocked' => __( 'hits on the old login address turned away', 'securelite-agent' ),
+		);
+	}
+
+	/**
+	 * The daily digest. Sends nothing when there is nothing to say.
+	 */
+	public function send_digest() {
+		if ( 'digest' !== $this->mode() ) {
+			return;
+		}
+
+		$counts = Queue::counts_since( 24 );
+		$labels = $this->labels();
+
+		$lines = array();
+		$total = 0;
+		foreach ( $labels as $type => $label ) {
+			if ( empty( $counts[ $type ] ) ) {
+				continue;
+			}
+			$n      = (int) $counts[ $type ];
+			$total += $n;
+			$line   = sprintf( '  %s  %s', str_pad( number_format_i18n( $n ), 7, ' ', STR_PAD_LEFT ), $label );
+
+			// One number about scale, never a list of addresses.
+			if ( in_array( $type, array( 'firewall_blocked', 'login_blocked', 'ip_locked' ), true ) ) {
+				$ips = Queue::distinct_ips( $type, 24 );
+				if ( $ips > 1 ) {
+					$line .= sprintf(
+						/* translators: %d: number of distinct IP addresses */
+						' ' . __( '(from %d addresses)', 'securelite-agent' ),
+						$ips
+					);
+				}
+			}
+			$lines[] = $line;
+		}
+
+		$posture  = (int) State::get( 'posture_score', 0 );
+		$previous = (int) State::get( 'digest_last_posture', $posture );
+		$moved    = ( $posture !== $previous );
+
+		// Rule 2: silence when nothing happened. A quiet day needs no email,
+		// and sending one anyway is how a sender gets filtered.
+		if ( ! $lines && ! $moved ) {
+			State::set( 'digest_last_sent', time() );
+			return;
+		}
+
+		$body = __( 'A summary of the last 24 hours on your site.', 'securelite-agent' ) . "\n\n";
+
+		if ( $lines ) {
+			$body .= implode( "\n", $lines ) . "\n\n";
+			$body .= __( 'These are counts of automated traffic that was handled. No action is needed — this is the plugin doing its job.', 'securelite-agent' ) . "\n\n";
+		} else {
+			$body .= __( 'Nothing was blocked in the last 24 hours.', 'securelite-agent' ) . "\n\n";
+		}
+
+		if ( $moved ) {
+			$body .= sprintf(
+				/* translators: 1: previous score, 2: current score */
+				__( 'Your security score moved from %1$d to %2$d.', 'securelite-agent' ),
+				$previous,
+				$posture
+			) . "\n\n";
+		}
+
+		$body .= admin_url( 'admin.php?page=securelite' );
+
+		if ( $this->send( __( 'Daily security summary', 'securelite-agent' ), $body ) ) {
+			State::set( 'digest_last_posture', $posture );
+			State::set( 'digest_last_sent', time() );
+		}
+	}
+}

@@ -23,6 +23,14 @@ class Hardening {
 	/** Marker used for the managed # BEGIN / # END block. */
 	const MARKER = 'SecureLite Uploads Protection';
 
+	/**
+	 * Revision of rules(). Bump whenever the rule text changes, so sites that
+	 * already have the block get the new text on their next admin page load.
+	 * 2: dropped "Options -Indexes" (500s on hosts without AllowOverride
+	 * Options) and added Apache 2.2 syntax.
+	 */
+	const RULES_REV = 2;
+
 	/** Directory (under wp-content) where wp-config backups are kept. */
 	const BACKUP_DIR_NAME = 'securelite-backups';
 
@@ -34,6 +42,21 @@ class Hardening {
 		add_action( 'admin_post_securelite_revert_htaccess', array( $this, 'handle_revert' ) );
 		add_action( 'admin_post_securelite_posture_fix', array( $this, 'handle_posture_fix' ) );
 		add_action( 'update_option_securelite_settings', array( $this, 'on_settings_update' ), 10, 2 );
+		add_action( 'admin_init', array( $this, 'refresh_outdated_rules' ) );
+	}
+
+	/**
+	 * Rewrite an existing uploads block written by an older rules() revision.
+	 * Only touches a site that already chose the protection; never adds it.
+	 */
+	public function refresh_outdated_rules() {
+		if ( null === State::get( 'uploads_hardened_at', null ) || self::RULES_REV === (int) State::get( 'uploads_rules_rev', 0 ) ) {
+			return;
+		}
+		if ( $this->is_protected() && ! is_wp_error( $this->apply() ) ) {
+			return; // apply() records the revision.
+		}
+		State::set( 'uploads_rules_rev', self::RULES_REV );
 	}
 
 	/**
@@ -104,7 +127,7 @@ class Hardening {
 				// editor as enabled and the fix would look like it did nothing.
 				// Define it here to match what the next request will load.
 				if ( ! defined( 'DISALLOW_FILE_EDIT' ) ) {
-					define( 'DISALLOW_FILE_EDIT', true );
+					define( 'DISALLOW_FILE_EDIT', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- WordPress core constant.
 				}
 			}
 		} elseif ( 'xmlrpc' === $fix ) {
@@ -129,8 +152,8 @@ class Hardening {
 	/**
 	 * Add or update a define() in wp-config.php (backs up first).
 	 *
-	 * @param string $name  Constant name.
-	 * @param bool   $value Boolean value.
+	 * @param string      $name  Constant name.
+	 * @param bool|string $value Boolean, or a plain string written as a single-quoted literal.
 	 * @return true|\WP_Error
 	 */
 	public function define_in_wp_config( $name, $value ) {
@@ -140,7 +163,7 @@ class Hardening {
 		} elseif ( file_exists( dirname( ABSPATH ) . '/wp-config.php' ) && ! file_exists( dirname( ABSPATH ) . '/wp-settings.php' ) ) {
 			$path = dirname( ABSPATH ) . '/wp-config.php';
 		}
-		if ( '' === $path || ! is_writable( $path ) ) {
+		if ( '' === $path || ! wp_is_writable( $path ) ) {
 			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — add the define manually.', 'securelite-agent' ) );
 		}
 		$content = file_get_contents( $path );
@@ -148,8 +171,12 @@ class Hardening {
 			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-agent' ) );
 		}
 
-		$literal = $value ? 'true' : 'false';
-		$line    = "define( '" . $name . "', " . $literal . " );";
+		if ( is_bool( $value ) ) {
+			$literal = $value ? 'true' : 'false';
+		} else {
+			$literal = "'" . str_replace( array( '\\', "'" ), array( '\\\\', "\\'" ), (string) $value ) . "'";
+		}
+		$line = "define( '" . $name . "', " . $literal . " );";
 		$pattern = '/define\(\s*([\'"])' . preg_quote( $name, '/' ) . '\1\s*,\s*[^)]*\)\s*;/';
 
 		$found = preg_match_all( $pattern, $content, $matches, PREG_OFFSET_CAPTURE );
@@ -168,6 +195,16 @@ class Hardening {
 		}
 
 		if ( 1 === $found ) {
+			// Remember the line exactly as we found it, once. Deactivation has to
+			// know the difference between a define SecureLite added — which should
+			// be taken away again — and one that was already there, which should be
+			// put back the way the site owner had it. Recorded only the first time,
+			// so toggling the switch twice does not make our own line look like the
+			// original.
+			if ( null === State::get( self::own_key( $name ), null ) && null === State::get( self::prior_key( $name ), null ) ) {
+				State::set( self::prior_key( $name ), (string) $matches[0][0][0] );
+			}
+
 			// If the existing define belongs to another plugin's managed block,
 			// leave it alone. Editing inside someone else's BEGIN/END markers
 			// means both plugins rewrite the same line forever, and the user
@@ -184,12 +221,21 @@ class Hardening {
 					)
 				);
 			}
-			$content = preg_replace( $pattern, $line, $content, 1 );
+			$content = preg_replace( $pattern, str_replace( array( '\\', '$' ), array( '\\\\', '\\$' ), $line ), $content, 1 );
 		} else {
+			// Nothing was there before, so this line is ours and deactivation may
+			// remove it outright.
+			if ( null === State::get( self::prior_key( $name ), null ) ) {
+				State::set( self::own_key( $name ), time() );
+			}
+
 			// Insert before the "stop editing" marker, else after the opening tag.
+			// Exactly one line, no decorative blank around it: removal has to put
+			// the file back byte for byte, and an install/deactivate cycle that
+			// leaves a blank line behind every time eventually shows.
 			$marker = "/* That's all, stop editing!";
 			if ( false !== strpos( $content, $marker ) ) {
-				$content = str_replace( $marker, $line . "\n\n" . $marker, $content );
+				$content = str_replace( $marker, $line . "\n" . $marker, $content );
 			} else {
 				$content = preg_replace( '/^<\?php\s*/', "<?php\n" . $line . "\n", $content, 1 );
 			}
@@ -204,6 +250,228 @@ class Hardening {
 		}
 
 		if ( false === file_put_contents( $path, $content ) ) { // phpcs:ignore
+			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-agent' ) );
+		}
+		return true;
+	}
+
+	/**
+	 * Add an IP to SECURELITE_ALLOW_IP in wp-config.php — the lockout escape
+	 * hatch — so it is already in place before the owner ever needs it.
+	 *
+	 * Every refusal says what is wrong and what to do instead, because the person
+	 * clicking this is setting up their way back in, and "it didn't work" with no
+	 * reason leaves them with nothing.
+	 *
+	 * @param string $ip Address to trust.
+	 * @return string|\WP_Error 'added' or 'already'.
+	 */
+	public function trust_ip_in_wp_config( $ip ) {
+		$name = 'SECURELITE_ALLOW_IP';
+		$line = "define( '" . $name . "', '" . $ip . "' );";
+
+		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			return new \WP_Error( 'badip', __( 'SecureLite could not work out your IP address, so there is nothing safe to add.', 'securelite-agent' ) );
+		}
+
+		$path = $this->wp_config_path();
+		if ( '' === $path ) {
+			return new \WP_Error(
+				'noconfig',
+				sprintf(
+					/* translators: %s: WordPress root folder */
+					__( 'SecureLite could not find wp-config.php in %s or the folder above it. Add the line below to your wp-config.php by hand.', 'securelite-agent' ),
+					ABSPATH
+				),
+				array( 'line' => $line )
+			);
+		}
+
+		if ( ! is_readable( $path ) || ! wp_is_writable( $path ) ) {
+			$perms = @fileperms( $path ); // phpcs:ignore
+			return new \WP_Error(
+				'nowrite',
+				sprintf(
+					/* translators: %s: file permissions such as 0444 */
+					__( 'wp-config.php is locked against changes by the web server (permissions %s). Many hosts do this on purpose, and it is a good protection to keep. Add the line below by hand, just above the line that says "That\'s all, stop editing!", or ask your host to make the file writable for a moment and click the button again.', 'securelite-agent' ),
+					false === $perms ? '?' : substr( sprintf( '%o', $perms ), -4 )
+				),
+				array( 'line' => $line )
+			);
+		}
+
+		$content = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file.
+		if ( false === $content ) {
+			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-agent' ), array( 'line' => $line ) );
+		}
+
+		$pattern  = '/define\(\s*([\'"])' . $name . '\1\s*,\s*[^)]*\)\s*;/';
+		$found    = preg_match_all( $pattern, $content, $matches );
+		$mentions = preg_match_all( '/define\(\s*([\'"])' . $name . '\1/', $content );
+		$existing = array();
+
+		// Named in a define() the simple pattern cannot read — getenv(), a nested
+		// call. It is the owner's own logic; writing a second define beside it
+		// would only produce a PHP warning.
+		if ( $mentions > $found ) {
+			return new \WP_Error(
+				'complex',
+				sprintf(
+					/* translators: %s: IP address */
+					__( 'SECURELITE_ALLOW_IP is already in wp-config.php, but not as a simple list of addresses, so SecureLite will not edit it. Add %s to it by hand.', 'securelite-agent' ),
+					$ip
+				)
+			);
+		}
+
+		if ( $found > 1 ) {
+			return new \WP_Error( 'duplicate', __( 'SECURELITE_ALLOW_IP appears more than once in wp-config.php. PHP only uses the first one. Remove the extra line by hand, then try again.', 'securelite-agent' ), array( 'line' => $line ) );
+		}
+
+		if ( 1 === $found ) {
+			// Only a plain quoted list is edited. Anything cleverer — getenv(), a
+			// variable, a concatenation — is the owner's own logic, and rewriting it
+			// would silently change what they built.
+			if ( ! preg_match( '/define\(\s*([\'"])' . $name . '\1\s*,\s*([\'"])([0-9a-fA-F:.,\/\s]*)\2\s*\)\s*;/', $matches[0][0], $m ) ) {
+				return new \WP_Error(
+					'complex',
+					sprintf(
+						/* translators: %s: IP address */
+						__( 'SECURELITE_ALLOW_IP is already in wp-config.php, but not as a simple list of addresses, so SecureLite will not edit it. Add %s to it by hand.', 'securelite-agent' ),
+						$ip
+					)
+				);
+			}
+			$existing = preg_split( '/[\s,]+/', $m[3], -1, PREG_SPLIT_NO_EMPTY );
+		} elseif ( defined( $name ) ) {
+			return new \WP_Error(
+				'elsewhere',
+				sprintf(
+					/* translators: %s: IP address */
+					__( 'SECURELITE_ALLOW_IP is already defined in a file other than wp-config.php. Adding it a second time would cause a PHP warning on every page. Add %s to the existing definition instead.', 'securelite-agent' ),
+					$ip
+				)
+			);
+		}
+
+		foreach ( $existing as $entry ) {
+			if ( securelite_ip_in_range( $ip, $entry ) ) {
+				return 'already';
+			}
+		}
+
+		$existing[] = $ip;
+		$value      = implode( ', ', $existing );
+
+		$res = $this->define_in_wp_config( $name, $value );
+		if ( is_wp_error( $res ) ) {
+			return new \WP_Error( $res->get_error_code(), $res->get_error_message(), array( 'line' => $line ) );
+		}
+
+		// Read it back. A write that "succeeded" but is not in the file — a cache
+		// layer, a sync tool reverting it — must not be reported as done.
+		clearstatcache( true, $path );
+		$after = (string) file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file.
+		if ( ! preg_match( '/define\(\s*([\'"])' . $name . '\1\s*,\s*([\'"])[^\'"]*(?<![0-9a-fA-F:.])' . preg_quote( $ip, '/' ) . '(?![0-9a-fA-F:.\/])[^\'"]*\2\s*\)\s*;/', $after ) ) {
+			return new \WP_Error(
+				'verify',
+				__( 'SecureLite wrote to wp-config.php, but the line was not there when it checked afterwards — something on the server may be restoring the file. Add the line below by hand. A backup of the original is in wp-content/securelite-backups.', 'securelite-agent' ),
+				array( 'line' => $line )
+			);
+		}
+
+		// Remembered so that reactivating the plugin can put the line back.
+		State::set( 'wpconfig_allow_ip_value', $value );
+		return 'added';
+	}
+
+	/* ---------------------------------------------------- define ownership */
+
+	/**
+	 * State key recording that SecureLite added this define itself.
+	 *
+	 * @param string $name Constant name.
+	 * @return string
+	 */
+	public static function own_key( $name ) {
+		return 'wpconfig_owned_' . strtolower( (string) $name );
+	}
+
+	/**
+	 * State key holding the define statement exactly as it was before SecureLite
+	 * first touched it.
+	 *
+	 * @param string $name Constant name.
+	 * @return string
+	 */
+	public static function prior_key( $name ) {
+		return 'wpconfig_prior_' . strtolower( (string) $name );
+	}
+
+	/**
+	 * Locate wp-config.php, the same way define_in_wp_config() does.
+	 *
+	 * @return string Path, or '' when it cannot be found or written.
+	 */
+	public function wp_config_path() {
+		if ( file_exists( ABSPATH . 'wp-config.php' ) ) {
+			return ABSPATH . 'wp-config.php';
+		}
+		if ( file_exists( dirname( ABSPATH ) . '/wp-config.php' ) && ! file_exists( dirname( ABSPATH ) . '/wp-settings.php' ) ) {
+			return dirname( ABSPATH ) . '/wp-config.php';
+		}
+		return '';
+	}
+
+	/**
+	 * Put a define back the way it was, or take it out entirely.
+	 *
+	 * Called on deactivation and uninstall. `$replacement` is the statement text
+	 * to write in place of ours; passing '' deletes the line and the blank space
+	 * around it. Either way the file is backed up first, and a file we cannot
+	 * back up is a file we do not touch.
+	 *
+	 * @param string $name        Constant name.
+	 * @param string $replacement Statement to restore, or '' to remove.
+	 * @return true|\WP_Error
+	 */
+	public function rewrite_define( $name, $replacement = '' ) {
+		$path = $this->wp_config_path();
+		if ( '' === $path || ! wp_is_writable( $path ) ) {
+			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — remove the define by hand.', 'securelite-agent' ) );
+		}
+
+		$content = file_get_contents( $path );
+		if ( false === $content ) {
+			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-agent' ) );
+		}
+
+		$pattern = '/define\(\s*([\'"])' . preg_quote( $name, '/' ) . '\1\s*,\s*[^)]*\)\s*;/';
+		if ( ! preg_match( $pattern, $content ) ) {
+			return true; // Already gone. Nothing to undo.
+		}
+
+		if ( '' === $replacement ) {
+			// Take the trailing newline with it so removing a line we inserted does
+			// not leave a widening gap behind on every install/uninstall cycle.
+			$updated = preg_replace( '/[ \t]*' . substr( $pattern, 1, -1 ) . '[ \t]*\r?\n?/', '', $content, 1 );
+			if ( null === $updated ) {
+				$updated = preg_replace( $pattern, '', $content, 1 );
+			}
+		} else {
+			$updated = preg_replace( $pattern, str_replace( '$', '\$', $replacement ), $content, 1 );
+		}
+
+		if ( null === $updated || $updated === $content ) {
+			return new \WP_Error( 'noop', __( 'wp-config.php was left unchanged.', 'securelite-agent' ) );
+		}
+
+		$backup = $this->write_backup( $path );
+		if ( is_wp_error( $backup ) ) {
+			return $backup;
+		}
+
+		if ( false === file_put_contents( $path, $updated ) ) { // phpcs:ignore
 			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-agent' ) );
 		}
 		return true;
@@ -413,10 +681,22 @@ class Hardening {
 	 * @return string[]
 	 */
 	public function rules() {
+		// Both Apache 2.4 (Require) and 2.2 (Order/Deny) syntaxes, each only where
+		// its module exists — an unknown directive in .htaccess is a 500 error for
+		// every upload on the site.
+		// No "Options -Indexes": it needs AllowOverride Options, and where a host
+		// does not grant that, the directive turns every image in uploads into a
+		// 500 error. Blocking PHP is the protection; hiding a listing is not
+		// worth risking the site's media for.
 		return array(
-			'Options -Indexes',
 			'<FilesMatch "\.(?i:php|phtml|php[0-9]|pht|phar)$">',
-			'    Require all denied',
+			'    <IfModule mod_authz_core.c>',
+			'        Require all denied',
+			'    </IfModule>',
+			'    <IfModule !mod_authz_core.c>',
+			'        Order allow,deny',
+			'        Deny from all',
+			'    </IfModule>',
 			'</FilesMatch>',
 		);
 	}
@@ -424,7 +704,12 @@ class Hardening {
 	/* --------------------------------------------------------------- status */
 
 	/**
-	 * Is our managed block currently present in the uploads .htaccess?
+	 * Is our rule actually in the uploads .htaccess?
+	 *
+	 * The markers alone prove nothing. WordPress's insert_with_markers() leaves
+	 * the BEGIN/END lines and its comment behind when a block is emptied, so a
+	 * reverted site used to read as "protected" with no rule in the file — the
+	 * dashboard said safe while PHP ran in uploads. Only the deny rule counts.
 	 *
 	 * @return bool
 	 */
@@ -433,8 +718,13 @@ class Hardening {
 		if ( ! $path || ! file_exists( $path ) ) {
 			return false;
 		}
-		$content = @file_get_contents( $path );
-		return $content && false !== strpos( $content, '# BEGIN ' . self::MARKER );
+		$content = (string) @file_get_contents( $path ); // phpcs:ignore
+		$pattern = '/# BEGIN ' . preg_quote( self::MARKER, '/' ) . '(.*?)# END ' . preg_quote( self::MARKER, '/' ) . '/s';
+		if ( ! preg_match( $pattern, $content, $m ) ) {
+			return false;
+		}
+		return false !== stripos( $m[1], '<FilesMatch' )
+			&& ( false !== stripos( $m[1], 'Require all denied' ) || false !== stripos( $m[1], 'Deny from all' ) );
 	}
 
 	/**
@@ -470,6 +760,7 @@ class Hardening {
 			return new \WP_Error( 'write_failed', __( 'Failed to write the uploads .htaccess file.', 'securelite-agent' ) );
 		}
 		State::set( 'uploads_hardened_at', time() );
+		State::set( 'uploads_rules_rev', self::RULES_REV );
 		Queue::add( 'hardening_applied', array( 'target' => 'uploads_htaccess' ), 0 );
 		return true;
 	}
@@ -489,10 +780,35 @@ class Hardening {
 				require_once ABSPATH . 'wp-admin/includes/misc.php';
 			}
 			insert_with_markers( $path, self::MARKER, array() );
+			$this->strip_empty_block( $path );
 		}
 		State::delete( 'uploads_hardened_at' );
 		Queue::add( 'hardening_reverted', array( 'target' => 'uploads_htaccess' ), 0 );
 		return true;
+	}
+
+	/**
+	 * Remove the empty BEGIN/END shell insert_with_markers() leaves behind, so a
+	 * reverted site has nothing of ours in the file — and delete the file if we
+	 * were the only thing in it.
+	 *
+	 * @param string $path .htaccess path.
+	 */
+	private function strip_empty_block( $path ) {
+		$content = @file_get_contents( $path ); // phpcs:ignore
+		if ( false === $content ) {
+			return;
+		}
+		$pattern = '/\r?\n?# BEGIN ' . preg_quote( self::MARKER, '/' ) . '(?:\r?\n#[^\r\n]*)*\r?\n# END ' . preg_quote( self::MARKER, '/' ) . '\r?\n?/';
+		$updated = preg_replace( $pattern, "\n", $content, 1 );
+		if ( null === $updated || $updated === $content ) {
+			return;
+		}
+		if ( '' === trim( $updated ) ) {
+			@unlink( $path ); // phpcs:ignore
+			return;
+		}
+		@file_put_contents( $path, ltrim( $updated, "\r\n" ) ); // phpcs:ignore
 	}
 
 	/* ------------------------------------------------------------- handlers */

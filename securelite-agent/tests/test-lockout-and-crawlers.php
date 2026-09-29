@@ -7,6 +7,7 @@
 namespace {
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'MINUTE_IN_SECONDS', 60 );
+define( 'HOUR_IN_SECONDS', 3600 );
 define( 'DAY_IN_SECONDS', 86400 );
 
 // ---- minimal WP surface -----------------------------------------------------
@@ -22,8 +23,13 @@ function securelite_client_ip() { return $GLOBALS['server_ip']; }
 function securelite_ip_allowed( $ip = null ) { return in_array( $ip ?? $GLOBALS['server_ip'], $GLOBALS['allowed'] ?? array(), true ); }
 function sanitize_user( $u ) { return $u; }
 function __( $s, $d = null ) { return $s; }
+function _n( $s, $p, $n, $d = null ) { return 1 === (int) $n ? $s : $p; }
+function esc_url( $u ) { return (string) $u; }
+function esc_html__( $s, $d = null ) { return $s; }
+function apply_filters( $t, $v ) { return $v; }
 function is_wp_error( $t ) { return $t instanceof WP_Error; }
 function wp_unslash( $v ) { return $v; }
+function sanitize_text_field( $s ) { return trim( (string) $s ); }
 function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
 function get_transient( $k ) { return $GLOBALS['transients'][ $k ] ?? false; }
 function set_transient( $k, $v, $t ) { $GLOBALS['transients'][ $k ] = $v; return true; }
@@ -32,6 +38,7 @@ if ( ! function_exists( "header" ) ) {} // header() is a PHP builtin; not stubbe
 function nocache_headers() {}
 // headers_sent() is a PHP builtin; not stubbed
 function add_filter() {}
+function remove_filter() { return true; }
 function add_action() {}
 
 class WP_Error {
@@ -80,8 +87,18 @@ function reset_state( $settings = array() ) {
 		$settings
 	);
 }
+/**
+ * Is this attempt refused? Since 0.2.7 the answer comes from two gates: the
+ * address lock at priority 5, and the username lock at 25 — the latter only
+ * ever sees an attempt whose password was already wrong, which is what the
+ * second argument below stands in for.
+ */
 function locked( $e, $user = 'naveen' ) {
-	return is_wp_error( $e->pre_auth_gate( null, $user, 'pw' ) );
+	if ( is_wp_error( $e->pre_auth_gate( null, $user, 'pw' ) ) ) {
+		return true;
+	}
+	$late = $e->post_auth_gate( new WP_Error( 'incorrect_password' ), $user, 'pw' );
+	return is_wp_error( $late ) && in_array( 'securelite_locked', $late->get_error_codes(), true );
 }
 
 echo "\nSL-02 — two-factor must not consume brute-force strikes\n";

@@ -87,7 +87,7 @@ class Login_Url {
 		$slug = $this->slug();
 
 		if ( $this->pretty() ) {
-			$req  = wp_parse_url( isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '' );
+			$req  = wp_parse_url( isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- matched against fixed patterns, never output or stored; sanitizing would alter what the server actually routes.
 			$path = isset( $req['path'] ) ? untrailingslashit( $req['path'] ) : '';
 			$want = untrailingslashit( home_url( $slug, 'relative' ) );
 			return '' !== $want && $path === $want;
@@ -123,7 +123,7 @@ class Login_Url {
 			return;
 		}
 
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- matched against fixed patterns, never output or stored; sanitizing would alter what the server actually routes.
 
 		// Always allow the two front-facing admin endpoints.
 		if ( false !== strpos( $uri, 'admin-ajax.php' ) || false !== strpos( $uri, 'admin-post.php' ) ) {
@@ -140,6 +140,144 @@ class Login_Url {
 			wp_safe_redirect( home_url( '/' ), 302 );
 			exit;
 		}
+	}
+
+	/* ------------------------------------------------------- save-time proof */
+
+	/**
+	 * After the setting is saved, prove the new login URL actually serves a
+	 * login form — and switch the feature back off if it does not.
+	 *
+	 * The order is forced by how the feature works: the slug is only served once
+	 * it is the saved setting, so it cannot be tested beforehand. Save, prove,
+	 * roll back is therefore the only honest sequence, and it turns the classic
+	 * failure here — "I changed the login URL and now it 404s and I can't get
+	 * in" — into a setting that quietly refuses to stay on.
+	 *
+	 * @param mixed $old Previous settings.
+	 * @param mixed $new Saved settings.
+	 */
+	public static function verify_after_save( $old, $new ) {
+		static $running = false;
+		if ( $running ) {
+			return; // Our own rollback write re-fires this hook.
+		}
+
+		if ( ! is_array( $new ) || empty( $new['hide_login'] ) || empty( $new['login_slug'] ) ) {
+			return;
+		}
+		if ( is_multisite() ) {
+			return; // Unsupported; hooks() bails too.
+		}
+
+		$was_on   = is_array( $old ) && ! empty( $old['hide_login'] );
+		$old_slug = ( is_array( $old ) && isset( $old['login_slug'] ) ) ? $old['login_slug'] : '';
+		if ( $was_on && $old_slug === $new['login_slug'] ) {
+			return; // Nothing about the login URL changed.
+		}
+
+		$instance = new self();
+		$url      = $instance->new_login_url();
+
+		$res = wp_remote_get(
+			$url,
+			array(
+				'timeout'     => 12,
+				'redirection' => 0,
+				'sslverify'   => false,
+				'cookies'     => array(),
+			)
+		);
+
+		$code = is_wp_error( $res ) ? 0 : (int) wp_remote_retrieve_response_code( $res );
+		$body = is_wp_error( $res ) ? '' : (string) wp_remote_retrieve_body( $res );
+		$ok   = ( 200 === $code && false !== strpos( $body, 'loginform' ) );
+
+		if ( $ok ) {
+			set_transient( 'securelite_login_url_notice', array( 'ok' => true, 'url' => $url ), 5 * MINUTE_IN_SECONDS );
+			self::mail_new_url( $url );
+			Queue::add( 'login_url_verified', array(), 0 );
+			return;
+		}
+
+		// Could not prove it. Turn hiding back off rather than leave someone
+		// one logout away from being locked out of their own site.
+		$running          = true;
+		$revert           = $new;
+		$revert['hide_login'] = 0;
+		update_option( 'securelite_settings', $revert );
+		$running = false;
+
+		set_transient(
+			'securelite_login_url_notice',
+			array(
+				'ok'   => false,
+				'url'  => $url,
+				'code' => $code,
+			),
+			5 * MINUTE_IN_SECONDS
+		);
+		Queue::add( 'login_url_rejected', array( 'code' => $code ), 2 );
+	}
+
+	/**
+	 * Send the new login URL to the site administrator, so it exists somewhere
+	 * other than the browser tab it was created in.
+	 *
+	 * @param string $url The new login URL.
+	 */
+	private static function mail_new_url( $url ) {
+		$to = get_option( 'admin_email' );
+		if ( ! $to || ! is_email( $to ) ) {
+			return;
+		}
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+
+		wp_mail(
+			$to,
+			/* translators: %s: site name */
+			sprintf( __( '[%s] Your login address has changed', 'securelite-agent' ), $site ),
+			sprintf(
+				/* translators: 1: site name, 2: new login URL */
+				__(
+					"The login address for %1\$s is now:\n\n%2\$s\n\nThe old /wp-login.php address no longer shows a login form. Save this message — you will need this address to sign in.\n\nIf you are ever locked out, deactivating the SecureLite Agent plugin (rename its folder over FTP, or run: wp plugin deactivate securelite-agent) restores the normal login page immediately.",
+					'securelite-agent'
+				),
+				$site,
+				$url
+			)
+		);
+	}
+
+	/**
+	 * Report the outcome of the last login-URL change.
+	 */
+	public static function save_notice() {
+		$notice = get_transient( 'securelite_login_url_notice' );
+		if ( ! is_array( $notice ) ) {
+			return;
+		}
+		delete_transient( 'securelite_login_url_notice' );
+
+		if ( ! empty( $notice['ok'] ) ) {
+			printf(
+				'<div class="notice notice-success"><p><strong>%s</strong><br /><code>%s</code><br />%s</p></div>',
+				esc_html__( 'Your login address has changed. It has also been emailed to the site administrator.', 'securelite-agent' ),
+				esc_html( $notice['url'] ),
+				esc_html__( 'Bookmark it now. If you are ever locked out, deactivating this plugin restores the normal login page.', 'securelite-agent' )
+			);
+			return;
+		}
+
+		printf(
+			'<div class="notice notice-error"><p><strong>%s</strong><br />%s<br /><code>%s</code>%s</p></div>',
+			esc_html__( 'Hiding the login page was switched back off.', 'securelite-agent' ),
+			esc_html__( 'SecureLite asked your site for the new login address and did not get a login form back, so it undid the change rather than risk locking you out. This usually means a caching layer, a redirect, or a server rule is handling that address.', 'securelite-agent' ),
+			esc_html( isset( $notice['url'] ) ? $notice['url'] : '' ),
+			! empty( $notice['code'] )
+				? '<br />' . esc_html( sprintf( /* translators: %d: HTTP status code */ __( 'The site answered HTTP %d.', 'securelite-agent' ), (int) $notice['code'] ) )
+				: '<br />' . esc_html__( 'The site could not be reached over HTTP from itself (loopback).', 'securelite-agent' )
+		);
 	}
 
 	/* ---------------------------------------------------------------- URLs -- */

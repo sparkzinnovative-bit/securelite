@@ -111,7 +111,7 @@ class Password_Policy {
 		}
 
 		// Core has already verified the reset key and nonce by this point.
-		$pass = isset( $_POST['pass1'] ) ? (string) wp_unslash( $_POST['pass1'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		$pass = isset( $_POST['pass1'] ) ? (string) wp_unslash( $_POST['pass1'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- a password is checked byte-for-byte and never stored or output; sanitizing would change it.
 		if ( '' === $pass ) {
 			return;
 		}

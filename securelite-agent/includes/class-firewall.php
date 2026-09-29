@@ -16,6 +16,13 @@
  * submit HTML, code, and SQL through the admin, and filtering them is the #1
  * source of false positives.
  *
+ * Editors, authors and contributors are the #2 source. A post that explains
+ * `javascript:` links or quotes an `onclick=` attribute matches the XSS set,
+ * and in block mode the save is refused and the draft is lost. So for users who
+ * can edit posts, the POST body of an admin, admin-ajax or REST request is not
+ * scanned. Their URL, query string, cookies and uploads still are: those are
+ * where a stolen session is actually used, and none of them carry post content.
+ *
  * @package SecureLite
  */
 
@@ -74,7 +81,11 @@ class Firewall {
 				'/\/etc\/(passwd|shadow|hosts)\b/i',
 				'/\b(?:php|file|data|phar|expect|zip|glob):\/\//i',
 				'/\/proc\/self\/environ/i',
-				'/\bwp-config\.php\b/i',
+				// wp-config.php only when the WHOLE value is a path to it —
+				// "wp-config.php", "../../wp-config.php", "/var/www/wp-config.php",
+				// optionally null-byte truncated. A sentence that merely mentions
+				// the file ("add this line to wp-config.php") is not an attack.
+				'/^\s*(?:[a-z]:)?[\/\\\\.]*(?:[\w.\-]+[\/\\\\]+)*wp-config\.php\s*(?:(?:\x00|%00).*)?$/is',
 			),
 		);
 	}
@@ -148,6 +159,9 @@ class Firewall {
 	 * @return array|false
 	 */
 	private function scan_uploads() {
+		// Read-only inspection before any upload handler runs; there is no nonce
+		// at this point, and none is needed to refuse a file.
+		// phpcs:disable WordPress.Security.NonceVerification.Missing
 		if ( empty( $_FILES ) ) {
 			return false;
 		}
@@ -158,7 +172,9 @@ class Firewall {
 			'exe', 'sh',
 		);
 
-		foreach ( $this->collect_files( $_FILES ) as $f ) {
+		$files = $_FILES;
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+		foreach ( $this->collect_files( $files ) as $f ) {
 			$name = strtolower( (string) $f['name'] );
 			if ( '' === $name ) {
 				continue;
@@ -239,6 +255,45 @@ class Firewall {
 	}
 
 	/**
+	 * Is this a user who can write content, saving it through the admin,
+	 * admin-ajax or the REST API? Their POST body is post content and is
+	 * exempt from signature matching — see the class docblock.
+	 *
+	 * Deliberately not the front end: a comment form or a contact form posted
+	 * by a logged-in editor is still inspected like anyone else's.
+	 *
+	 * @return bool
+	 */
+	public function is_content_editor_request() {
+		if ( ! function_exists( 'current_user_can' ) || ! current_user_can( 'edit_posts' ) ) {
+			return false;
+		}
+		if ( is_admin() ) {
+			return true; // wp-admin screens and admin-ajax.php (autosave, page builders).
+		}
+		return $this->is_rest_request();
+	}
+
+	/**
+	 * REST detection that works at init priority 0, before core defines
+	 * REST_REQUEST in parse_request.
+	 *
+	 * @return bool
+	 */
+	private function is_rest_request() {
+		if ( isset( $_GET['rest_route'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- routing check only.
+			return true;
+		}
+		if ( ! function_exists( 'rest_get_url_prefix' ) ) {
+			return false;
+		}
+		$uri    = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared to a prefix only.
+		$path   = (string) wp_parse_url( $uri, PHP_URL_PATH );
+		$prefix = (string) wp_parse_url( home_url( '/' . rest_get_url_prefix() . '/' ), PHP_URL_PATH );
+		return '' !== $prefix && 0 === strpos( $path, $prefix );
+	}
+
+	/**
 	 * Scan all request surfaces; return the first match or false.
 	 *
 	 * @return array|false
@@ -247,6 +302,10 @@ class Firewall {
 		$sigs = $this->signatures();
 
 		// 1. User-agent against the bad-tool list.
+		// Raw on purpose: the WAF must see exactly what an attacker sent. Values
+		// are only matched here; anything recorded goes through hit(), which
+		// sanitizes before storage.
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
 		if ( '' !== $ua && preg_match( $this->bad_ua_pattern(), $ua ) ) {
 			return $this->hit( 'bad_bot', 'user-agent', $ua );
@@ -254,6 +313,7 @@ class Firewall {
 
 		// 2. The request URI (raw + decoded).
 		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		foreach ( $this->candidates( $uri ) as $cand ) {
 			foreach ( $sigs as $cat => $patterns ) {
 				foreach ( $patterns as $rx ) {
@@ -264,12 +324,17 @@ class Firewall {
 			}
 		}
 
-		// 3. GET / POST / COOKIE values (flattened).
+		// 3. GET / POST / COOKIE values (flattened). A firewall inspects every
+		// request before any handler runs, so there is no nonce to verify here —
+		// this code only reads, it never acts on the input.
 		$sources = array(
-			'query'  => isset( $_GET ) ? $_GET : array(),      // phpcs:ignore WordPress.Security.NonceVerification
-			'body'   => isset( $_POST ) ? $_POST : array(),     // phpcs:ignore WordPress.Security.NonceVerification
+			'query'  => isset( $_GET ) ? $_GET : array(),      // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			'body'   => isset( $_POST ) ? $_POST : array(),     // phpcs:ignore WordPress.Security.NonceVerification.Missing
 			'cookie' => isset( $_COOKIE ) ? $_COOKIE : array(),
 		);
+		if ( $this->is_content_editor_request() ) {
+			unset( $sources['body'] );
+		}
 		foreach ( $sources as $where => $bag ) {
 			foreach ( $this->flatten( $bag ) as $param => $value ) {
 				foreach ( $this->candidates( $value ) as $cand ) {
@@ -331,7 +396,7 @@ class Firewall {
 	/**
 	 * Build a compact, safe hit record.
 	 *
-	 * @param string $category sqli|xss|traversal|bad_bot.
+	 * @param string $category sqli|xss|traversal|bad_bot|upload_*.
 	 * @param string $param    Where it matched.
 	 * @param string $sample   Offending value.
 	 * @return array
@@ -342,7 +407,27 @@ class Firewall {
 			'param'    => substr( sanitize_text_field( $param ), 0, 64 ),
 			'sample'   => substr( sanitize_text_field( $sample ), 0, 160 ),
 			'ua'       => securelite_user_agent(),
+			// Who tripped it. Feeds the false-positive matrix: a monitor-mode hit
+			// from an "editor" is a tuning question; from a "guest" it is traffic.
+			'role'     => $this->current_role(),
 		);
+	}
+
+	/**
+	 * The current user's primary role, or "guest".
+	 *
+	 * @return string
+	 */
+	private function current_role() {
+		if ( ! function_exists( 'wp_get_current_user' ) ) {
+			return 'guest';
+		}
+		$user = wp_get_current_user();
+		if ( ! $user || empty( $user->ID ) ) {
+			return 'guest';
+		}
+		$roles = (array) $user->roles;
+		return $roles ? sanitize_key( (string) reset( $roles ) ) : 'user';
 	}
 
 	/**

@@ -11,6 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// Views are required from inside Admin/Verification/Support methods, so every
+// variable below is local to that method's scope, not a global.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+
 $sl_ver  = defined( 'SECURELITE_VERSION' ) ? SECURELITE_VERSION : '';
 $sl_page = isset( $sl_page ) ? $sl_page : '';
 ?>

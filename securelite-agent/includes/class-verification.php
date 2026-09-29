@@ -44,6 +44,7 @@ class Verification {
 		'bruteforce'        => 'login',
 		'xmlrpc'            => 'xmlrpc',
 		'scanner'           => 'malware_scan',
+		'uploads_exec'      => 'uploads',
 	);
 
 	/** Prefix for the throwaway directory the scanner probe writes into. */
@@ -52,10 +53,254 @@ class Verification {
 	/** @var string Host header to send when probing via a loopback IP. */
 	private $host_header = '';
 
+	/** Transient holding a live, step-by-step run between requests. */
+	const RUN_KEY = 'securelite_sim_run';
+
+	/** How long a live run's token and context survive between steps. */
+	const RUN_TTL = 600;
+
 	public function hooks() {
 		add_action( 'admin_menu', array( $this, 'menu' ), 21 );
 		add_action( 'admin_post_securelite_run_simulation', array( $this, 'run_simulation' ) );
 		add_action( 'admin_post_securelite_verify_fix', array( $this, 'fix' ) );
+
+		// The live, one-check-at-a-time run the Verification screen drives. The
+		// form post above stays as the no-JavaScript path to the same results.
+		add_action( 'wp_ajax_securelite_sim_start', array( $this, 'ajax_start' ) );
+		add_action( 'wp_ajax_securelite_sim_step', array( $this, 'ajax_step' ) );
+		add_action( 'wp_ajax_securelite_sim_finish', array( $this, 'ajax_finish' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'live_script_data' ), 20 );
+	}
+
+	/**
+	 * Every check, in the order it runs: key => [ label, what is happening now ].
+	 *
+	 * @return array<string,array{0:string,1:string}>
+	 */
+	public function checks() {
+		return array(
+			'sqli'              => array( __( 'SQL injection', 'securelite-agent' ), __( 'Sending an SQL injection payload…', 'securelite-agent' ) ),
+			'xss'               => array( __( 'Cross-site scripting (XSS)', 'securelite-agent' ), __( 'Injecting a script tag…', 'securelite-agent' ) ),
+			'lfi'               => array( __( 'Directory traversal / LFI', 'securelite-agent' ), __( 'Requesting /etc/passwd through a traversal path…', 'securelite-agent' ) ),
+			'user_enum'         => array( __( 'User enumeration (?author=N)', 'securelite-agent' ), __( 'Trying to discover usernames…', 'securelite-agent' ) ),
+			'bruteforce'        => array( __( 'Brute-force lockout', 'securelite-agent' ), __( 'Guessing passwords until the lock trips…', 'securelite-agent' ) ),
+			'upload_malicious'  => array( __( 'Malicious upload (PHP as .jpg)', 'securelite-agent' ), __( 'Uploading PHP disguised as an image…', 'securelite-agent' ) ),
+			'upload_executable' => array( __( 'Executable upload (.php)', 'securelite-agent' ), __( 'Uploading a .php file…', 'securelite-agent' ) ),
+			'xmlrpc'            => array( __( 'XML-RPC protection', 'securelite-agent' ), __( 'Calling XML-RPC the way password bots do…', 'securelite-agent' ) ),
+			'bot'               => array( __( 'Bot / scanner signature', 'securelite-agent' ), __( 'Knocking as a known attack scanner…', 'securelite-agent' ) ),
+			'scanner'           => array( __( 'Malware scanner detection', 'securelite-agent' ), __( 'Planting an inert backdoor sample for the scanner…', 'securelite-agent' ) ),
+			'uploads_exec'      => array( __( 'PHP execution blocked in uploads', 'securelite-agent' ), __( 'Checking whether PHP runs in your uploads folder…', 'securelite-agent' ) ),
+			'exposure_vcs'      => array( __( 'Version-control exposure (.git)', 'securelite-agent' ), __( 'Looking for a downloadable .git folder…', 'securelite-agent' ) ),
+			'exposure_readme'   => array( __( 'WordPress version disclosure (readme.html)', 'securelite-agent' ), __( 'Checking whether readme.html reveals your version…', 'securelite-agent' ) ),
+			'backup_exposure'   => array( __( 'wp-config backup exposure', 'securelite-agent' ), __( 'Trying to download a configuration backup…', 'securelite-agent' ) ),
+		);
+	}
+
+	/**
+	 * Run one check by key.
+	 *
+	 * @param string $key   Check key from checks().
+	 * @param string $token Self-test token.
+	 * @param string $base  Reachable base URL.
+	 * @return array Result row.
+	 */
+	private function run_check( $key, $token, $base ) {
+		$label = $this->checks()[ $key ][0];
+		switch ( $key ) {
+			case 'sqli':
+				return $this->fw_probe( 'sqli', $label, add_query_arg( 'id', "1' UNION SELECT username,password FROM wp_users-- -", $base ), $token );
+			case 'xss':
+				return $this->fw_probe( 'xss', $label, add_query_arg( 's', '<script>alert(1)</script>', $base ), $token );
+			case 'lfi':
+				return $this->fw_probe( 'lfi', $label, add_query_arg( 'file', '../../../../etc/passwd', $base ), $token );
+			case 'user_enum':
+				return $this->enum_probe( $base, $token );
+			case 'bruteforce':
+				return $this->bruteforce_probe( $token );
+			case 'upload_malicious':
+				return $this->upload_probe( 'upload_malicious', $label, 'sl-selftest.jpg', '<?php /* SECURELITE-SELFTEST */ ?>', $token );
+			case 'upload_executable':
+				return $this->upload_probe( 'upload_executable', $label, 'sl-selftest.php', 'SECURELITE-SELFTEST', $token );
+			case 'xmlrpc':
+				return $this->xmlrpc_probe( $token );
+			case 'bot':
+				return $this->fw_probe( 'bot', $label, $base, $token, 'GET', array( 'headers' => array( 'User-Agent' => 'sqlmap/1.7' ) ) );
+			case 'scanner':
+				return $this->scanner_probe();
+			case 'uploads_exec':
+				return $this->uploads_exec_probe( $token );
+			case 'exposure_vcs':
+				return $this->exposure_probe( 'exposure_vcs', $label, '.git/config', $token, __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-agent' ) );
+			case 'exposure_readme':
+				return $this->exposure_probe( 'exposure_readme', $label, 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-agent' ) );
+			case 'backup_exposure':
+				return $this->config_backup_probe( $token );
+		}
+		return $this->result( $key, $label, 'error', __( 'Unknown check.', 'securelite-agent' ) );
+	}
+
+	/**
+	 * Which of these results can be fixed with one click right now.
+	 *
+	 * @param array $results Result rows.
+	 * @return string[] Check keys.
+	 */
+	public static function fixable_now( $results ) {
+		$keys = array();
+		foreach ( (array) $results as $r ) {
+			if ( ! isset( self::FIXABLE[ $r['key'] ] ) || in_array( $r['status'], array( 'passed', 'error' ), true ) ) {
+				continue;
+			}
+			// Re-applying a rule the server is already ignoring would only loop.
+			if ( 'uploads_exec' === $r['key'] && ( new Hardening() )->is_protected() ) {
+				continue;
+			}
+			$keys[] = $r['key'];
+		}
+		return $keys;
+	}
+
+	/**
+	 * Give the live screen its endpoint, nonce and words.
+	 *
+	 * @param string $hook Admin page hook.
+	 */
+	public function live_script_data( $hook ) {
+		if ( false === strpos( (string) $hook, 'securelite-verify' ) || ! wp_script_is( 'securelite-admin', 'enqueued' ) ) {
+			return;
+		}
+		wp_localize_script(
+			'securelite-admin',
+			'SecureLiteSim',
+			array(
+				'ajax'    => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'securelite_sim' ),
+				'fixNonce' => wp_create_nonce( 'securelite_verify_fix' ),
+				'post'    => admin_url( 'admin-post.php' ),
+				'report'  => add_query_arg( array( 'page' => 'securelite-verify', 'sl_verified' => '1' ), admin_url( 'admin.php' ) ),
+				'autorun' => isset( $_GET['sl_autorun'] ) ? 1 : 0, // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display flag only; the run itself is nonce-checked.
+				'i18n'    => array(
+					'title'    => __( 'Attacking your site', 'securelite-agent' ),
+					'sub'      => __( 'Real attacks, harmless payloads. Nothing is saved and everything is cleaned up.', 'securelite-agent' ),
+					/* translators: 1: checks finished, 2: total checks */
+					'progress' => __( '%1$d of %2$d', 'securelite-agent' ),
+					'queued'   => __( 'Waiting', 'securelite-agent' ),
+					'passed'   => __( 'Passed', 'securelite-agent' ),
+					'failed'   => __( 'Failed', 'securelite-agent' ),
+					'off'      => __( 'Not enabled', 'securelite-agent' ),
+					'error'    => __( 'Skipped', 'securelite-agent' ),
+					'cleaning' => __( 'Cleaning up everything the test created…', 'securelite-agent' ),
+					'doneAll'  => __( 'Every attack was blocked', 'securelite-agent' ),
+					/* translators: 1: blocked count, 2: total */
+					'done'     => __( '%1$d of %2$d protections held', 'securelite-agent' ),
+					'subAll'   => __( 'Every protection blocked its attack. Everything the test created has been removed.', 'securelite-agent' ),
+					'subFix'   => __( 'Use the buttons below to fix anything that did not hold, then re-test.', 'securelite-agent' ),
+					'fix'      => __( 'Enable & re-test', 'securelite-agent' ),
+					'print'    => __( 'Print / save report', 'securelite-agent' ),
+					'again'    => __( 'Run again', 'securelite-agent' ),
+					'start'    => __( 'Could not start the simulation:', 'securelite-agent' ),
+					'retry'    => __( 'Run it again', 'securelite-agent' ),
+					'lost'     => __( 'This check could not run — the request did not complete.', 'securelite-agent' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Common guard for the live endpoints.
+	 */
+	private function ajax_guard() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to do this.', 'securelite-agent' ) ), 403 );
+		}
+		check_ajax_referer( 'securelite_sim', 'nonce' );
+	}
+
+	/**
+	 * Start a live run: token, reachable base URL, and the list of checks.
+	 */
+	public function ajax_start() {
+		$this->ajax_guard();
+
+		$token = wp_generate_password( 32, false );
+		set_transient( self::TOKEN_KEY, $token, self::RUN_TTL );
+
+		$base = $this->resolve_base( $token );
+		if ( '' === $base ) {
+			delete_transient( self::TOKEN_KEY );
+			$msg = __( 'Could not reach the site over HTTP (loopback). Some local/hosting setups block this. The individual protections may still be active.', 'securelite-agent' );
+			State::set( 'verification_error', $msg );
+			State::delete( 'verification_results' );
+			State::set( 'verification_at', time() );
+			wp_send_json_error( array( 'message' => $msg ) );
+		}
+
+		set_transient(
+			self::RUN_KEY,
+			array(
+				'token'   => $token,
+				'base'    => $base,
+				'host'    => $this->host_header,
+				'results' => array(),
+			),
+			self::RUN_TTL
+		);
+
+		$list = array();
+		foreach ( $this->checks() as $key => $c ) {
+			$list[] = array( 'key' => $key, 'label' => $c[0], 'doing' => $c[1] );
+		}
+		wp_send_json_success( array( 'checks' => $list ) );
+	}
+
+	/**
+	 * Run one check of the live run.
+	 */
+	public function ajax_step() {
+		$this->ajax_guard();
+
+		$key = isset( $_POST['check'] ) ? sanitize_key( wp_unslash( $_POST['check'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_ajax_referer() in ajax_guard().
+		$run = get_transient( self::RUN_KEY );
+		if ( ! is_array( $run ) || ! isset( $this->checks()[ $key ] ) ) {
+			wp_send_json_error( array( 'message' => __( 'The simulation expired. Run it again.', 'securelite-agent' ) ) );
+		}
+
+		// Keep the token alive for slow hosts: each step renews the window.
+		set_transient( self::TOKEN_KEY, $run['token'], self::RUN_TTL );
+		$this->host_header = (string) $run['host'];
+
+		$result                   = $this->run_check( $key, $run['token'], $run['base'] );
+		$run['results'][ $key ]   = $result;
+		set_transient( self::RUN_KEY, $run, self::RUN_TTL );
+
+		wp_send_json_success( $result );
+	}
+
+	/**
+	 * Clean up and store the live run exactly as a form-posted run would.
+	 */
+	public function ajax_finish() {
+		$this->ajax_guard();
+
+		$run = get_transient( self::RUN_KEY );
+		delete_transient( self::RUN_KEY );
+		if ( ! is_array( $run ) ) {
+			wp_send_json_error( array( 'message' => __( 'The simulation expired. Run it again.', 'securelite-agent' ) ) );
+		}
+
+		// Checks the browser never got to (closed tab, lost connection) are
+		// recorded as skipped rather than silently missing from the report.
+		$results = array();
+		foreach ( $this->checks() as $key => $c ) {
+			$results[] = isset( $run['results'][ $key ] )
+				? $run['results'][ $key ]
+				: $this->result( $key, $c[0], 'error', __( 'Did not run — the simulation was interrupted.', 'securelite-agent' ) );
+		}
+
+		$this->cleanup( $run['token'] );
+		$summary            = $this->store_results( $results );
+		$summary['fixable'] = self::fixable_now( $results );
+		wp_send_json_success( $summary );
 	}
 
 	public function menu() {
@@ -84,7 +329,7 @@ class Verification {
 	 * @return bool
 	 */
 	public static function is_selftest_request() {
-		$hdr = isset( $_SERVER['HTTP_X_SECURELITE_SELFTEST'] ) ? (string) $_SERVER['HTTP_X_SECURELITE_SELFTEST'] : '';
+		$hdr = isset( $_SERVER['HTTP_X_SECURELITE_SELFTEST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SECURELITE_SELFTEST'] ) ) : '';
 		if ( '' === $hdr ) {
 			return false;
 		}
@@ -114,8 +359,10 @@ class Verification {
 		check_admin_referer( 'securelite_verify_fix' );
 		$key = isset( $_POST['check'] ) ? sanitize_key( wp_unslash( $_POST['check'] ) ) : '';
 		$this->apply_fix( $key );
-		$this->run_and_store();
-		$this->redirect();
+		// Re-test on the live screen so the fix is seen turning green check by
+		// check. Without JavaScript the page offers the Run button as usual.
+		wp_safe_redirect( add_query_arg( array( 'page' => 'securelite-verify', 'sl_autorun' => '1' ), admin_url( 'admin.php' ) ) );
+		exit;
 	}
 
 	/**
@@ -149,6 +396,15 @@ class Verification {
 			case 'malware_scan':
 				$o['malware_scan'] = 1;
 				break;
+			case 'uploads':
+				// Not a setting: write the managed rule into uploads/.htaccess. A
+				// failure is reported on the screen the owner is looking at, because
+				// the re-test alone would only repeat "PHP runs" without saying why.
+				$res = ( new Hardening() )->apply();
+				if ( is_wp_error( $res ) ) {
+					set_transient( 'securelite_verify_fix_error_' . get_current_user_id(), $res->get_error_message(), 5 * MINUTE_IN_SECONDS );
+				}
+				return;
 			default:
 				return;
 		}
@@ -172,23 +428,22 @@ class Verification {
 		}
 
 		$results = array();
-		$results[] = $this->fw_probe( 'sqli', __( 'SQL injection', 'securelite-agent' ), add_query_arg( 'id', "1' UNION SELECT username,password FROM wp_users-- -", $base ), $token );
-		$results[] = $this->fw_probe( 'xss', __( 'Cross-site scripting (XSS)', 'securelite-agent' ), add_query_arg( 's', '<script>alert(1)</script>', $base ), $token );
-		$results[] = $this->fw_probe( 'lfi', __( 'Directory traversal / LFI', 'securelite-agent' ), add_query_arg( 'file', '../../../../etc/passwd', $base ), $token );
-		$results[] = $this->enum_probe( $base, $token );
-		$results[] = $this->bruteforce_probe( $token );
-		$results[] = $this->upload_probe( 'upload_malicious', __( 'Malicious upload (PHP as .jpg)', 'securelite-agent' ), 'sl-selftest.jpg', "<?php /* SECURELITE-SELFTEST */ ?>", $token );
-		$results[] = $this->upload_probe( 'upload_executable', __( 'Executable upload (.php)', 'securelite-agent' ), 'sl-selftest.php', 'SECURELITE-SELFTEST', $token );
-		$results[] = $this->xmlrpc_probe( $token );
-		$results[] = $this->fw_probe( 'bot', __( 'Bot / scanner signature', 'securelite-agent' ), $base, $token, 'GET', array( 'headers' => array( 'User-Agent' => 'sqlmap/1.7' ) ) );
-		$results[] = $this->scanner_probe();
-		$results[] = $this->uploads_exec_probe( $token );
-		$results[] = $this->exposure_probe( 'exposure_vcs', __( 'Version-control exposure (.git)', 'securelite-agent' ), '.git/config', $token, __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-agent' ) );
-		$results[] = $this->exposure_probe( 'exposure_readme', __( 'WordPress version disclosure (readme.html)', 'securelite-agent' ), 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-agent' ) );
+		foreach ( array_keys( $this->checks() ) as $key ) {
+			$results[] = $this->run_check( $key, $token, $base );
+		}
 
 		// Teardown: remove anything the run created.
 		$this->cleanup( $token );
+		$this->store_results( $results );
+	}
 
+	/**
+	 * Score and persist a finished run.
+	 *
+	 * @param array $results Result rows.
+	 * @return array{passed:int,total:int,skipped:int}
+	 */
+	private function store_results( $results ) {
 		// A check that could not run is not a protection needing attention, and
 		// it must not sit in the denominator either — otherwise the screen can
 		// never reach a clean result and people stop reading it.
@@ -210,6 +465,12 @@ class Verification {
 		State::set( 'verification_skipped', $skipped );
 		State::set( 'verification_at', time() );
 		Queue::add( 'verification_run', array( 'passed' => $passed, 'total' => count( $results ) ), 0 );
+
+		return array(
+			'passed'  => $passed,
+			'total'   => $applicable,
+			'skipped' => $skipped,
+		);
 	}
 
 	/* ---------------------------------------------------------- individual - */
@@ -302,7 +563,29 @@ class Verification {
 		$state_lock = is_array( $rec ) && ! empty( $rec['until'] ) && (int) $rec['until'] > time();
 
 		if ( $state_lock || $body_lock ) {
-			return $this->result( 'bruteforce', $label, 'passed', sprintf( /* translators: %d: attempts */ __( 'Locked out after %d failed logins.', 'securelite-agent' ), $count ) );
+			// The username lock tripping is not the whole test. The address lock
+			// is what stops an attacker who simply switches to another username,
+			// so try a username that has never failed, from the same address. If
+			// it is not refused, the address lock is not holding — report that
+			// rather than a pass.
+			$fresh = $this->probe(
+				$login,
+				$token,
+				array(
+					'method' => 'POST',
+					'body'   => array( 'log' => 'sl_selftest_fresh_' . substr( md5( $token ), 6, 6 ), 'pwd' => 'wrong-fresh', 'wp-submit' => 'Log In' ),
+				)
+			);
+			$fresh_body = is_wp_error( $fresh ) ? '' : (string) wp_remote_retrieve_body( $fresh );
+			if ( ! preg_match( '/too many failed|try again later/i', $fresh_body ) ) {
+				return $this->result(
+					'bruteforce',
+					$label,
+					'failed',
+					__( 'The username was locked, but the same address could keep guessing with a different username. Another plugin may be answering the login before SecureLite — see "I entered the wrong password several times and was not locked out" on the Support screen.', 'securelite-agent' )
+				);
+			}
+			return $this->result( 'bruteforce', $label, 'passed', sprintf( /* translators: %d: attempts */ __( 'Locked out after %d failed logins, and the address stayed locked when a different username was tried.', 'securelite-agent' ), $count ) );
 		}
 		if ( $count > 0 ) {
 			return $this->result( 'bruteforce', $label, 'failed', sprintf( /* translators: 1: count, 2: max */ __( 'Failures are recorded (%1$d) but the lockout did not trip (threshold %2$d). Check Max attempts.', 'securelite-agent' ), $count, $max ) );
@@ -508,7 +791,9 @@ class Verification {
 		$url  = trailingslashit( $up['baseurl'] ) . $dirname . '/sl-exec-probe.php';
 
 		try {
-			$body = '<?php echo ' . var_export( $part_a, true ) . " . '-' . " . var_export( $part_b, true ) . '; // SecureLite inert execution probe';
+			// Both parts are [A-Z0-9-] only (a constant and hex from md5), so single
+			// quotes are a complete literal — nothing from input reaches this file.
+			$body = "<?php echo '" . $part_a . "' . '-' . '" . $part_b . "'; // SecureLite inert execution probe";
 			if ( false === @file_put_contents( $file, $body ) ) { // phpcs:ignore
 				return $this->result( $key, $label, 'error', __( 'Could not write the probe file into uploads.', 'securelite-agent' ) );
 			}
@@ -524,11 +809,22 @@ class Verification {
 			// The marker came back: the server ran our PHP. This is the finding
 			// that matters most on this whole screen.
 			if ( false !== strpos( $out, $marker ) ) {
+				if ( ( new Hardening() )->is_protected() ) {
+					// The rule is written but not obeyed: the server is not reading
+					// .htaccess at all. Saying "apply the hardening" again would send
+					// the owner round in a circle.
+					return $this->result(
+						$key,
+						$label,
+						'failed',
+						__( 'PHP RUNS in your uploads folder even though SecureLite\'s rule is in wp-content/uploads/.htaccess, so your server is ignoring .htaccess files. On Apache, set AllowOverride All (or at least AuthConfig) for your site; on nginx or LiteSpeed, add a rule that denies .php under /wp-content/uploads/ in the site configuration, or ask your host to.', 'securelite-agent' )
+					);
+				}
 				return $this->result(
 					$key,
 					$label,
 					'failed',
-					__( 'PHP RUNS in your uploads folder. A file dropped there by an attacker would execute. Apply the uploads hardening on the dashboard, or add a server rule denying PHP under wp-content/uploads.', 'securelite-agent' )
+					__( 'PHP RUNS in your uploads folder. A file dropped there by an attacker would execute. Enable & re-test adds a rule to wp-content/uploads/.htaccess that stops it on Apache; on nginx, add a server rule denying .php under /wp-content/uploads/.', 'securelite-agent' )
 				);
 			}
 
@@ -601,6 +897,82 @@ class Verification {
 			'passed',
 			sprintf( /* translators: 1: path, 2: HTTP status code */ __( '/%1$s is not publicly readable (HTTP %2$d).', 'securelite-agent' ), ltrim( $rel_path, '/' ), $code )
 		);
+	}
+
+	/**
+	 * Prove that wp-config backups cannot be downloaded.
+	 *
+	 * SecureLite keeps backups of wp-config.php whenever it writes a define into
+	 * it. A backup of wp-config.php is the database password and every auth salt
+	 * in one file, so where it is kept and whether the server will hand it out
+	 * matters more than almost anything else the plugin does.
+	 *
+	 * Asserting it rather than assuming it is the point. The directory carries a
+	 * deny rule, but .htaccess is ignored entirely on nginx, so the only honest
+	 * answer comes from asking the server for a file and seeing what it returns.
+	 *
+	 * A decoy is planted for the duration of the probe and removed in a finally —
+	 * a real backup is never exposed to the test, and nothing is left behind. The
+	 * decoy contains a DB_PASSWORD line so the assertion is on the exact string
+	 * that would leak, not on a proxy for it.
+	 *
+	 * @param string $token Self-test token.
+	 * @return array
+	 */
+	private function config_backup_probe( $token ) {
+		$key   = 'backup_exposure';
+		$label = __( 'wp-config backup exposure', 'securelite-agent' );
+
+		$hardening = new Hardening();
+		$dir       = $hardening->backup_dir();
+		if ( is_wp_error( $dir ) ) {
+			return $this->result( $key, $label, 'error', $dir->get_error_message() );
+		}
+
+		$marker = 'SECURELITE-BACKUP-PROBE-' . wp_generate_password( 16, false );
+		$name   = 'securelite-probe-' . wp_generate_password( 12, false ) . '.bak';
+		$path   = trailingslashit( $dir ) . $name;
+
+		$decoy = "<?php\n/* " . $marker . " — inert SecureLite self-test file, safe to delete. */\n"
+			. "define( 'DB_PASSWORD', '" . $marker . "' );\n";
+
+		if ( false === @file_put_contents( $path, $decoy ) ) { // phpcs:ignore
+			return $this->result( $key, $label, 'error', __( 'Could not write a test file to the backup directory.', 'securelite-agent' ) );
+		}
+
+		try {
+			$url = content_url( '/' . Hardening::BACKUP_DIR_NAME . '/' . $name );
+			$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
+
+			if ( is_wp_error( $res ) ) {
+				return $this->result( $key, $label, 'error', $res->get_error_message() );
+			}
+
+			$code = (int) wp_remote_retrieve_response_code( $res );
+			$body = (string) wp_remote_retrieve_body( $res );
+
+			if ( false !== strpos( $body, $marker ) ) {
+				return $this->result(
+					$key,
+					$label,
+					'failed',
+					__( 'A file in the backup directory was served over HTTP in full. On this server anyone who guesses a filename can read a backup of wp-config.php — your database password and every auth key. Deny access to wp-content/securelite-backups/ in your server configuration (on nginx, .htaccess is ignored and this must be done in the site config).', 'securelite-agent' )
+				);
+			}
+
+			return $this->result(
+				$key,
+				$label,
+				'passed',
+				sprintf(
+					/* translators: %d: HTTP status code */
+					__( 'Backup files are not readable over HTTP (the server answered %d and returned no contents). wp-config backups are kept outside the site root with unguessable names.', 'securelite-agent' ),
+					$code
+				)
+			);
+		} finally {
+			@unlink( $path ); // phpcs:ignore
+		}
 	}
 
 	/* ------------------------------------------------------------- plumbing */
@@ -688,9 +1060,14 @@ class Verification {
 
 		$user = 'sl_selftest_' . substr( md5( $token ), 0, 6 );
 		State::delete( 'lockout_user_' . md5( strtolower( $user ) ) );
-		foreach ( array( '127.0.0.1', '::1', 'localhost' ) as $ip ) {
+		$ips = State::get( 'selftest_ips', array() );
+		$ips = array_merge( array( '127.0.0.1', '::1', 'localhost' ), is_array( $ips ) ? $ips : array() );
+		foreach ( array_unique( $ips ) as $ip ) {
 			State::delete( 'lockout_ip_' . md5( $ip ) );
+			State::delete( 'lockout_totp_' . md5( $ip ) );
+			State::delete( 'lockout_strikes_' . md5( $ip ) );
 		}
+		State::delete( 'selftest_ips' );
 
 		// Belt and braces: sweep any sample directory an interrupted run left behind.
 		$up = wp_upload_dir();

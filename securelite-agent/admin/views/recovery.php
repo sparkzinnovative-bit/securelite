@@ -11,6 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// Views are required from inside Admin/Verification/Support methods, so every
+// variable below is local to that method's scope, not a global.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+
 $ph      = new Post_Hack();
 $status  = isset( $_GET['sl_recovery'] ) ? sanitize_key( wp_unslash( $_GET['sl_recovery'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
 $msg     = get_transient( 'securelite_recovery_msg' );
@@ -26,8 +30,55 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 
 	<?php if ( 'logout' === $status ) : ?>
 		<div class="notice notice-success"><p><?php echo esc_html( sprintf( /* translators: %s: count */ __( 'Logged out %s other user session(s).', 'securelite-agent' ), $msg ) ); ?></p></div>
-	<?php elseif ( 'reset' === $status ) : ?>
-		<div class="notice notice-success"><p><?php echo esc_html( sprintf( /* translators: %s: count */ __( 'Reset %s password(s). Those users must use "Lost your password?" to set a new one.', 'securelite-agent' ), $msg ) ); ?></p></div>
+	<?php
+	elseif ( 'reset' === $status ) :
+		$sl_r      = is_string( $msg ) ? json_decode( $msg, true ) : null;
+		$sl_n      = is_array( $sl_r ) && isset( $sl_r['n'] ) ? (int) $sl_r['n'] : 0;
+		$sl_sent   = is_array( $sl_r ) && isset( $sl_r['sent'] ) ? (int) $sl_r['sent'] : 0;
+		$sl_failed = is_array( $sl_r ) && isset( $sl_r['failed'] ) ? (int) $sl_r['failed'] : 0;
+		$sl_notify = is_array( $sl_r ) && ! empty( $sl_r['notify'] );
+		?>
+		<div class="notice <?php echo $sl_failed ? 'notice-warning' : 'notice-success'; ?>">
+			<p><strong>
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %d: number of accounts */
+						_n( 'Reset the password for %d account and signed it out everywhere.', 'Reset the passwords for %d accounts and signed them out everywhere.', $sl_n, 'securelite-agent' ),
+						$sl_n
+					)
+				);
+				?>
+			</strong>
+			<?php
+			if ( $sl_notify && $sl_sent && ! $sl_failed ) {
+				esc_html_e( 'Each one was emailed a link to choose a new password.', 'securelite-agent' );
+			} elseif ( $sl_notify && $sl_failed ) {
+				echo esc_html(
+					sprintf(
+						/* translators: 1: emails sent, 2: emails that failed */
+						__( '%1$d reset email(s) sent, %2$d could not be sent — this server may not be able to send mail. Those users cannot use "Lost your password?" either, so set a password for them under Users → Edit → Set New Password and give it to them directly.', 'securelite-agent' ),
+						$sl_sent,
+						$sl_failed
+					)
+				);
+			} else {
+				esc_html_e( 'No emails were sent. Those users need "Lost your password?" on the login screen, or you can set a password for them under Users → Edit.', 'securelite-agent' );
+			}
+			?>
+			</p>
+		</div>
+	<?php elseif ( 'reset_none' === $status ) : ?>
+		<div class="notice notice-info"><p>
+			<?php
+			if ( 'all' === $msg ) {
+				esc_html_e( 'Nothing was reset: you are the only user on this site, and this tool never changes your own password.', 'securelite-agent' );
+			} else {
+				esc_html_e( 'Nothing was reset: you are the only administrator on this site, and this tool never changes your own password.', 'securelite-agent' );
+			}
+			?>
+			<a href="<?php echo esc_url( admin_url( 'profile.php#password' ) ); ?>"><?php esc_html_e( 'Change your own password', 'securelite-agent' ); ?></a>
+		</p></div>
 	<?php elseif ( 'renamed' === $status ) : ?>
 		<div class="notice notice-success"><p><?php echo esc_html( sprintf( /* translators: %s: new login */ __( 'Username changed to "%s". If you renamed your own account, sign in again with the new name.', 'securelite-agent' ), $msg ) ); ?></p></div>
 	<?php elseif ( 'error' === $status ) : ?>
@@ -43,7 +94,7 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 
 		<h3><?php esc_html_e( '1. Force-log-out all other sessions', 'securelite-agent' ); ?></h3>
 		<p class="description"><?php esc_html_e( 'Destroys every logged-in session except yours. Instantly kicks out anyone using a stolen login cookie.', 'securelite-agent' ); ?></p>
-		<form method="post" action="<?php echo $post; ?>" style="margin-bottom:22px;">
+		<form method="post" action="<?php echo esc_url( $post ); ?>" style="margin-bottom:22px;">
 			<input type="hidden" name="action" value="securelite_logout_all" />
 			<?php wp_nonce_field( 'securelite_logout_all' ); ?>
 			<button type="submit" class="button button-primary"><?php esc_html_e( 'Log out all other sessions', 'securelite-agent' ); ?></button>
@@ -51,29 +102,67 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 
 		<h3><?php esc_html_e( '2. Regenerate secret keys &amp; salts', 'securelite-agent' ); ?></h3>
 		<p class="description"><?php esc_html_e( 'Rewrites the keys/salts in wp-config.php (a backup is made first). This invalidates EVERY login cookie site-wide — including yours — so everyone, including you, must log in again. Use this if you suspect cookies were stolen.', 'securelite-agent' ); ?></p>
-		<form method="post" action="<?php echo $post; ?>" onsubmit="return confirm('<?php echo esc_js( __( 'This logs everyone out (including you) and you will need to sign in again. Continue?', 'securelite-agent' ) ); ?>');" style="margin-bottom:22px;">
+		<form method="post" action="<?php echo esc_url( $post ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'This logs everyone out (including you) and you will need to sign in again. Continue?', 'securelite-agent' ) ); ?>');" style="margin-bottom:22px;">
 			<input type="hidden" name="action" value="securelite_regen_salts" />
 			<?php wp_nonce_field( 'securelite_regen_salts' ); ?>
 			<button type="submit" class="button sl-danger"><?php esc_html_e( 'Regenerate keys &amp; salts', 'securelite-agent' ); ?></button>
 		</form>
 
-		<h3><?php esc_html_e( '3. Reset passwords', 'securelite-agent' ); ?></h3>
-		<p class="description"><?php esc_html_e( 'Sets a new random password for the selected users (never your own). They will need "Lost your password?" to regain access. Resetting administrators first shuts out any account the attacker controls.', 'securelite-agent' ); ?></p>
-		<form method="post" action="<?php echo $post; ?>" onsubmit="return confirm('<?php echo esc_js( __( 'Reset passwords now? Affected users will be locked out until they reset.', 'securelite-agent' ) ); ?>');">
-			<input type="hidden" name="action" value="securelite_reset_pw" />
-			<?php wp_nonce_field( 'securelite_reset_pw' ); ?>
-			<select name="scope">
-				<option value="admins"><?php esc_html_e( 'All administrators (except me)', 'securelite-agent' ); ?></option>
-				<option value="all"><?php esc_html_e( 'All users (except me)', 'securelite-agent' ); ?></option>
-			</select>
-			<button type="submit" class="button sl-danger"><?php esc_html_e( 'Reset passwords', 'securelite-agent' ); ?></button>
-		</form>
+		<h3><?php esc_html_e( '3. Reset other users’ passwords', 'securelite-agent' ); ?></h3>
+		<p class="description"><?php esc_html_e( 'Gives the selected accounts a new random password, signs them out everywhere and deletes their application passwords, so an attacker using one of those accounts is shut out. Your own account is never included.', 'securelite-agent' ); ?></p>
+		<?php
+		$sl_scopes = array(
+			'admins' => $ph->reset_targets( 'admins' ),
+			'all'    => $ph->reset_targets( 'all' ),
+		);
+		if ( ! empty( $sl_scopes['all'] ) ) :
+			?>
+			<p class="description">
+				<?php esc_html_e( 'Want to change your own password?', 'securelite-agent' ); ?>
+				<a href="<?php echo esc_url( admin_url( 'profile.php#password' ) ); ?>"><?php esc_html_e( 'Do it from your profile', 'securelite-agent' ); ?></a>
+			</p>
+		<?php endif; ?>
+		<?php if ( empty( $sl_scopes['all'] ) ) : ?>
+			<div class="sl-empty-note">
+				<strong><?php esc_html_e( 'There are no other accounts to reset.', 'securelite-agent' ); ?></strong>
+				<?php esc_html_e( 'You are the only user on this site. If you think your own password is known to someone else, change it from your profile.', 'securelite-agent' ); ?>
+				<a class="button" href="<?php echo esc_url( admin_url( 'profile.php#password' ) ); ?>"><?php esc_html_e( 'Change my password', 'securelite-agent' ); ?></a>
+			</div>
+		<?php else : ?>
+			<form method="post" action="<?php echo esc_url( $post ); ?>" class="sl-reset-form" onsubmit="var o=this.scope.options[this.scope.selectedIndex];return !o.disabled &amp;&amp; confirm(o.getAttribute('data-confirm'));">
+				<input type="hidden" name="action" value="securelite_reset_pw" />
+				<?php wp_nonce_field( 'securelite_reset_pw' ); ?>
+				<select name="scope">
+					<?php
+					$sl_first = empty( $sl_scopes['admins'] ) ? 'all' : 'admins';
+					foreach ( $sl_scopes as $sl_key => $sl_list ) :
+						$sl_count = count( $sl_list );
+						$sl_names = wp_list_pluck( array_slice( $sl_list, 0, 5 ), 'login' );
+						$sl_more  = $sl_count - count( $sl_names );
+						$sl_who   = implode( ', ', $sl_names ) . ( $sl_more > 0 ? ' ' . sprintf( /* translators: %d: further accounts */ __( 'and %d more', 'securelite-agent' ), $sl_more ) : '' );
+						if ( 'admins' === $sl_key ) {
+							/* translators: %d: number of accounts */
+							$sl_label = 0 === $sl_count ? __( 'Other administrators — none on this site', 'securelite-agent' ) : sprintf( _n( 'Other administrators (%d)', 'Other administrators (%d)', $sl_count, 'securelite-agent' ), $sl_count );
+						} else {
+							/* translators: %d: number of accounts */
+							$sl_label = sprintf( _n( 'All other users (%d)', 'All other users (%d)', $sl_count, 'securelite-agent' ), $sl_count );
+						}
+						/* translators: %s: comma-separated usernames */
+						$sl_confirm = sprintf( __( 'Reset the password for %s? They will be signed out and cannot log in until they set a new password.', 'securelite-agent' ), $sl_who );
+						?>
+						<option value="<?php echo esc_attr( $sl_key ); ?>" data-confirm="<?php echo esc_attr( $sl_confirm ); ?>" <?php disabled( 0 === $sl_count ); ?> <?php selected( $sl_first, $sl_key ); ?>><?php echo esc_html( $sl_label ); ?></option>
+					<?php endforeach; ?>
+				</select>
+				<label class="sl-reset-notify"><input type="checkbox" name="notify" value="1" checked="checked" /> <?php esc_html_e( 'Email each of them a link to choose a new password', 'securelite-agent' ); ?></label>
+				<button type="submit" class="button sl-danger"><?php esc_html_e( 'Reset passwords', 'securelite-agent' ); ?></button>
+			</form>
+		<?php endif; ?>
 	</div>
 
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Change a username', 'securelite-agent' ); ?></h2>
 		<p class="description"><?php esc_html_e( 'WordPress won’t let you rename a login from its own screens — SecureLite can. Use it to get rid of a predictable name like "admin". Renaming your own account signs you out; log back in with the new name.', 'securelite-agent' ); ?></p>
-		<form method="post" action="<?php echo $post; ?>">
+		<form method="post" action="<?php echo esc_url( $post ); ?>">
 			<input type="hidden" name="action" value="securelite_rename_user" />
 			<?php wp_nonce_field( 'securelite_rename_user' ); ?>
 			<select name="user_id">

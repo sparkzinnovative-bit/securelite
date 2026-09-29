@@ -10,31 +10,184 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Best-effort real client IP, respecting a configurable trusted-proxy setting.
- * Defaults to REMOTE_ADDR (the only value an attacker cannot spoof without
- * controlling the network path). Proxy headers are only honored when the admin
- * explicitly opts in, to avoid IP-spoofing of lockouts.
+ * The real client IP.
+ *
+ * REMOTE_ADDR is the only value an attacker cannot forge — it is the address
+ * that actually opened the connection. Forwarded headers (X-Forwarded-For,
+ * CF-Connecting-IP, X-Real-IP) are plain request headers that anyone can send.
+ *
+ * So even with "Behind a proxy/CDN" switched on, a forwarded header is only
+ * believed when the connection itself came from a proxy we trust: a private or
+ * loopback address (a reverse proxy or load balancer on the same network), a
+ * Cloudflare edge when the Cloudflare preset is on, or an address the owner
+ * listed. A request that reaches the server directly with a forged header gets
+ * its REMOTE_ADDR — the lockout, rate limiter and allowlist all key on the
+ * attacker's real address, not on whatever they typed.
+ *
+ * X-Forwarded-For is read right to left, skipping trusted hops, because each
+ * proxy APPENDS the address it received from. The leftmost entry is whatever
+ * the client claimed and is never trusted on its own.
  *
  * @return string
  */
 function securelite_client_ip() {
-	$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? wp_unslash( $_SERVER['REMOTE_ADDR'] ) : '';
-	$opts   = get_option( 'securelite_settings', array() );
+	$diag = securelite_ip_diagnostic();
+	return $diag['ip'];
+}
 
-	if ( ! empty( $opts['behind_proxy'] ) ) {
-		foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP' ) as $header ) {
-			if ( ! empty( $_SERVER[ $header ] ) ) {
-				$value = wp_unslash( $_SERVER[ $header ] );
-				$parts = explode( ',', $value );
-				$ip    = trim( $parts[0] );
-				if ( filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-					return $ip;
+/**
+ * Work out the client IP and explain how it was reached. Used by
+ * securelite_client_ip(), and shown on the settings screen so an owner can see
+ * whether their proxy setup is actually being recognised.
+ *
+ * @return array{ip:string,remote:string,source:string,remote_trusted:bool,forwarded:bool}
+ */
+function securelite_ip_diagnostic() {
+	// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- every value is validated with FILTER_VALIDATE_IP before use.
+	$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? trim( (string) wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+	$remote = filter_var( $remote, FILTER_VALIDATE_IP ) ? $remote : '0.0.0.0';
+
+	$headers = array();
+	foreach ( array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP' ) as $header ) {
+		$headers[ $header ] = isset( $_SERVER[ $header ] ) ? trim( (string) wp_unslash( $_SERVER[ $header ] ) ) : '';
+	}
+	// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+	$out = array(
+		'ip'             => $remote,
+		'remote'         => $remote,
+		'source'         => 'REMOTE_ADDR',
+		'remote_trusted' => false,
+		'forwarded'      => '' !== implode( '', $headers ),
+	);
+
+	$opts = get_option( 'securelite_settings', array() );
+	if ( empty( $opts['behind_proxy'] ) ) {
+		return $out;
+	}
+
+	$trusted               = securelite_trusted_proxies();
+	$out['remote_trusted'] = securelite_ip_in_list( $remote, $trusted );
+	if ( ! $out['remote_trusted'] ) {
+		return $out; // Direct connection: any forwarded header is forged or stray.
+	}
+
+	// Cloudflare sets CF-Connecting-IP itself, so it is authoritative — but only
+	// when the connection really is from a Cloudflare edge.
+	if ( ! empty( $opts['proxy_cloudflare'] ) && '' !== $headers['HTTP_CF_CONNECTING_IP']
+		&& securelite_ip_in_list( $remote, securelite_cloudflare_ranges() )
+		&& filter_var( $headers['HTTP_CF_CONNECTING_IP'], FILTER_VALIDATE_IP ) ) {
+		$out['ip']     = $headers['HTTP_CF_CONNECTING_IP'];
+		$out['source'] = 'CF-Connecting-IP';
+		return $out;
+	}
+
+	if ( '' !== $headers['HTTP_X_FORWARDED_FOR'] ) {
+		$hops = array();
+		foreach ( explode( ',', $headers['HTTP_X_FORWARDED_FOR'] ) as $hop ) {
+			$hop = trim( $hop );
+			// "1.2.3.4:5678" and "[2001:db8::1]:443" appear from some proxies.
+			if ( preg_match( '/^\[([^\]]+)\](?::\d+)?$/', $hop, $m ) ) {
+				$hop = $m[1];
+			} elseif ( substr_count( $hop, ':' ) === 1 && preg_match( '/^([\d.]+):\d+$/', $hop, $m ) ) {
+				$hop = $m[1];
+			}
+			if ( ! filter_var( $hop, FILTER_VALIDATE_IP ) ) {
+				// A malformed hop means the chain cannot be trusted past this
+				// point. Stop, and use what we have established so far.
+				$hops = array();
+				break;
+			}
+			$hops[] = $hop;
+		}
+		if ( $hops ) {
+			$candidate = $hops[0];
+			for ( $i = count( $hops ) - 1; $i >= 0; $i-- ) {
+				$candidate = $hops[ $i ];
+				if ( ! securelite_ip_in_list( $candidate, $trusted ) ) {
+					break;
 				}
 			}
+			$out['ip']     = $candidate;
+			$out['source'] = 'X-Forwarded-For';
+			return $out;
 		}
 	}
 
-	return filter_var( $remote, FILTER_VALIDATE_IP ) ? $remote : '0.0.0.0';
+	if ( '' !== $headers['HTTP_X_REAL_IP'] && filter_var( $headers['HTTP_X_REAL_IP'], FILTER_VALIDATE_IP ) ) {
+		$out['ip']     = $headers['HTTP_X_REAL_IP'];
+		$out['source'] = 'X-Real-IP';
+	}
+
+	return $out;
+}
+
+/**
+ * Addresses allowed to tell us who the client is.
+ *
+ * @return string[] IPs and CIDR ranges.
+ */
+function securelite_trusted_proxies() {
+	// Private and loopback ranges: a connection from one of these came from
+	// inside the server's own network, which an internet attacker cannot do.
+	$list = array( '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1', 'fc00::/7' );
+
+	$opts = get_option( 'securelite_settings', array() );
+	if ( ! empty( $opts['proxy_cloudflare'] ) ) {
+		$list = array_merge( $list, securelite_cloudflare_ranges() );
+	}
+	if ( ! empty( $opts['trusted_proxies'] ) ) {
+		foreach ( preg_split( '/[\s,]+/', (string) $opts['trusted_proxies'] ) as $entry ) {
+			$entry = trim( (string) $entry );
+			if ( '' !== $entry && securelite_valid_ip_entry( $entry ) ) {
+				$list[] = $entry;
+			}
+		}
+	}
+	return array_slice( $list, 0, 150 );
+}
+
+/**
+ * Cloudflare's published edge ranges (cloudflare.com/ips), current as of
+ * September 2026. They change rarely; the filter lets a site update them
+ * without waiting for a plugin release.
+ *
+ * @return string[]
+ */
+function securelite_cloudflare_ranges() {
+	$ranges = array(
+		'173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22',
+		'141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20',
+		'197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+		'104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+		'2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32',
+		'2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+	);
+	/**
+	 * Filter the Cloudflare edge ranges trusted by the Cloudflare preset.
+	 *
+	 * @param string[] $ranges CIDR ranges.
+	 */
+	return (array) apply_filters( 'securelite_cloudflare_ranges', $ranges );
+}
+
+/**
+ * Is an IP inside any entry of a list of IPs / CIDR ranges?
+ *
+ * @param string   $ip   IP address.
+ * @param string[] $list Entries.
+ * @return bool
+ */
+function securelite_ip_in_list( $ip, $list ) {
+	if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+		return false;
+	}
+	foreach ( (array) $list as $entry ) {
+		if ( securelite_ip_in_range( $ip, (string) $entry ) ) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /**
@@ -43,8 +196,8 @@ function securelite_client_ip() {
  * @return string
  */
 function securelite_user_agent() {
-	$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
-	return substr( sanitize_text_field( $ua ), 0, 255 );
+	$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+	return substr( $ua, 0, 255 );
 }
 
 /**
@@ -196,3 +349,54 @@ function securelite_ip_in_range( $ip, $entry ) {
 	$mask = chr( ( 0xFF << ( 8 - $rem_bits ) ) & 0xFF );
 	return ( $ip_packed[ $whole_bytes ] & $mask ) === ( $sn_packed[ $whole_bytes ] & $mask );
 }
+
+/**
+ * The three ways back in after a lockout, with this site's real values filled
+ * in. Shared by the settings card and the one-time recovery email so the two can
+ * never disagree.
+ *
+ * @param string $ip Address to pre-fill in the define() line.
+ * @return array{define:string,folder:string,folder_off:string,cli:string}
+ */
+function securelite_recovery_instructions( $ip ) {
+	$ip     = filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '203.0.113.45';
+	$folder = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-agent';
+	return array(
+		'define'     => "define( 'SECURELITE_ALLOW_IP', '" . $ip . "' );",
+		'folder'     => 'wp-content/plugins/' . $folder,
+		'folder_off' => 'wp-content/plugins/' . $folder . '-off',
+		'cli'        => 'wp plugin deactivate ' . $folder,
+	);
+}
+
+/**
+ * Is this IP already listed in a SECURELITE_ALLOW_IP constant?
+ *
+ * @param string $ip IP address.
+ * @return bool
+ */
+function securelite_ip_in_config_constant( $ip ) {
+	if ( ! defined( 'SECURELITE_ALLOW_IP' ) || ! SECURELITE_ALLOW_IP ) {
+		return false;
+	}
+	return securelite_ip_in_list( $ip, preg_split( '/[\s,]+/', (string) SECURELITE_ALLOW_IP, -1, PREG_SPLIT_NO_EMPTY ) );
+}
+
+/**
+ * Would trusting this address trust other people too? True when the address
+ * is a shared proxy rather than the person — a Cloudflare edge, or a proxy that
+ * forwards the real IP while proxy mode is not set up to read it.
+ *
+ * @return string '' when the current address is safe to trust, otherwise the reason.
+ */
+function securelite_shared_ip_reason() {
+	$diag = securelite_ip_diagnostic();
+	if ( securelite_ip_in_list( $diag['ip'], securelite_cloudflare_ranges() ) ) {
+		return __( 'The address SecureLite sees is a Cloudflare server shared by huge numbers of visitors, not your own. Trusting it would exempt all of them. In Settings → General, turn on "Behind a proxy/CDN" and the Cloudflare preset, save, and try again.', 'securelite-agent' );
+	}
+	if ( securelite_setting( 'behind_proxy' ) && $diag['forwarded'] && ! $diag['remote_trusted'] ) {
+		return __( 'Your connection arrives through a proxy SecureLite has not been told to trust, so the address it sees belongs to the proxy, not to you. Trusting it would exempt everyone using that proxy. Add the proxy under Settings → General → Trusted proxies, save, and try again.', 'securelite-agent' );
+	}
+	return '';
+}
+

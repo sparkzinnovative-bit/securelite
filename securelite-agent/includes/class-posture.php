@@ -38,6 +38,7 @@ class Posture {
 
 	public function hooks() {
 		add_action( 'securelite_heartbeat', array( $this, 'run_scan' ) );
+		add_action( 'admin_init', array( $this, 'observe_proxy' ) );
 	}
 
 	/**
@@ -167,6 +168,29 @@ class Posture {
 			);
 		}
 
+		$untrusted = (string) get_transient( 'securelite_proxy_untrusted' );
+		if ( '' !== $untrusted && securelite_setting( 'behind_proxy' ) ) {
+			$findings[] = $this->finding(
+				'proxy_untrusted',
+				2,
+				sprintf(
+					/* translators: %s: IP address the request came from */
+					__( 'Proxy mode is on, but requests arrive from %s, which is not a trusted proxy. Forwarded IP headers are being ignored, so lockouts and rate limits may treat many visitors as one address.', 'securelite-agent' ),
+					$untrusted
+				),
+				__( 'In Settings → General, turn on the Cloudflare preset if you use Cloudflare, or add your proxy or load balancer address to Trusted proxies.', 'securelite-agent' )
+			);
+		}
+		$cf_off = (string) get_transient( 'securelite_proxy_cf_off' );
+		if ( '' !== $cf_off && ! securelite_setting( 'behind_proxy' ) ) {
+			$findings[] = $this->finding(
+				'proxy_cloudflare_off',
+				2,
+				__( 'Your site is behind Cloudflare, but proxy mode is off. Every visitor appears as a Cloudflare address, so one attacker could get everyone locked out.', 'securelite-agent' ),
+				__( 'In Settings → General, turn on "Behind a proxy/CDN" and the Cloudflare preset.', 'securelite-agent' )
+			);
+		}
+
 		// Score: start at 100, subtract weighted SCORED findings only.
 		$penalty   = 0;
 		$advisories = 0;
@@ -199,6 +223,39 @@ class Posture {
 			'score'    => $score,
 			'findings' => $findings,
 		);
+	}
+
+	/**
+	 * Watch how an administrator's own request arrives, and remember proxy
+	 * misconfiguration for the next posture scan.
+	 *
+	 * Cron runs have no visitor, so the evidence has to be collected from a real
+	 * request — the admin's is the one we can trust to be representative. Writes
+	 * happen only when the observed state changes, not on every admin page.
+	 */
+	public function observe_proxy() {
+		if ( ! current_user_can( 'manage_options' ) || wp_doing_ajax() ) {
+			return;
+		}
+		$diag = securelite_ip_diagnostic();
+		$on   = (bool) securelite_setting( 'behind_proxy' );
+
+		// Proxy mode is on, a forwarded header arrived, but the connection did
+		// not come from a trusted proxy — the header is being ignored, so every
+		// visitor behind that proxy shares one address for lockouts.
+		$untrusted = ( $on && $diag['forwarded'] && ! $diag['remote_trusted'] ) ? $diag['remote'] : '';
+		// The connection comes from Cloudflare but proxy mode is off — every
+		// visitor appears as a Cloudflare edge address.
+		$cf_off = ( ! $on && securelite_ip_in_list( $diag['remote'], securelite_cloudflare_ranges() ) ) ? $diag['remote'] : '';
+
+		foreach ( array( 'securelite_proxy_untrusted' => $untrusted, 'securelite_proxy_cf_off' => $cf_off ) as $key => $value ) {
+			$stored = (string) get_transient( $key );
+			if ( '' === $value && '' !== $stored ) {
+				delete_transient( $key );
+			} elseif ( '' !== $value && $stored !== $value ) {
+				set_transient( $key, $value, WEEK_IN_SECONDS );
+			}
+		}
 	}
 
 	/**

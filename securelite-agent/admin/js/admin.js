@@ -99,6 +99,241 @@
 		fallback();
 	}
 
+	/* ------------------------------------------------ live attack simulation */
+
+	/**
+	 * Run Attack Simulation one check at a time, so the owner watches each
+	 * attack go out and each protection answer, instead of staring at a
+	 * spinning browser tab for thirty seconds.
+	 *
+	 * Every check is its own request. A row stays on "running" for at least a
+	 * moment even when the server answers instantly, because a result that
+	 * appears before the eye has read the label reads as fake. The form post
+	 * remains the fallback when this script cannot run.
+	 */
+	var Sim = window.SecureLiteSim || null;
+
+	var ICONS = {
+		passed: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10.5l3.2 3.2L15 7"/></svg>',
+		failed: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 6.5l7 7M13.5 6.5l-7 7"/></svg>',
+		off: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.5v5.5"/><circle cx="10" cy="14.3" r=".6"/></svg>',
+		error: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 10h8"/></svg>'
+	};
+
+	function fmt( str ) {
+		var args = Array.prototype.slice.call( arguments, 1 );
+		return String( str ).replace( /%(\d)\$[ds]/g, function ( m, n ) { return args[ n - 1 ]; } );
+	}
+
+	function esc( str ) {
+		var d = document.createElement( 'div' );
+		d.textContent = String( str == null ? '' : str );
+		return d.innerHTML;
+	}
+
+	function wait( ms ) {
+		return new Promise( function ( resolve ) { setTimeout( resolve, ms ); } );
+	}
+
+	function post( action, extra ) {
+		var body = new URLSearchParams();
+		body.append( 'action', action );
+		body.append( 'nonce', Sim.nonce );
+		Object.keys( extra || {} ).forEach( function ( k ) { body.append( k, extra[ k ] ); } );
+		return fetch( Sim.ajax, { method: 'POST', credentials: 'same-origin', body: body } )
+			.then( function ( r ) { return r.json(); } )
+			.then( function ( json ) {
+				if ( ! json || ! json.success ) {
+					throw new Error( json && json.data && json.data.message ? json.data.message : 'Request failed' );
+				}
+				return json.data;
+			} );
+	}
+
+	function statusClass( status ) {
+		return 'not_enabled' === status ? 'off' : status;
+	}
+
+	function buildPanel( live, checks ) {
+		var t = Sim.i18n;
+		var rows = checks.map( function ( c, i ) {
+			return '<li class="sl-sim-row is-queued" data-key="' + esc( c.key ) + '" style="--i:' + i + '">' +
+				'<span class="sl-sim-icon"></span>' +
+				'<span class="sl-sim-text"><span class="sl-sim-label">' + esc( c.label ) + '</span>' +
+				'<span class="sl-sim-detail">' + esc( c.doing ) + '</span></span>' +
+				'<span class="sl-sim-chip">' + esc( t.queued ) + '</span>' +
+			'</li>';
+		} ).join( '' );
+
+		live.innerHTML =
+			'<div class="sl-sim" role="status" aria-live="polite">' +
+				'<div class="sl-sim-head">' +
+					'<div class="sl-sim-radar" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 5l15 6v11c0 10-6.5 18-15 21-8.5-3-15-11-15-21V11z"/></svg></div>' +
+					'<div class="sl-sim-heading"><div class="sl-sim-title">' + esc( t.title ) + '</div>' +
+					'<div class="sl-sim-sub">' + esc( t.sub ) + '</div></div>' +
+					'<div class="sl-sim-count">' + esc( fmt( t.progress, 0, checks.length ) ) + '</div>' +
+				'</div>' +
+				'<div class="sl-sim-bar"><span></span></div>' +
+				'<ol class="sl-sim-list">' + rows + '</ol>' +
+			'</div>';
+	}
+
+	function setRow( row, state, chip, detail ) {
+		row.className = 'sl-sim-row is-' + state;
+		row.querySelector( '.sl-sim-icon' ).innerHTML = ICONS[ state ] || '';
+		row.querySelector( '.sl-sim-chip' ).textContent = chip;
+		if ( detail != null ) {
+			row.querySelector( '.sl-sim-detail' ).textContent = detail;
+		}
+	}
+
+	function keepInView( row ) {
+		var r = row.getBoundingClientRect();
+		if ( r.bottom > window.innerHeight - 24 || r.top < 40 ) {
+			row.scrollIntoView( { block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' } );
+		}
+	}
+
+	function reduceMotion() {
+		return window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
+	}
+
+	function runSimulation( form ) {
+		var live   = document.getElementById( 'sl-sim-live' );
+		var report = document.getElementById( 'sl-sim-report' );
+		var button = form.querySelector( 'button[type="submit"]' );
+		var t      = Sim.i18n;
+		var minRow = reduceMotion() ? 0 : 550;
+
+		if ( ! live ) {
+			return false;
+		}
+		if ( button ) {
+			button.disabled = true;
+		}
+
+		return post( 'securelite_sim_start' ).then( function ( data ) {
+			var checks = data.checks;
+			var done   = 0;
+			var held   = 0;
+			var counted = 0;
+
+			buildPanel( live, checks );
+			live.hidden = false;
+			if ( report ) {
+				report.hidden = true;
+			}
+			var panel = live.querySelector( '.sl-sim' );
+			var bar   = live.querySelector( '.sl-sim-bar span' );
+			var count = live.querySelector( '.sl-sim-count' );
+			panel.classList.add( 'is-running' );
+
+			return checks.reduce( function ( chain, c ) {
+				return chain.then( function () {
+					var row = live.querySelector( '.sl-sim-row[data-key="' + c.key + '"]' );
+					setRow( row, 'running', '', c.doing );
+					keepInView( row );
+
+					return Promise.all( [
+						post( 'securelite_sim_step', { check: c.key } ).catch( function () {
+							return { status: 'error', detail: t.lost };
+						} ),
+						wait( minRow )
+					] ).then( function ( out ) {
+						var res   = out[ 0 ];
+						var state = statusClass( res.status );
+						setRow( row, state, t[ state ] || t.error, res.detail );
+						done++;
+						if ( 'error' !== res.status ) {
+							counted++;
+						}
+						if ( 'passed' === res.status ) {
+							held++;
+						}
+						bar.style.width = Math.round( ( done / checks.length ) * 100 ) + '%';
+						count.textContent = fmt( t.progress, done, checks.length );
+					} );
+				} );
+			}, Promise.resolve() ).then( function () {
+				live.querySelector( '.sl-sim-sub' ).textContent = t.cleaning;
+				return post( 'securelite_sim_finish' ).then( function ( sum ) {
+					var all = sum.total > 0 && sum.passed === sum.total;
+					panel.classList.remove( 'is-running' );
+					panel.classList.add( all ? 'is-pass' : 'is-attention' );
+					live.querySelector( '.sl-sim-title' ).textContent = all ? t.doneAll : fmt( t.done, sum.passed, sum.total );
+					live.querySelector( '.sl-sim-sub' ).textContent = all ? t.subAll : t.subFix;
+					count.textContent = sum.passed + ' / ' + sum.total;
+
+					// The finished run IS the report: same rows, now with a one-click
+					// fix on anything that can be fixed, and print. No page swap.
+					( sum.fixable || [] ).forEach( function ( key ) {
+						var row = live.querySelector( '.sl-sim-row[data-key="' + key + '"] .sl-sim-text' );
+						if ( ! row ) {
+							return;
+						}
+						var f = document.createElement( 'form' );
+						f.method = 'post';
+						f.action = Sim.post;
+						f.className = 'sl-sim-fix sl-no-print';
+						f.innerHTML =
+							'<input type="hidden" name="action" value="securelite_verify_fix" />' +
+							'<input type="hidden" name="check" value="' + esc( key ) + '" />' +
+							'<input type="hidden" name="_wpnonce" value="' + esc( Sim.fixNonce ) + '" />' +
+							'<button type="submit" class="button sl-enable">' + esc( t.fix ) + '</button>';
+						row.appendChild( f );
+					} );
+
+					var actions = document.createElement( 'div' );
+					actions.className = 'sl-sim-actions sl-no-print';
+					actions.innerHTML = '<button type="button" class="button">' + esc( t.print ) + '</button>';
+					actions.querySelector( 'button' ).addEventListener( 'click', function () { window.print(); } );
+					panel.appendChild( actions );
+
+					// The old report underneath is now out of date; the live panel
+					// replaces it for good.
+					if ( report ) {
+						report.parentNode.removeChild( report );
+					}
+					if ( button ) {
+						button.disabled = false;
+						button.textContent = t.again;
+					}
+				} );
+			} );
+		} ).catch( function ( err ) {
+			if ( button ) {
+				button.disabled = false;
+			}
+			live.hidden = false;
+			live.innerHTML = '<div class="notice notice-error inline"><p>' + esc( t.start ) + ' ' + esc( err.message ) + '</p></div>';
+			if ( report ) {
+				report.hidden = false;
+			}
+		} );
+	}
+
+	if ( Sim && window.fetch && window.Promise ) {
+		document.addEventListener( 'submit', function ( event ) {
+			var form = event.target;
+			if ( form && form.hasAttribute && form.hasAttribute( 'data-sl-sim' ) ) {
+				event.preventDefault();
+				runSimulation( form );
+			}
+		} );
+
+		// wp_localize_script turns every value into a string, so "0" must not count.
+		if ( '1' === String( Sim.autorun ) ) {
+			var auto = document.querySelector( 'form[data-sl-sim]' );
+			if ( auto ) {
+				// Drop the flag from the address so a reload does not re-run.
+				if ( window.history && window.history.replaceState ) {
+					window.history.replaceState( null, '', window.location.href.replace( /([?&])sl_autorun=1(&?)/, function ( m, a, b ) { return b ? a : ''; } ) );
+				}
+				runSimulation( auto );
+			}
+		}
+	}
+
 	document.addEventListener( 'click', function ( event ) {
 		var target = event.target;
 

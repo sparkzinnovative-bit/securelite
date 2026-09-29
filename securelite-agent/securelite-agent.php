@@ -1,10 +1,9 @@
 <?php
 /**
  * Plugin Name:       SecureLite Agent
- * Plugin URI:        https://securelite.app/
  * Description:       Firewall, malware scanning, login hardening and 2FA — with a one-click simulation that proves each protection actually blocks a real attack. Runs entirely on your site; makes no outbound connections.
- * Version:           0.2.2
- * Requires at least: 5.8
+ * Version:           0.2.8
+ * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            SecureLite
  * License:           GPLv2 or later
@@ -18,7 +17,40 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // No direct access.
 }
 
-define( 'SECURELITE_VERSION', '0.2.2' );
+/*
+ * Runtime requirements guard.
+ *
+ * WordPress refuses to ACTIVATE a plugin on an unsupported PHP version, but it
+ * does nothing when the host downgrades PHP later, or when a site is restored
+ * onto an older stack. Without this, that site gets a fatal error on every
+ * request — including the admin screens needed to fix it. This block is kept
+ * to syntax old PHP can parse, and it stops loading before anything else runs.
+ */
+if ( version_compare( PHP_VERSION, '7.4', '<' ) || version_compare( isset( $GLOBALS['wp_version'] ) ? $GLOBALS['wp_version'] : '0', '6.2', '<' ) ) {
+	add_action( 'admin_notices', 'securelite_requirements_notice' );
+	return;
+}
+
+/**
+ * Explain, in the admin, why protection is not running.
+ */
+function securelite_requirements_notice() {
+	if ( ! current_user_can( 'activate_plugins' ) ) {
+		return;
+	}
+	echo '<div class="notice notice-error"><p>';
+	printf(
+		/* translators: 1: required PHP version, 2: required WordPress version, 3: current PHP version, 4: current WordPress version */
+		esc_html__( 'SecureLite needs PHP %1$s and WordPress %2$s or newer. This site runs PHP %3$s and WordPress %4$s, so SecureLite is not running and your site is not protected by it. Ask your host to update PHP, or update WordPress.', 'securelite-agent' ),
+		'7.4',
+		'6.2',
+		esc_html( PHP_VERSION ),
+		esc_html( isset( $GLOBALS['wp_version'] ) ? $GLOBALS['wp_version'] : '?' )
+	);
+	echo '</p></div>';
+}
+
+define( 'SECURELITE_VERSION', '0.2.8' );
 define( 'SECURELITE_FILE', __FILE__ );
 define( 'SECURELITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECURELITE_URL', plugin_dir_url( __FILE__ ) );

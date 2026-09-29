@@ -11,6 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// Views are required from inside Admin/Verification/Support methods, so every
+// variable below is local to that method's scope, not a global.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+
 $o = get_option( 'securelite_settings', array() );
 $g = function ( $k, $d = '' ) use ( $o ) {
 	return isset( $o[ $k ] ) ? $o[ $k ] : $d;
@@ -26,20 +30,102 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Agent enabled', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[enabled]" value="1" <?php checked( $g( 'enabled', 1 ), 1 ); ?> /> <?php esc_html_e( 'Run the SecureLite agent', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[enabled]" value="1" <?php checked( $g( 'enabled', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Run the SecureLite agent', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Behind a proxy/CDN', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[behind_proxy]" value="1" <?php checked( $g( 'behind_proxy', 0 ), 1 ); ?> /> <?php esc_html_e( 'Trust forwarded IP headers (Cloudflare, reverse proxy)', 'securelite-agent' ); ?></label>
-				<p class="description"><?php esc_html_e( 'Only enable if your site is genuinely behind a trusted proxy — otherwise attackers can spoof their IP.', 'securelite-agent' ); ?></p></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[behind_proxy]" value="1" <?php checked( $g( 'behind_proxy', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Trust forwarded IP headers (Cloudflare, reverse proxy)', 'securelite-agent' ); ?></span></label>
+				<p class="description"><?php esc_html_e( 'Turn on if visitors reach your site through Cloudflare, a CDN, a load balancer or a reverse proxy. Forwarded IP headers are only believed when the connection comes from a trusted proxy, so turning this on cannot let an attacker fake their address.', 'securelite-agent' ); ?></p></td>
+			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Cloudflare', 'securelite-agent' ); ?></th>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[proxy_cloudflare]" value="1" <?php checked( $g( 'proxy_cloudflare', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Trust Cloudflare’s published edge addresses', 'securelite-agent' ); ?></span></label></td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="sl_proxies"><?php esc_html_e( 'Trusted proxies', 'securelite-agent' ); ?></label></th>
+				<td>
+					<textarea id="sl_proxies" name="securelite_settings[trusted_proxies]" rows="3" class="large-text code" placeholder="203.0.113.10&#10;198.51.100.0/24"><?php echo esc_textarea( $g( 'trusted_proxies', '' ) ); ?></textarea>
+					<p class="description"><?php esc_html_e( 'Public addresses of any other proxy or load balancer in front of your site, one per line. Private and local network addresses (10.x, 172.16–31.x, 192.168.x, 127.x) are always trusted in proxy mode.', 'securelite-agent' ); ?></p>
+					<?php $sl_diag = securelite_ip_diagnostic(); ?>
+					<p class="description">
+						<?php
+						printf(
+							/* translators: 1: connecting address, 2: detected visitor IP, 3: where it was read from */
+							esc_html__( 'This page was requested from %1$s. SecureLite sees your IP as %2$s (read from %3$s).', 'securelite-agent' ),
+							'<code>' . esc_html( $sl_diag['remote'] ) . '</code>',
+							'<code>' . esc_html( $sl_diag['ip'] ) . '</code>',
+							esc_html( $sl_diag['source'] )
+						);
+						?>
+					</p>
+					<?php if ( $g( 'behind_proxy', 0 ) && $sl_diag['forwarded'] && ! $sl_diag['remote_trusted'] ) : ?>
+						<p class="description"><strong><?php esc_html_e( 'A forwarded IP header arrived, but the connection did not come from a trusted proxy, so it was ignored. If you use Cloudflare, turn on the preset above; otherwise add your proxy’s address.', 'securelite-agent' ); ?></strong></p>
+					<?php elseif ( ! $g( 'behind_proxy', 0 ) && securelite_ip_in_list( $sl_diag['remote'], securelite_cloudflare_ranges() ) ) : ?>
+						<p class="description"><strong><?php esc_html_e( 'This request came through Cloudflare, but proxy mode is off — every visitor currently looks like a Cloudflare address. Turn on “Behind a proxy/CDN” and the Cloudflare preset.', 'securelite-agent' ); ?></strong></p>
+					<?php endif; ?>
+				</td>
 			</tr>
 		</table>
 
 		<h2 class="title"><?php esc_html_e( 'Login protection', 'securelite-agent' ); ?></h2>
+		<?php $sl_rec = securelite_recovery_instructions( securelite_client_ip() ); ?>
+		<details class="sl-recovery">
+			<summary><?php esc_html_e( 'If you ever get locked out: 3 ways back in', 'securelite-agent' ); ?></summary>
+			<div class="sl-recovery-body">
+				<ol>
+					<li>
+						<?php $sl_rec_ip = securelite_client_ip(); ?>
+						<?php if ( securelite_ip_in_config_constant( $sl_rec_ip ) ) : ?>
+							<?php
+							printf(
+								/* translators: 1: IP address, 2: wp-config.php filename */
+								esc_html__( 'Done: your IP %1$s is trusted in %2$s, so a lockout can never block it.', 'securelite-agent' ),
+								'<code>' . esc_html( $sl_rec_ip ) . '</code>',
+								'<code>wp-config.php</code>'
+							);
+							?>
+						<?php else : ?>
+							<?php
+							printf(
+								/* translators: %s: wp-config.php filename */
+								esc_html__( 'Trust your current IP in %s, so a lockout can never block it, even when you cannot reach this screen.', 'securelite-agent' ),
+								'<code>wp-config.php</code>'
+							);
+							?>
+							<span class="sl-recovery-copy">
+								<a class="button button-small" href="<?php echo esc_url( Admin::trust_ip_config_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Add your current IP to wp-config.php? A backup of the file is saved first. Unsaved changes on this page will be lost.', 'securelite-agent' ) ); ?>');"><?php esc_html_e( 'Add my IP to wp-config.php', 'securelite-agent' ); ?></a>
+								<span class="description"><?php esc_html_e( 'or add it yourself:', 'securelite-agent' ); ?></span>
+								<input type="text" id="sl_rec_define" class="code" readonly value="<?php echo esc_attr( $sl_rec['define'] ); ?>" />
+								<button type="button" class="button button-small sl-copy" data-sl-copy="sl_rec_define" data-sl-done="<?php esc_attr_e( 'Copied', 'securelite-agent' ); ?>"><?php esc_html_e( 'Copy', 'securelite-agent' ); ?></button>
+							</span>
+						<?php endif; ?>
+					</li>
+					<li>
+						<?php
+						printf(
+							/* translators: 1: plugin folder path, 2: renamed folder path */
+							esc_html__( 'Or rename %1$s to %2$s with FTP or your host’s file manager.', 'securelite-agent' ),
+							'<code>' . esc_html( $sl_rec['folder'] ) . '</code>',
+							'<code>' . esc_html( $sl_rec['folder_off'] ) . '</code>'
+						);
+						?>
+					</li>
+					<li>
+						<?php
+						printf(
+							/* translators: %s: WP-CLI command */
+							esc_html__( 'Or, with SSH access, run %s', 'securelite-agent' ),
+							'<code>' . esc_html( $sl_rec['cli'] ) . '</code>'
+						);
+						?>
+					</li>
+				</ol>
+			</div>
+		</details>
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Brute-force lockout', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[login_protection]" value="1" <?php checked( $g( 'login_protection', 1 ), 1 ); ?> /> <?php esc_html_e( 'Lock out IPs after repeated failures', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[login_protection]" value="1" <?php checked( $g( 'login_protection', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Lock out IPs after repeated failures', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_max"><?php esc_html_e( 'Max attempts', 'securelite-agent' ); ?></label></th>
@@ -53,7 +139,8 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_lock"><?php esc_html_e( 'Lockout (minutes)', 'securelite-agent' ); ?></label></th>
-				<td><input id="sl_lock" type="number" min="1" max="1440" name="securelite_settings[lockout_minutes]" value="<?php echo esc_attr( $g( 'lockout_minutes', 15 ) ); ?>" class="small-text" /></td>
+				<td><input id="sl_lock" type="number" min="1" max="1440" name="securelite_settings[lockout_minutes]" value="<?php echo esc_attr( $g( 'lockout_minutes', 15 ) ); ?>" class="small-text" />
+				<p class="description"><?php esc_html_e( 'For a first lockout. An address locked again within a day waits at least 1 hour, and after that at least 24 hours. Signing in successfully from that address clears its history.', 'securelite-agent' ); ?></p></td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_allow"><?php esc_html_e( 'Trusted IPs', 'securelite-agent' ); ?></label></th>
@@ -120,7 +207,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Password policy', 'securelite-agent' ); ?></th>
 				<td>
-					<label><input type="checkbox" name="securelite_settings[password_policy]" value="1" <?php checked( $g( 'password_policy', 0 ), 1 ); ?> /> <?php esc_html_e( 'Refuse weak passwords when they are set', 'securelite-agent' ); ?></label>
+					<label class="sl-toggle"><input type="checkbox" name="securelite_settings[password_policy]" value="1" <?php checked( $g( 'password_policy', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Refuse weak passwords when they are set', 'securelite-agent' ); ?></span></label>
 					<p class="description" style="max-width:72ch;">
 						<?php
 						printf(
@@ -137,7 +224,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Two-factor (TOTP)', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[two_factor]" value="1" <?php checked( $g( 'two_factor', 0 ), 1 ); ?> /> <?php esc_html_e( 'Enable TOTP 2FA (enroll per-user on the profile page)', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[two_factor]" value="1" <?php checked( $g( 'two_factor', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Enable TOTP 2FA (enroll per-user on the profile page)', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 		</table>
 
@@ -158,7 +245,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Hide default login', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[hide_login]" value="1" <?php checked( $g( 'hide_login', 0 ), 1 ); ?> /> <?php esc_html_e( 'Serve login only at a secret URL; block wp-login.php and wp-admin for logged-out visitors', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[hide_login]" value="1" <?php checked( $g( 'hide_login', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Serve login only at a secret URL; block wp-login.php and wp-admin for logged-out visitors', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_slug"><?php esc_html_e( 'Login slug', 'securelite-agent' ); ?></label></th>
@@ -173,24 +260,49 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Block XML-RPC', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /> <?php esc_html_e( 'Disable XML-RPC (recommended unless you use the app/Jetpack)', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Disable XML-RPC (recommended unless you use the app/Jetpack)', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Block user enumeration', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[disable_user_enum]" value="1" <?php checked( $g( 'disable_user_enum', 1 ), 1 ); ?> /> <?php esc_html_e( 'Stop ?author=N scans and the public REST users list', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[disable_user_enum]" value="1" <?php checked( $g( 'disable_user_enum', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Stop ?author=N scans and the public REST users list', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'File integrity', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[file_integrity]" value="1" <?php checked( $g( 'file_integrity', 1 ), 1 ); ?> /> <?php esc_html_e( 'Monitor high-risk files for unexpected changes', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[file_integrity]" value="1" <?php checked( $g( 'file_integrity', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Monitor high-risk files for unexpected changes', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Theme/plugin file editor', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[allow_file_edit]" value="1" <?php checked( $g( 'allow_file_edit', 0 ), 1 ); ?> /> <?php esc_html_e( 'Allow the built-in file editor (not recommended)', 'securelite-agent' ); ?></label>
-				<p class="description"><?php esc_html_e( 'Off keeps the editor disabled (hardened) — the safe default. Turning it on writes DISALLOW_FILE_EDIT to wp-config.php for you and stops the posture check from flagging it. A logged-in attacker could use the editor to plant a backdoor, so leave it off unless you actively need it.', 'securelite-agent' ); ?></p></td>
+				<td>
+				<?php
+				// DISALLOW_FILE_EDIT is a constant any plugin can write, and PHP
+				// keeps whichever definition it sees first. If someone else owns
+				// it, our toggle would flip in the interface and change nothing
+				// on the site — a switch that lies is worse than no switch, so
+				// it locks and says who holds it instead.
+				$sl_want_allow = (bool) $g( 'allow_file_edit', 0 );
+				$sl_fe_locked  = defined( 'DISALLOW_FILE_EDIT' ) && ( (bool) DISALLOW_FILE_EDIT === $sl_want_allow );
+				$sl_fe_state   = $sl_fe_locked ? ! (bool) DISALLOW_FILE_EDIT : $sl_want_allow;
+				?>
+				<label class="sl-toggle"><input type="checkbox" name="securelite_settings[allow_file_edit]" value="1" <?php checked( $sl_fe_state, true ); ?> <?php disabled( $sl_fe_locked, true ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Allow the built-in file editor (not recommended)', 'securelite-agent' ); ?></span></label>
+				<?php if ( $sl_fe_locked ) : ?>
+					<span class="sl-managed"><?php esc_html_e( 'Set elsewhere', 'securelite-agent' ); ?></span>
+					<p class="description"><?php esc_html_e( 'Another plugin, or a line added by hand, already defines DISALLOW_FILE_EDIT in wp-config.php. PHP keeps the first definition it reads, so changing it here would have no effect — the switch above shows what is actually true on your site. Change it where it is defined, or remove that line and reload this page.', 'securelite-agent' ); ?></p>
+				<?php else : ?>
+					<p class="description"><?php esc_html_e( 'Off keeps the editor disabled (hardened) — the safe default. Turning it on writes DISALLOW_FILE_EDIT to wp-config.php for you and stops the posture check from flagging it. A logged-in attacker could use the editor to plant a backdoor, so leave it off unless you actively need it.', 'securelite-agent' ); ?></p>
+				<?php endif; ?>
+				</td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Malware scan', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[malware_scan]" value="1" <?php checked( $g( 'malware_scan', 1 ), 1 ); ?> /> <?php esc_html_e( 'Scan PHP files daily for malware signatures (run on demand from the dashboard)', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[malware_scan]" value="1" <?php checked( $g( 'malware_scan', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Scan PHP files daily for malware signatures (run on demand from the dashboard)', 'securelite-agent' ); ?></span></label></td>
+			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'On deactivation', 'securelite-agent' ); ?></th>
+				<td>
+					<label class="sl-toggle"><input type="checkbox" name="securelite_settings[revert_on_deactivate]" value="1" <?php checked( $g( 'revert_on_deactivate', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Hand back the changes made outside this plugin', 'securelite-agent' ); ?></span></label>
+					<p class="description"><?php esc_html_e( 'Two of the protections on this page are not settings in a database — they are the uploads .htaccess rule and the DISALLOW_FILE_EDIT line in wp-config.php, and they keep working after the plugin stops. With this on, deactivating SecureLite takes them back out, and activating it again puts them back exactly as they were. Your settings, your trusted IPs and the security log are never touched by deactivation.', 'securelite-agent' ); ?></p>
+					<p class="description"><?php esc_html_e( 'SecureLite only ever removes what it added. A DISALLOW_FILE_EDIT line that was in wp-config.php before you installed this plugin is restored to its original text, and one that another plugin manages is left alone entirely.', 'securelite-agent' ); ?></p>
+				</td>
 			</tr>
 		</table>
 
@@ -199,7 +311,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Enable firewall', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[firewall]" value="1" <?php checked( $g( 'firewall', 1 ), 1 ); ?> /> <?php esc_html_e( 'Scan query string, POST body, cookies, URL, and user-agent', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[firewall]" value="1" <?php checked( $g( 'firewall', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Scan query string, POST body, cookies, URL, and user-agent', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Mode', 'securelite-agent' ); ?></th>
@@ -211,12 +323,34 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 		</table>
 
+		<h2 class="title"><?php esc_html_e( 'Notifications', 'securelite-agent' ); ?></h2>
+		<p class="description"><?php esc_html_e( 'Sent by your own site, to you. Nothing is transmitted anywhere else. SecureLite never emails one message per blocked request — that traffic is counted and summarised, never itemised.', 'securelite-agent' ); ?></p>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><label for="sl_notify_email"><?php esc_html_e( 'Send to', 'securelite-agent' ); ?></label></th>
+				<td>
+					<input id="sl_notify_email" type="email" class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>" />
+					<p class="description"><?php esc_html_e( 'Leave blank to use the site administrator address shown above.', 'securelite-agent' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'How much', 'securelite-agent' ); ?></th>
+				<td>
+					<?php $nmode = $g( 'notify_mode', 'digest' ); $nmode = in_array( $nmode, array( 'digest', 'critical', 'off' ), true ) ? $nmode : 'digest'; ?>
+					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[notify_mode]" value="digest" <?php checked( $nmode, 'digest' ); ?> /> <?php esc_html_e( 'A daily summary, plus an immediate email if malware is found or a watched file changes', 'securelite-agent' ); ?></label>
+					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[notify_mode]" value="critical" <?php checked( $nmode, 'critical' ); ?> /> <?php esc_html_e( 'Only the two immediate alerts — no daily summary', 'securelite-agent' ); ?></label>
+					<label style="display:block;"><input type="radio" name="securelite_settings[notify_mode]" value="off" <?php checked( $nmode, 'off' ); ?> /> <?php esc_html_e( 'No email at all (the local security log keeps recording either way)', 'securelite-agent' ); ?></label>
+					<p class="description"><?php esc_html_e( 'On a quiet day no summary is sent — an email that says nothing happened is how people learn to ignore the sender. Immediate alerts are limited to one per hour and only fire for a finding that is new.', 'securelite-agent' ); ?></p>
+				</td>
+			</tr>
+		</table>
+
 		<h2 class="title"><?php esc_html_e( 'Rate limiting &amp; performance', 'securelite-agent' ); ?></h2>
 		<p class="description"><?php esc_html_e( 'Throttles abusive clients early (before the page renders) to cut CPU load from floods and aggressive bots. Logged-in users are never limited. Note: a PHP plugin cannot stop a true volumetric DDoS — pair this with Cloudflare or server-level rate limiting for large attacks.', 'securelite-agent' ); ?></p>
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Enable rate limiting', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[rate_limit]" value="1" <?php checked( $g( 'rate_limit', 1 ), 1 ); ?> /> <?php esc_html_e( 'Cap requests per IP; unauthenticated admin-ajax gets a tighter limit', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[rate_limit]" value="1" <?php checked( $g( 'rate_limit', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Cap requests per IP; unauthenticated admin-ajax gets a tighter limit', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Mode', 'securelite-agent' ); ?></th>
@@ -242,7 +376,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Tame WP Heartbeat', 'securelite-agent' ); ?></th>
-				<td><label><input type="checkbox" name="securelite_settings[tame_heartbeat]" value="1" <?php checked( $g( 'tame_heartbeat', 1 ), 1 ); ?> /> <?php esc_html_e( 'Slow the admin Heartbeat API to every 60s (reduces constant background load)', 'securelite-agent' ); ?></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[tame_heartbeat]" value="1" <?php checked( $g( 'tame_heartbeat', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Slow the admin Heartbeat API to every 60s (reduces constant background load)', 'securelite-agent' ); ?></span></label></td>
 			</tr>
 		</table>
 

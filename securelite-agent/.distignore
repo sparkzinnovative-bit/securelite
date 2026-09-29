@@ -11,6 +11,13 @@
 # machine with PHP and no WordPress at all:
 #   php tests/test-lockout-and-crawlers.php
 #   php tests/test-config-backups.php
+#   php tests/test-two-factor.php
+#   php tests/test-notifier.php
+#   php tests/test-support-lockout.php
+#   php tests/test-reversal.php
+#   php tests/test-username-lock.php
+#   php tests/test-firewall.php
+#   php tests/test-client-ip.php
 # Repository only — never in the build.
 /tests
 
@@ -20,6 +27,12 @@
 # not ship: transport code in a package that documents itself as making no
 # outbound connections is exactly the contradiction a reviewer will fail.
 /includes/class-rest-client.php
+
+# The release builder. It reads this file, excludes itself twice over (here and
+# by name in the walk), and then re-opens the finished zip to prove nothing on
+# the denylist got in. Run it with: php build.php
+/build.php
+/dist
 
 # Version control and tooling
 /.git

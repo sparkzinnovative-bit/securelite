@@ -7,7 +7,9 @@
  * with versions, active protections, last scan results and any conflicting
  * security plugin already attached is diagnosable on the first reply instead of
  * the fifth. It is read-only, contains nothing an administrator cannot already
- * see, and deliberately omits the trusted-IP list and any usernames.
+ * see, and deliberately omits the trusted-IP list and any usernames. The one
+ * address it does print is the reader's own, because "why am I not being locked
+ * out?" is almost always answered by looking at it.
  *
  * @package SecureLite
  */
@@ -147,7 +149,7 @@ class Support {
 		$lines[] = '## Protections';
 		$lines[] = 'Agent enabled:   ' . $flag( $get( 'enabled', 1 ) );
 		$lines[] = 'Firewall:        ' . $flag( $get( 'firewall' ) ) . ' (' . ( 'block' === $get( 'firewall_mode', 'monitor' ) ? 'block' : 'monitor' ) . ')';
-		$lines[] = 'Rate limiting:   ' . $flag( $get( 'rate_limit' ) ) . ' (' . ( 'monitor' === $get( 'rate_mode', 'block' ) ? 'monitor' : 'block' ) . ', ' . (int) $get( 'rate_max', 120 ) . '/' . (int) $get( 'rate_window', 60 ) . 's)';
+		$lines[] = 'Rate limiting:   ' . $flag( $get( 'rate_limit' ) ) . ' (' . ( 'block' === $get( 'rate_mode', 'monitor' ) ? 'block' : 'monitor' ) . ', ' . (int) $get( 'rate_max', 240 ) . '/' . (int) $get( 'rate_window', 60 ) . 's)';
 		$lines[] = 'Login lockout:   ' . $flag( $get( 'login_protection' ) ) . ' (' . (int) $get( 'max_attempts', 5 ) . ' attempts, ' . (int) $get( 'lockout_minutes', 15 ) . ' min)';
 		$lines[] = 'Two-factor:      ' . $flag( $get( 'two_factor' ) );
 		$lines[] = 'Hide login:      ' . $flag( $get( 'hide_login' ) );
@@ -184,6 +186,12 @@ class Support {
 		$lines[] = 'Posture score:   ' . ( null === $score ? 'not scanned' : (int) $score . '/100' );
 		$lines[] = '';
 
+		$lines[] = '## Lockout state';
+		foreach ( $this->lockout_lines() as $line ) {
+			$lines[] = $line;
+		}
+		$lines[] = '';
+
 		$lines[] = '## Environment notes';
 
 		// The exact conflict class that cost an evening: another plugin owning a
@@ -199,6 +207,186 @@ class Support {
 		$lines[] = 'Other security plugins active: ' . ( empty( $others ) ? 'none detected' : implode( ', ', $others ) );
 
 		return implode( "\n", $lines );
+	}
+
+	/* ------------------------------------------------------------- lockout */
+
+	/**
+	 * The lockout section.
+	 *
+	 * Every remote diagnosis of "it isn't locking me out" comes down to one of
+	 * five things, and none of them are visible from the outside: the address is
+	 * trusted, login protection is off, the counter is below the threshold, the
+	 * window rolled over between attempts, or another plugin answered the login
+	 * before SecureLite got a look. This prints all five so the answer is in the
+	 * first message rather than the fifth.
+	 *
+	 * @return string[]
+	 */
+	private function lockout_lines() {
+		$enf  = new Enforcer();
+		$user = wp_get_current_user();
+		$snap = $enf->lockout_snapshot( null, ( $user && $user->exists() ) ? $user->user_login : '' );
+
+		$out = array();
+
+		$out[] = 'Login protection: ' . ( $snap['enabled'] ? 'on' : 'OFF — no failed login is being counted' );
+		$out[] = 'Your address:     ' . $snap['ip'] . ( $snap['trusted'] ? '  [TRUSTED]' : '' );
+
+		if ( $snap['trusted'] ) {
+			$out[] = '                  Trusted addresses are never locked out. This is the';
+			$out[] = '                  usual reason the lockout appears not to work while testing.';
+		}
+
+		$out[] = 'Thresholds:       ' . $snap['max'] . ' failed logins, or ' . $snap['totp_max'] . ' wrong 2FA codes, within ' . $snap['window'] . ' min';
+		$out[] = 'Lock duration:    ' . $snap['window'] . ' min by address, ' . $snap['user_lock'] . ' min by account (capped)';
+
+		$out[] = 'This address:     ' . $this->counter_line( $snap['ip_count'], $snap['max'] );
+		$out[] = 'Your own account: ' . ( null === $snap['user'] ? 'not signed in' : $this->counter_line( $snap['user'], $snap['max'] ) );
+		$out[] = 'Wrong 2FA codes:  ' . $this->counter_line( $snap['totp'], $snap['totp_max'] );
+
+		// A guess at "admin" counts double, so the arithmetic surprises people.
+		$out[] = 'Note:             guesses at "admin" or "administrator" count double.';
+
+		$chain = $this->authenticate_chain();
+		$out[] = 'Login handled by: ' . ( empty( $chain ) ? 'unknown' : implode( ', ', $chain ) );
+		$out[] = '                  Listed in the order they run. Anything before securelite-agent';
+		$out[] = '                  can answer the login first, and SecureLite never sees it.';
+
+		return $out;
+	}
+
+	/**
+	 * One counter, in words.
+	 *
+	 * @param array $c   Counter from Enforcer::lockout_snapshot().
+	 * @param int   $max Threshold it is measured against.
+	 * @return string
+	 */
+	private function counter_line( $c, $max ) {
+		if ( empty( $c['exists'] ) ) {
+			return 'no failures recorded';
+		}
+
+		$text = (int) $c['count'] . ' of ' . (int) $max;
+
+		if ( ! empty( $c['locked'] ) ) {
+			return $text . ' — LOCKED until ' . gmdate( 'Y-m-d H:i', (int) $c['until'] ) . ' UTC';
+		}
+
+		if ( ! empty( $c['first'] ) ) {
+			$text .= ', window opened ' . gmdate( 'Y-m-d H:i', (int) $c['first'] ) . ' UTC';
+		}
+
+		return $text . ', not locked';
+	}
+
+	/**
+	 * Which plugins have a hand in authentication, in the order they run.
+	 *
+	 * Two security plugins on the `authenticate` filter is the quiet cause of
+	 * half the "my lockout does nothing" reports: whichever runs first can
+	 * return a WP_Error, and the rest of the chain is never consulted.
+	 *
+	 * @return string[] e.g. array( '5 securelite-agent', '10 better-wp-security' ).
+	 */
+	private function authenticate_chain() {
+		global $wp_filter;
+
+		if ( ! isset( $wp_filter['authenticate'] ) || ! isset( $wp_filter['authenticate']->callbacks ) ) {
+			return array();
+		}
+
+		$callbacks = $wp_filter['authenticate']->callbacks;
+		ksort( $callbacks, SORT_NUMERIC );
+
+		$out = array();
+		foreach ( $callbacks as $priority => $registered ) {
+			$origins = array();
+			foreach ( $registered as $entry ) {
+				$origin = $this->callback_origin( isset( $entry['function'] ) ? $entry['function'] : null );
+				if ( '' !== $origin ) {
+					$origins[ $origin ] = true;
+				}
+			}
+			foreach ( array_keys( $origins ) as $origin ) {
+				$out[] = (int) $priority . ' ' . $origin;
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Where a callable was defined, as a plugin slug or a coarse label.
+	 *
+	 * Reflection on a third-party callable can throw for reasons that are none
+	 * of our business, so every failure degrades to 'unknown' rather than
+	 * taking the support screen down with it.
+	 *
+	 * @param callable|null $callback Registered callable.
+	 * @return string
+	 */
+	private function callback_origin( $callback ) {
+		if ( null === $callback ) {
+			return '';
+		}
+
+		$file = '';
+
+		try {
+			if ( is_string( $callback ) && false !== strpos( $callback, '::' ) ) {
+				list( $class, $method ) = explode( '::', $callback, 2 );
+				$ref  = new \ReflectionMethod( $class, $method );
+				$file = (string) $ref->getFileName();
+			} elseif ( is_string( $callback ) ) {
+				$ref = new \ReflectionFunction( $callback );
+				if ( $ref->isInternal() ) {
+					return 'php';
+				}
+				$file = (string) $ref->getFileName();
+			} elseif ( $callback instanceof \Closure ) {
+				$ref  = new \ReflectionFunction( $callback );
+				$file = (string) $ref->getFileName();
+			} elseif ( is_array( $callback ) && 2 === count( $callback ) ) {
+				$ref  = new \ReflectionMethod( $callback[0], $callback[1] );
+				$file = (string) $ref->getFileName();
+			} elseif ( is_object( $callback ) && method_exists( $callback, '__invoke' ) ) {
+				$ref  = new \ReflectionMethod( $callback, '__invoke' );
+				$file = (string) $ref->getFileName();
+			}
+		} catch ( \Throwable $e ) {
+			return 'unknown';
+		}
+
+		if ( '' === $file ) {
+			return 'unknown';
+		}
+
+		$file = wp_normalize_path( $file );
+
+		if ( defined( 'WPMU_PLUGIN_DIR' ) && 0 === strpos( $file, wp_normalize_path( WPMU_PLUGIN_DIR ) ) ) {
+			return 'mu-plugin';
+		}
+
+		if ( defined( 'WP_PLUGIN_DIR' ) ) {
+			$plugins = trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) );
+			if ( 0 === strpos( $file, $plugins ) ) {
+				$slug = strtok( substr( $file, strlen( $plugins ) ), '/' );
+				return $slug ? $slug : 'plugin';
+			}
+		}
+
+		$themes = wp_normalize_path( get_theme_root() );
+		if ( '' !== $themes && 0 === strpos( $file, $themes ) ) {
+			return 'theme';
+		}
+
+		if ( 0 === strpos( $file, wp_normalize_path( ABSPATH ) ) ) {
+			return 'wordpress';
+		}
+
+		return 'unknown';
 	}
 
 	/**

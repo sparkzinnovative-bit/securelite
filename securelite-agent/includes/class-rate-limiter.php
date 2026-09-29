@@ -128,7 +128,7 @@ class Rate_Limiter {
 	 * @return string[]
 	 */
 	private function crawler_domains() {
-		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
 		if ( '' === $ua ) {
 			return array();
 		}
@@ -290,7 +290,7 @@ class Rate_Limiter {
 	 * @return bool
 	 */
 	private function is_crawl_infrastructure() {
-		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- matched against fixed patterns, never output or stored; sanitizing would alter what the server actually routes.
 		$path = strtolower( (string) wp_parse_url( $uri, PHP_URL_PATH ) );
 		if ( '' === $path ) {
 			return false;
@@ -310,7 +310,7 @@ class Rate_Limiter {
 		if ( defined( 'DOING_AJAX' ) && DOING_AJAX ) {
 			return true;
 		}
-		$script = isset( $_SERVER['SCRIPT_NAME'] ) ? (string) $_SERVER['SCRIPT_NAME'] : '';
+		$script = isset( $_SERVER['SCRIPT_NAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_NAME'] ) ) : '';
 		return false !== strpos( $script, 'admin-ajax.php' );
 	}
 

@@ -1,11 +1,20 @@
 <?php
 /**
- * Two_Factor — optional TOTP (RFC 6238) second factor for privileged users.
- * Self-contained: no external libraries. Users with the 'manage_options'
- * capability are prompted to verify a 6-digit code after password auth.
+ * Two_Factor — optional TOTP (RFC 6238) second factor.
+ * Self-contained: no external libraries, no outbound requests.
  *
- * MVP scope: enrollment via a secret shown on the user profile, verification at
- * login. Recovery codes and per-role enforcement are Phase 2.
+ * Two rules shape this file, both learned from how other plugins lock people
+ * out of their own sites:
+ *
+ *  1. Enabling is never taken on trust. A user cannot turn 2FA on until they
+ *     have typed a code their authenticator actually produced. Saving a
+ *     checkbox proves nothing about whether the secret was scanned correctly
+ *     or whether the device clock is in range — and the moment they find out
+ *     otherwise is the moment they are locked out.
+ *
+ *  2. There is always a second way in. Ten single-use recovery codes are
+ *     issued at enrolment and shown once. A second factor with no recovery
+ *     path is a lockout waiting for a lost phone.
  *
  * @package SecureLite
  */
@@ -18,8 +27,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Two_Factor {
 
-	const META_SECRET  = 'securelite_totp_secret';
-	const META_ENABLED = 'securelite_totp_enabled';
+	const META_SECRET   = 'securelite_totp_secret';
+	const META_ENABLED  = 'securelite_totp_enabled';
+	const META_PENDING  = 'securelite_totp_pending';
+	const META_RECOVERY = 'securelite_totp_recovery';
+
+	/** How many recovery codes to issue. */
+	const RECOVERY_COUNT = 10;
+
+	/** Warn the user below this many remaining codes. */
+	const RECOVERY_LOW = 3;
 
 	public function hooks() {
 		// Verify TOTP after the password check passes.
@@ -28,12 +45,21 @@ class Two_Factor {
 		// Enrollment UI on the user profile.
 		add_action( 'show_user_profile', array( $this, 'profile_field' ) );
 		add_action( 'edit_user_profile', array( $this, 'profile_field' ) );
+
+		// Validation runs before the save and can block it; persistence runs after.
+		add_action( 'user_profile_update_errors', array( $this, 'validate_profile' ), 10, 3 );
 		add_action( 'personal_options_update', array( $this, 'save_profile' ) );
 		add_action( 'edit_user_profile_update', array( $this, 'save_profile' ) );
+
+		add_action( 'admin_notices', array( $this, 'low_recovery_notice' ) );
 	}
 
+	/* ----------------------------------------------------------------------
+	 * Login
+	 * -------------------------------------------------------------------- */
+
 	/**
-	 * After password auth, require a valid TOTP code for enrolled users.
+	 * After password auth, require a valid TOTP or recovery code.
 	 *
 	 * @param null|\WP_User|\WP_Error $user     User.
 	 * @param string                  $username Username.
@@ -49,31 +75,190 @@ class Two_Factor {
 		}
 
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
-		$code = isset( $_POST['securelite_totp'] ) ? preg_replace( '/\D/', '', wp_unslash( $_POST['securelite_totp'] ) ) : '';
+		$raw = isset( $_POST['securelite_totp'] ) ? sanitize_text_field( wp_unslash( $_POST['securelite_totp'] ) ) : '';
 		// phpcs:enable
 
-		if ( '' === $code ) {
-			// Re-render login with a code field (handled via a login error).
+		$raw = trim( $raw );
+
+		if ( '' === $raw ) {
 			add_action( 'login_form', array( $this, 'code_field' ) );
 			return new \WP_Error( 'securelite_totp_required', __( 'Enter your authentication code.', 'securelite-agent' ) );
 		}
 
-		$secret = get_user_meta( $user->ID, self::META_SECRET, true );
-		if ( ! $secret || ! $this->check_code( $secret, $code ) ) {
-			Queue::add( 'totp_failed', array( 'user_id' => (int) $user->ID ), 2 );
-			add_action( 'login_form', array( $this, 'code_field' ) );
-			return new \WP_Error( 'securelite_totp_bad', __( 'Invalid authentication code.', 'securelite-agent' ) );
+		// A six-digit value is a TOTP; anything else is treated as a recovery code.
+		$digits = preg_replace( '/\D/', '', $raw );
+		if ( 6 === strlen( $digits ) && $digits === $raw ) {
+			$secret = get_user_meta( $user->ID, self::META_SECRET, true );
+			if ( $secret && $this->check_code( $secret, $digits ) ) {
+				return $user;
+			}
+		} elseif ( $this->consume_recovery_code( $user->ID, $raw ) ) {
+			Queue::add( 'totp_recovery_used', array( 'user_id' => (int) $user->ID ), 1 );
+			return $user;
 		}
 
-		return $user;
+		Queue::add( 'totp_failed', array( 'user_id' => (int) $user->ID ), 2 );
+		add_action( 'login_form', array( $this, 'code_field' ) );
+		return new \WP_Error( 'securelite_totp_bad', __( 'That code was not accepted.', 'securelite-agent' ) );
 	}
 
 	/**
-	 * Render the 6-digit code field on the login form.
+	 * Render the code field on the login form.
 	 */
 	public function code_field() {
 		echo '<p><label for="securelite_totp">' . esc_html__( 'Authentication code', 'securelite-agent' ) .
-			'<br /><input type="text" inputmode="numeric" autocomplete="one-time-code" name="securelite_totp" id="securelite_totp" class="input" value="" size="20" /></label></p>';
+			'<br /><input type="text" inputmode="numeric" autocomplete="one-time-code" name="securelite_totp" id="securelite_totp" class="input" value="" size="20" /></label></p>' .
+			'<p class="description" style="margin-bottom:16px;">' .
+			esc_html__( 'Lost your phone? Enter one of your recovery codes instead.', 'securelite-agent' ) .
+			'</p>';
+	}
+
+	/* ----------------------------------------------------------------------
+	 * Recovery codes
+	 * -------------------------------------------------------------------- */
+
+	/**
+	 * Generate a fresh set of plaintext recovery codes.
+	 *
+	 * Crockford-style alphabet, so a code read off a printout cannot be
+	 * mistyped as 1/I or 0/O.
+	 *
+	 * @return string[]
+	 */
+	public function generate_recovery_codes() {
+		$alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+		$codes    = array();
+		for ( $i = 0; $i < self::RECOVERY_COUNT; $i++ ) {
+			$code = '';
+			for ( $c = 0; $c < 10; $c++ ) {
+				if ( 5 === $c ) {
+					$code .= '-';
+				}
+				$code .= $alphabet[ random_int( 0, 31 ) ];
+			}
+			$codes[] = $code;
+		}
+		return $codes;
+	}
+
+	/**
+	 * Store recovery codes as hashes. The plaintext is never written to the
+	 * database — it is shown once and then it is the user's problem, which is
+	 * the only design under which a stolen database is not a stolen second
+	 * factor.
+	 *
+	 * @param int      $user_id User ID.
+	 * @param string[] $codes   Plaintext codes.
+	 */
+	private function store_recovery_codes( $user_id, $codes ) {
+		$hashed = array();
+		foreach ( $codes as $code ) {
+			$hashed[] = wp_hash_password( $this->normalize_recovery( $code ) );
+		}
+		update_user_meta( $user_id, self::META_RECOVERY, $hashed );
+	}
+
+	/**
+	 * Normalize a typed recovery code: upper case, dashes and spaces removed.
+	 *
+	 * @param string $code Raw input.
+	 * @return string
+	 */
+	private function normalize_recovery( $code ) {
+		return strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', (string) $code ) );
+	}
+
+	/**
+	 * Check a recovery code and, if it matches, spend it.
+	 *
+	 * @param int    $user_id User ID.
+	 * @param string $input   Raw input.
+	 * @return bool
+	 */
+	private function consume_recovery_code( $user_id, $input ) {
+		$normalized = $this->normalize_recovery( $input );
+		if ( strlen( $normalized ) !== 10 ) {
+			return false;
+		}
+
+		$hashed = get_user_meta( $user_id, self::META_RECOVERY, true );
+		if ( ! is_array( $hashed ) || ! $hashed ) {
+			return false;
+		}
+
+		foreach ( $hashed as $index => $hash ) {
+			if ( wp_check_password( $normalized, $hash ) ) {
+				unset( $hashed[ $index ] );
+				update_user_meta( $user_id, self::META_RECOVERY, array_values( $hashed ) );
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * How many recovery codes this user has left.
+	 *
+	 * @param int $user_id User ID.
+	 * @return int
+	 */
+	public function recovery_remaining( $user_id ) {
+		$hashed = get_user_meta( $user_id, self::META_RECOVERY, true );
+		return is_array( $hashed ) ? count( $hashed ) : 0;
+	}
+
+	/**
+	 * Tell a user running low on recovery codes, before they run out.
+	 */
+	public function low_recovery_notice() {
+		$user_id = get_current_user_id();
+		if ( ! $user_id || ! get_user_meta( $user_id, self::META_ENABLED, true ) ) {
+			return;
+		}
+		$left = $this->recovery_remaining( $user_id );
+		if ( $left > self::RECOVERY_LOW ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-warning"><p>%s <a href="%s">%s</a></p></div>',
+			esc_html(
+				sprintf(
+					/* translators: %d: number of codes remaining */
+					_n(
+						'You have %d SecureLite recovery code left.',
+						'You have %d SecureLite recovery codes left.',
+						$left,
+						'securelite-agent'
+					),
+					$left
+				)
+			),
+			esc_url( admin_url( 'profile.php#securelite-2fa' ) ),
+			esc_html__( 'Generate a new set', 'securelite-agent' )
+		);
+	}
+
+	/* ----------------------------------------------------------------------
+	 * Enrollment UI
+	 * -------------------------------------------------------------------- */
+
+	/**
+	 * The secret currently being enrolled, created once and kept.
+	 *
+	 * Regenerating this on every page view was a quiet trap: scan the QR,
+	 * reload the page for any reason, and the code in the authenticator no
+	 * longer matches anything.
+	 *
+	 * @param int $user_id User ID.
+	 * @return string
+	 */
+	private function pending_secret( $user_id ) {
+		$secret = get_user_meta( $user_id, self::META_PENDING, true );
+		if ( ! $secret ) {
+			$secret = $this->generate_secret();
+			update_user_meta( $user_id, self::META_PENDING, $secret );
+		}
+		return $secret;
 	}
 
 	/**
@@ -85,59 +270,245 @@ class Two_Factor {
 		if ( ! current_user_can( 'edit_user', $user->ID ) ) {
 			return;
 		}
+
 		$enabled = (bool) get_user_meta( $user->ID, self::META_ENABLED, true );
-		$secret  = get_user_meta( $user->ID, self::META_SECRET, true );
-		if ( ! $secret ) {
-			$secret = $this->generate_secret();
+		$fresh   = get_transient( 'securelite_rc_' . $user->ID );
+
+		echo '<h2 id="securelite-2fa">' . esc_html__( 'SecureLite Two-Factor', 'securelite-agent' ) . '</h2>';
+		wp_nonce_field( 'securelite_totp_profile', 'securelite_totp_nonce' );
+
+		if ( is_array( $fresh ) && $fresh ) {
+			$this->render_codes( $fresh );
+			delete_transient( 'securelite_rc_' . $user->ID );
 		}
-		$issuer = rawurlencode( get_bloginfo( 'name' ) );
-		$label  = rawurlencode( get_bloginfo( 'name' ) . ':' . $user->user_login );
-		$uri    = "otpauth://totp/{$label}?secret={$secret}&issuer={$issuer}";
+
+		echo '<table class="form-table" role="presentation">';
+
+		if ( $enabled ) {
+			$this->render_enabled( $user );
+		} else {
+			$this->render_setup( $user );
+		}
+
+		echo '</table>';
+	}
+
+	/**
+	 * The one-time display of recovery codes.
+	 *
+	 * @param string[] $codes Plaintext codes.
+	 */
+	private function render_codes( $codes ) {
+		echo '<div class="notice notice-success" style="padding:12px 16px;">';
+		echo '<p><strong>' . esc_html__( 'Save your recovery codes now — this is the only time they are shown.', 'securelite-agent' ) . '</strong><br />';
+		echo esc_html__( 'Each one works once, and any of them will get you in if you lose your authenticator.', 'securelite-agent' ) . '</p>';
+		echo '<pre style="background:#fff;border:1px solid #ccd0d4;padding:12px;margin:8px 0;font-size:14px;line-height:1.8;">';
+		foreach ( $codes as $code ) {
+			echo esc_html( $code ) . "\n";
+		}
+		echo '</pre></div>';
+	}
+
+	/**
+	 * Panel shown once 2FA is on.
+	 *
+	 * @param \WP_User $user User.
+	 */
+	private function render_enabled( $user ) {
+		$left = $this->recovery_remaining( $user->ID );
 		?>
-		<h2><?php esc_html_e( 'SecureLite Two-Factor', 'securelite-agent' ); ?></h2>
-		<table class="form-table" role="presentation">
-			<tr>
-				<th><label for="securelite_totp_enabled"><?php esc_html_e( 'Enable TOTP 2FA', 'securelite-agent' ); ?></label></th>
-				<td>
-					<?php wp_nonce_field( 'securelite_totp_profile', 'securelite_totp_nonce' ); ?>
-					<input type="hidden" name="securelite_totp_secret" value="<?php echo esc_attr( $secret ); ?>" />
+		<tr>
+			<th><?php esc_html_e( 'Status', 'securelite-agent' ); ?></th>
+			<td>
+				<p><strong><?php esc_html_e( 'Two-factor authentication is on for this account.', 'securelite-agent' ); ?></strong></p>
+				<p class="description">
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: %d: number of codes remaining */
+							_n( '%d recovery code remaining.', '%d recovery codes remaining.', $left, 'securelite-agent' ),
+							$left
+						)
+					);
+					?>
+				</p>
+				<p>
 					<label>
-						<input type="checkbox" name="securelite_totp_enabled" id="securelite_totp_enabled" value="1" <?php checked( $enabled ); ?> />
-						<?php esc_html_e( 'Require an authenticator code at login', 'securelite-agent' ); ?>
+						<input type="checkbox" name="securelite_totp_regen" value="1" />
+						<?php esc_html_e( 'Generate a new set of recovery codes (the old ones stop working)', 'securelite-agent' ); ?>
 					</label>
-					<p class="description">
-						<?php esc_html_e( 'Add this secret to Google Authenticator, Authy, or 1Password:', 'securelite-agent' ); ?><br />
-						<code><?php echo esc_html( $secret ); ?></code><br />
-						<?php esc_html_e( 'Or use this otpauth URI to generate a QR code:', 'securelite-agent' ); ?><br />
-						<code style="word-break:break-all;"><?php echo esc_html( $uri ); ?></code>
-					</p>
-				</td>
-			</tr>
-		</table>
+				</p>
+				<p>
+					<label>
+						<input type="checkbox" name="securelite_totp_disable" value="1" />
+						<?php esc_html_e( 'Turn off two-factor authentication for this account', 'securelite-agent' ); ?>
+					</label>
+				</p>
+			</td>
+		</tr>
 		<?php
 	}
 
 	/**
-	 * Persist enrollment.
+	 * Panel shown before 2FA is on.
+	 *
+	 * @param \WP_User $user User.
+	 */
+	private function render_setup( $user ) {
+		$secret = $this->pending_secret( $user->ID );
+		$issuer = rawurlencode( get_bloginfo( 'name' ) );
+		$label  = rawurlencode( get_bloginfo( 'name' ) . ':' . $user->user_login );
+		$uri    = "otpauth://totp/{$label}?secret={$secret}&issuer={$issuer}";
+		?>
+		<tr>
+			<th><label for="securelite_totp_verify"><?php esc_html_e( 'Set up two-factor', 'securelite-agent' ); ?></label></th>
+			<td>
+				<p class="description" style="margin-bottom:8px;">
+					<?php esc_html_e( 'Add this secret to Google Authenticator, Authy, 1Password or similar:', 'securelite-agent' ); ?><br />
+					<code style="font-size:14px;"><?php echo esc_html( $secret ); ?></code>
+				</p>
+				<p class="description" style="margin-bottom:12px;">
+					<?php esc_html_e( 'Or use this setup URI:', 'securelite-agent' ); ?><br />
+					<code style="word-break:break-all;"><?php echo esc_html( $uri ); ?></code>
+				</p>
+				<p>
+					<label for="securelite_totp_verify"><strong><?php esc_html_e( 'Enter the 6-digit code your app shows now', 'securelite-agent' ); ?></strong></label><br />
+					<input type="text" inputmode="numeric" autocomplete="one-time-code" id="securelite_totp_verify" name="securelite_totp_verify" class="regular-text" value="" style="max-width:180px;" />
+				</p>
+				<p>
+					<label>
+						<input type="checkbox" name="securelite_totp_enabled" value="1" />
+						<?php esc_html_e( 'Turn on two-factor authentication for this account', 'securelite-agent' ); ?>
+					</label>
+				</p>
+				<p class="description">
+					<?php esc_html_e( 'The code is checked before this is switched on. If your app and this site disagree, nothing changes and you stay logged in — which is the point.', 'securelite-agent' ); ?>
+				</p>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/* ----------------------------------------------------------------------
+	 * Save
+	 * -------------------------------------------------------------------- */
+
+	/**
+	 * Is this request actually trying to switch 2FA on?
+	 *
+	 * @return bool
+	 */
+	private function wants_enable() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		return ! empty( $_POST['securelite_totp_enabled'] );
+	}
+
+	/**
+	 * Nonce check shared by both hooks.
+	 *
+	 * @return bool
+	 */
+	private function nonce_ok() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		return isset( $_POST['securelite_totp_nonce'] ) &&
+			wp_verify_nonce( sanitize_key( wp_unslash( $_POST['securelite_totp_nonce'] ) ), 'securelite_totp_profile' );
+	}
+
+	/**
+	 * Block the save when someone tries to enable 2FA without proving it works.
+	 *
+	 * This runs on user_profile_update_errors, which fires before the user is
+	 * written and aborts the update when errors are present — so a failed
+	 * verification cannot leave 2FA half-enabled.
+	 *
+	 * @param \WP_Error $errors Errors.
+	 * @param bool      $update Whether this is an existing user.
+	 * @param \stdClass $user   User being saved.
+	 */
+	public function validate_profile( $errors, $update, $user ) {
+		if ( ! isset( $user->ID ) || ! $this->nonce_ok() || ! $this->wants_enable() ) {
+			return;
+		}
+		if ( (bool) get_user_meta( $user->ID, self::META_ENABLED, true ) ) {
+			return; // Already on; nothing to verify.
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$code   = isset( $_POST['securelite_totp_verify'] ) ? preg_replace( '/\D/', '', sanitize_text_field( wp_unslash( $_POST['securelite_totp_verify'] ) ) ) : '';
+		$secret = get_user_meta( $user->ID, self::META_PENDING, true );
+
+		if ( '' === $code ) {
+			$errors->add(
+				'securelite_totp_no_code',
+				__( '<strong>Two-factor not enabled:</strong> enter the 6-digit code from your authenticator app to confirm it is set up correctly. Nothing else on this page was changed.', 'securelite-agent' )
+			);
+			return;
+		}
+
+		if ( ! $secret || ! $this->check_code( $secret, $code ) ) {
+			$errors->add(
+				'securelite_totp_bad_code',
+				__( '<strong>Two-factor not enabled:</strong> that code was not accepted. Check that you added the secret to your app, and that your phone\'s clock is set automatically. Nothing else on this page was changed.', 'securelite-agent' )
+			);
+		}
+	}
+
+	/**
+	 * Persist enrollment. Only reached once validate_profile() has passed.
 	 *
 	 * @param int $user_id User ID.
 	 */
 	public function save_profile( $user_id ) {
-		if ( ! current_user_can( 'edit_user', $user_id ) ) {
-			return;
-		}
-		if ( ! isset( $_POST['securelite_totp_nonce'] ) ||
-			! wp_verify_nonce( sanitize_key( wp_unslash( $_POST['securelite_totp_nonce'] ) ), 'securelite_totp_profile' ) ) {
+		if ( ! current_user_can( 'edit_user', $user_id ) || ! $this->nonce_ok() ) {
 			return;
 		}
 
-		$secret  = isset( $_POST['securelite_totp_secret'] ) ? preg_replace( '/[^A-Z2-7]/', '', wp_unslash( $_POST['securelite_totp_secret'] ) ) : '';
-		$enabled = ! empty( $_POST['securelite_totp_enabled'] );
+		$enabled = (bool) get_user_meta( $user_id, self::META_ENABLED, true );
 
-		if ( $secret ) {
-			update_user_meta( $user_id, self::META_SECRET, $secret );
+		// --- Turning it off.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( $enabled && ! empty( $_POST['securelite_totp_disable'] ) ) {
+			delete_user_meta( $user_id, self::META_ENABLED );
+			delete_user_meta( $user_id, self::META_SECRET );
+			delete_user_meta( $user_id, self::META_RECOVERY );
+			delete_user_meta( $user_id, self::META_PENDING );
+			Queue::add( 'totp_disabled', array( 'user_id' => (int) $user_id ), 1 );
+			return;
 		}
-		update_user_meta( $user_id, self::META_ENABLED, $enabled ? 1 : 0 );
+
+		// --- Re-issuing recovery codes.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( $enabled && ! empty( $_POST['securelite_totp_regen'] ) ) {
+			$codes = $this->generate_recovery_codes();
+			$this->store_recovery_codes( $user_id, $codes );
+			set_transient( 'securelite_rc_' . $user_id, $codes, 15 * MINUTE_IN_SECONDS );
+			Queue::add( 'totp_recovery_regenerated', array( 'user_id' => (int) $user_id ), 1 );
+			return;
+		}
+
+		if ( $enabled || ! $this->wants_enable() ) {
+			return;
+		}
+
+		// --- Turning it on. The code was already verified in validate_profile();
+		// re-checking here keeps this method correct on its own, and costs a hash.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$code   = isset( $_POST['securelite_totp_verify'] ) ? preg_replace( '/\D/', '', sanitize_text_field( wp_unslash( $_POST['securelite_totp_verify'] ) ) ) : '';
+		$secret = get_user_meta( $user_id, self::META_PENDING, true );
+
+		if ( ! $secret || '' === $code || ! $this->check_code( $secret, $code ) ) {
+			return;
+		}
+
+		update_user_meta( $user_id, self::META_SECRET, $secret );
+		update_user_meta( $user_id, self::META_ENABLED, 1 );
+		delete_user_meta( $user_id, self::META_PENDING );
+
+		$codes = $this->generate_recovery_codes();
+		$this->store_recovery_codes( $user_id, $codes );
+		set_transient( 'securelite_rc_' . $user_id, $codes, 15 * MINUTE_IN_SECONDS );
+
+		Queue::add( 'totp_enabled', array( 'user_id' => (int) $user_id ), 1 );
 	}
 
 	/* ----------------------------------------------------------------------
@@ -167,7 +538,7 @@ class Two_Factor {
 	 * @return bool
 	 */
 	public function check_code( $secret, $code ) {
-		$code = str_pad( $code, 6, '0', STR_PAD_LEFT );
+		$code  = str_pad( $code, 6, '0', STR_PAD_LEFT );
 		$slice = (int) floor( time() / 30 );
 		for ( $i = -1; $i <= 1; $i++ ) {
 			if ( hash_equals( $this->code_at( $secret, $slice + $i ), $code ) ) {

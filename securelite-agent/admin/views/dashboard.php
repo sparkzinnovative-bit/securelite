@@ -11,6 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// Views are required from inside Admin/Verification/Support methods, so every
+// variable below is local to that method's scope, not a global.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+
 $score        = State::get( 'posture_score', null );
 $findings     = State::get( 'posture_findings', array() );
 $last_hb      = State::get( 'posture_scanned_at', null );

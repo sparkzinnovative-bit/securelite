@@ -22,6 +22,11 @@ class Activator {
 		self::schedule_events();
 		self::run_migrations( '' );
 
+		// Put back anything the last deactivation handed over. Deactivating to
+		// troubleshoot for ten minutes should not silently cost you the hardening
+		// you applied six months ago.
+		Reversal::reapply_pending();
+
 		// Capture an initial file-integrity baseline on the next request.
 		update_option( 'securelite_needs_baseline', 1, false );
 
@@ -58,6 +63,19 @@ class Activator {
 		// auth salt. Remove any that exist. Safe to run repeatedly.
 		if ( '' === $from || version_compare( $from, '0.2.2', '<' ) ) {
 			Hardening::cleanup_legacy_backups();
+		}
+
+		// 0.2.8 stopped trusting forwarded IP headers from any connection. An
+		// existing site with proxy mode on is overwhelmingly a Cloudflare site;
+		// without the preset its visitors would suddenly share Cloudflare's
+		// addresses for lockouts. Turning the preset on trusts only genuine
+		// Cloudflare edges, so it cannot re-open the spoofing hole.
+		if ( '' !== $from && version_compare( $from, '0.2.8', '<' ) ) {
+			$opts = get_option( 'securelite_settings', array() );
+			if ( ! empty( $opts['behind_proxy'] ) && empty( $opts['trusted_proxies'] ) && empty( $opts['proxy_cloudflare'] ) ) {
+				$opts['proxy_cloudflare'] = 1;
+				update_option( 'securelite_settings', $opts );
+			}
 		}
 	}
 
@@ -103,11 +121,15 @@ class Activator {
 		$defaults = array(
 			'enabled'           => 1,
 			'behind_proxy'      => 0,
+			'proxy_cloudflare'  => 0,
+			'trusted_proxies'   => '',
 			'login_protection'  => 1,
 			'max_attempts'      => 5,
 			'totp_max_attempts' => 10,
 			'lockout_minutes'   => 15,
 			'allowlist_ips'     => '',
+			'notify_email'      => '',
+			'notify_mode'       => 'digest',
 			'password_policy'   => 0,
 			'support_name'      => '',
 			'support_link'      => '',
@@ -127,6 +149,7 @@ class Activator {
 			'hide_login'        => 0,
 			'login_slug'        => '',
 			'allow_file_edit'   => 0,
+			'revert_on_deactivate' => 1,
 		);
 
 		$existing = get_option( 'securelite_settings', array() );
@@ -149,6 +172,11 @@ class Activator {
 		}
 		if ( ! wp_next_scheduled( 'securelite_malware_scan' ) ) {
 			wp_schedule_event( time() + 150, 'daily', 'securelite_malware_scan' );
+		}
+		// The digest goes out well after the daily scan, so a finding from this
+		// morning is already reflected in tonight's summary.
+		if ( ! wp_next_scheduled( Notifier::CRON_DIGEST ) ) {
+			wp_schedule_event( time() + ( 6 * HOUR_IN_SECONDS ), 'daily', Notifier::CRON_DIGEST );
 		}
 	}
 }

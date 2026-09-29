@@ -96,8 +96,8 @@ class Post_Hack {
 	public function do_rename_user() {
 		$this->guard( 'securelite_rename_user' );
 
-		$uid = isset( $_POST['user_id'] ) ? (int) $_POST['user_id'] : 0;
-		$new = isset( $_POST['new_login'] ) ? sanitize_user( wp_unslash( $_POST['new_login'] ), true ) : '';
+		$uid = isset( $_POST['user_id'] ) ? absint( wp_unslash( $_POST['user_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in guard() above.
+		$new = isset( $_POST['new_login'] ) ? sanitize_user( wp_unslash( $_POST['new_login'] ), true ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in guard() above.
 
 		if ( ! $uid || ! get_userdata( $uid ) ) {
 			$this->back( 'error', __( 'That user does not exist.', 'securelite-agent' ) );
@@ -110,6 +110,8 @@ class Post_Hack {
 		}
 
 		global $wpdb;
+		// Core offers no API to rename a login; clean_user_cache() below clears the cache.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 		$wpdb->update(
 			$wpdb->users,
 			array( 'user_login' => $new, 'user_nicename' => sanitize_title( $new ) ),
@@ -331,7 +333,7 @@ class Post_Hack {
 		$this->guard( 'securelite_regen_salts' );
 
 		$path = $this->wp_config_path();
-		if ( '' === $path || ! is_writable( $path ) ) {
+		if ( '' === $path || ! wp_is_writable( $path ) ) {
 			$this->back( 'error', __( 'wp-config.php was not found or is not writable.', 'securelite-agent' ) );
 		}
 
@@ -370,25 +372,81 @@ class Post_Hack {
 		exit;
 	}
 
+	/**
+	 * Accounts a password reset would touch: everyone in scope except the
+	 * person clicking. Their own password is never changed here.
+	 *
+	 * @param string $scope 'admins' or 'all'.
+	 * @return array[] Each: id, login.
+	 */
+	public function reset_targets( $scope ) {
+		$args = array(
+			'fields'  => array( 'ID', 'user_login' ),
+			'orderby' => 'ID',
+		);
+		if ( 'admins' === $scope ) {
+			$args['role'] = 'administrator';
+		}
+		$me  = get_current_user_id();
+		$out = array();
+		foreach ( get_users( $args ) as $u ) {
+			if ( (int) $u->ID === (int) $me ) {
+				continue;
+			}
+			$out[] = array(
+				'id'    => (int) $u->ID,
+				'login' => (string) $u->user_login,
+			);
+		}
+		return $out;
+	}
+
 	public function do_reset_pw() {
 		$this->guard( 'securelite_reset_pw' );
 
-		$scope   = ( isset( $_POST['scope'] ) && 'all' === $_POST['scope'] ) ? 'all' : 'admins';
-		$current = get_current_user_id();
-		$args    = ( 'admins' === $scope ) ? array( 'role' => 'administrator' ) : array();
-		$args['fields'] = 'ID';
+		$scope   = ( isset( $_POST['scope'] ) && 'all' === sanitize_key( wp_unslash( $_POST['scope'] ) ) ) ? 'all' : 'admins'; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in guard() above.
+		$notify  = ! empty( $_POST['notify'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in guard() above.
+		$targets = $this->reset_targets( $scope );
 
-		$n = 0;
-		foreach ( get_users( $args ) as $uid ) {
-			if ( (int) $uid === (int) $current ) {
-				continue; // never reset the acting admin's own password
-			}
-			wp_set_password( wp_generate_password( 24, true, true ), (int) $uid );
-			++$n;
+		if ( empty( $targets ) ) {
+			$this->back( 'reset_none', $scope );
 		}
 
-		Queue::add( 'recovery_reset_pw', array( 'scope' => $scope, 'users' => $n ), 2 );
-		$this->back( 'reset', (string) $n );
+		$current = get_current_user_id();
+		$n       = 0;
+		$sent    = 0;
+		$failed  = 0;
+		foreach ( $targets as $t ) {
+			$uid = (int) $t['id'];
+			if ( $uid === (int) $current ) {
+				continue; // Never the acting admin's own password.
+			}
+			wp_set_password( wp_generate_password( 32, true, true ), $uid );
+
+			// A new password alone leaves two doors open: session tokens in
+			// the database, and application passwords, which keep working for
+			// the REST API after a password change. An attacker who planted one
+			// would walk straight back in.
+			if ( class_exists( '\WP_Session_Tokens' ) ) {
+				\WP_Session_Tokens::get_instance( $uid )->destroy_all();
+			}
+			if ( class_exists( '\WP_Application_Passwords' ) ) {
+				\WP_Application_Passwords::delete_all_application_passwords( $uid );
+			}
+			++$n;
+
+			if ( $notify && function_exists( 'retrieve_password' ) ) {
+				$r = retrieve_password( $t['login'] );
+				if ( true === $r ) {
+					++$sent;
+				} else {
+					++$failed;
+				}
+			}
+		}
+
+		Queue::add( 'recovery_reset_pw', array( 'scope' => $scope, 'users' => $n, 'emailed' => $sent ), 2 );
+		$this->back( 'reset', wp_json_encode( array( 'n' => $n, 'sent' => $sent, 'failed' => $failed, 'notify' => $notify ) ) );
 	}
 
 	/* ------------------------------------------------------------- helpers -- */

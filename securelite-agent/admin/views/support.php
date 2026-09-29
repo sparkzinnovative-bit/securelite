@@ -11,6 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+// Views are required from inside Admin/Verification/Support methods, so every
+// variable below is local to that method's scope, not a global.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+
 $sl_support = new Support();
 $sl_contact = $sl_support->contact();
 $sl_report  = $sl_support->system_report();
@@ -26,7 +30,7 @@ $sl_report  = $sl_support->system_report();
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'System report', 'securelite-agent' ); ?></h2>
 		<p class="description" style="max-width:74ch;">
-			<?php esc_html_e( 'Versions, which protections are on, your latest results, and anything unusual about this environment. It contains nothing you cannot see elsewhere on these screens, and deliberately leaves out your trusted IP addresses and any usernames.', 'securelite-agent' ); ?>
+			<?php esc_html_e( 'Versions, which protections are on, your latest results, the live state of the login lockout, and anything unusual about this environment. It contains nothing you cannot see elsewhere on these screens, and deliberately leaves out your trusted IP addresses and any usernames — the one address it prints is your own.', 'securelite-agent' ); ?>
 		</p>
 
 		<p>
@@ -43,12 +47,53 @@ $sl_report  = $sl_support->system_report();
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Common problems', 'securelite-agent' ); ?></h2>
 
-		<details style="border-bottom:1px solid var(--sl-border);padding:12px 0;">
+		<?php $sl_rec = securelite_recovery_instructions( securelite_client_ip() ); ?>
+		<details id="sl-locked-out" style="border-bottom:1px solid var(--sl-border);padding:12px 0;">
 			<summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'I am locked out of my own site', 'securelite-agent' ); ?></summary>
 			<div class="description" style="margin-top:10px;max-width:74ch;">
-				<p><?php esc_html_e( 'Lockouts expire on their own after the window set in Settings (15 minutes by default). If you cannot wait, or you cannot reach the login page at all, add this line to wp-config.php:', 'securelite-agent' ); ?></p>
-				<p><code>define( 'SECURELITE_ALLOW_IP', '<?php esc_html_e( 'your.ip.address', 'securelite-agent' ); ?>' );</code></p>
-				<p><?php esc_html_e( 'That address is trusted immediately, with every protection still active for everyone else. File access alone is enough — you never need database access to get back in.', 'securelite-agent' ); ?></p>
+				<p><?php esc_html_e( 'Lockouts expire on their own after the window set in Settings (15 minutes by default). If you cannot wait, or cannot reach the login page at all, any one of these works without logging in:', 'securelite-agent' ); ?></p>
+				<ol style="margin-left:1.2em;">
+					<li>
+						<?php
+						printf(
+							/* translators: 1: wp-config.php filename, 2: define() line */
+							esc_html__( 'Add %2$s to %1$s. That address is trusted immediately, with every protection still active for everyone else. The IP shown is the one you are using now; use the address you will be locked out from.', 'securelite-agent' ),
+							'<code>wp-config.php</code>',
+							'<code>' . esc_html( $sl_rec['define'] ) . '</code>'
+						);
+						?>
+					</li>
+					<li>
+						<?php
+						printf(
+							/* translators: 1: plugin folder path, 2: renamed folder path */
+							esc_html__( 'Rename %1$s to %2$s with FTP or your host’s file manager. SecureLite switches off and the normal login returns.', 'securelite-agent' ),
+							'<code>' . esc_html( $sl_rec['folder'] ) . '</code>',
+							'<code>' . esc_html( $sl_rec['folder_off'] ) . '</code>'
+						);
+						?>
+					</li>
+					<li>
+						<?php
+						printf(
+							/* translators: %s: WP-CLI command */
+							esc_html__( 'With SSH access, run %s', 'securelite-agent' ),
+							'<code>' . esc_html( $sl_rec['cli'] ) . '</code>'
+						);
+						?>
+					</li>
+				</ol>
+				<?php if ( ! securelite_ip_in_config_constant( securelite_client_ip() ) ) : ?>
+					<p><a class="button" href="<?php echo esc_url( Admin::trust_ip_config_url() ); ?>"><?php esc_html_e( 'Add my current IP to wp-config.php now', 'securelite-agent' ); ?></a></p>
+				<?php endif; ?>
+			</div>
+		</details>
+
+		<details style="border-bottom:1px solid var(--sl-border);padding:12px 0;">
+			<summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'I entered the wrong password several times and was not locked out', 'securelite-agent' ); ?></summary>
+			<div class="description" style="margin-top:10px;max-width:74ch;">
+				<p><?php esc_html_e( 'The Lockout state section of the system report above answers this directly. It shows your own address, whether that address is trusted, the live failure count, and every plugin that has a hand in your login.', 'securelite-agent' ); ?></p>
+				<p><?php esc_html_e( 'The usual causes, in the order they turn out to be true: your address is on the trusted list, so nothing is counted; you stopped one attempt early, because the attempt that reaches the threshold is the one that sets the lock and the next attempt is the first to be refused; more than the lockout window passed between attempts, so the counter started again; or another security plugin answers the login before SecureLite sees it.', 'securelite-agent' ); ?></p>
 			</div>
 		</details>
 

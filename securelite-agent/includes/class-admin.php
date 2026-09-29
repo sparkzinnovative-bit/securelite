@@ -18,6 +18,132 @@ class Admin {
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
 		add_filter( 'plugin_action_links_' . SECURELITE_BASENAME, array( $this, 'action_links' ) );
+
+		// The hidden login URL cannot be tested before it is saved — the plugin
+		// only serves the slug once the setting is live. So it is saved, proved
+		// over loopback, and rolled back if it does not answer. Registered here
+		// rather than in Login_Url::hooks(), which does not run on the request
+		// that switches the feature on.
+		add_action( 'update_option_securelite_settings', array( 'SecureLite\\Login_Url', 'verify_after_save' ), 20, 2 );
+		add_action( 'admin_notices', array( 'SecureLite\\Login_Url', 'save_notice' ) );
+
+		// Deactivation hands back the uploads rule and the file-editor define, and
+		// reactivation puts them back. Neither moment can show a notice at the time
+		// it happens — the plugin is not running — so it is said here, once.
+		add_action( 'admin_notices', array( $this, 'restored_notice' ) );
+
+		// One click to put the lockout escape hatch into wp-config.php.
+		add_action( 'admin_post_securelite_trust_ip_config', array( $this, 'handle_trust_ip_config' ) );
+		add_action( 'admin_notices', array( $this, 'trust_ip_notice' ) );
+	}
+
+	/**
+	 * Link that adds the current IP to SECURELITE_ALLOW_IP. A link rather than
+	 * a form because it sits inside the settings form, and nested forms (and a
+	 * second _wpnonce field) are not allowed there.
+	 *
+	 * @return string
+	 */
+	public static function trust_ip_config_url() {
+		return wp_nonce_url( admin_url( 'admin-post.php?action=securelite_trust_ip_config' ), 'securelite_trust_ip_config' );
+	}
+
+	/**
+	 * Write the current IP into wp-config.php, then return with a message.
+	 */
+	public function handle_trust_ip_config() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-agent' ) );
+		}
+		check_admin_referer( 'securelite_trust_ip_config' );
+
+		$ip     = securelite_client_ip();
+		$notice = array();
+		$shared = securelite_shared_ip_reason();
+
+		if ( '' !== $shared ) {
+			$notice = array( 'type' => 'error', 'message' => $shared );
+		} else {
+			$res = ( new Hardening() )->trust_ip_in_wp_config( $ip );
+			if ( is_wp_error( $res ) ) {
+				$data   = $res->get_error_data();
+				$notice = array(
+					'type'    => 'error',
+					'message' => __( 'Your IP was not added to wp-config.php.', 'securelite-agent' ) . ' ' . $res->get_error_message(),
+					'line'    => is_array( $data ) && isset( $data['line'] ) ? (string) $data['line'] : '',
+				);
+			} elseif ( 'already' === $res ) {
+				$notice = array(
+					'type'    => 'info',
+					/* translators: %s: IP address */
+					'message' => sprintf( __( 'Your IP (%s) is already trusted in wp-config.php. Nothing needed changing.', 'securelite-agent' ), $ip ),
+				);
+			} else {
+				Queue::add( 'wpconfig_allow_ip', array( 'ip' => $ip ), 1 );
+				$notice = array(
+					'type'    => 'success',
+					/* translators: %s: IP address */
+					'message' => sprintf( __( 'Done. %s is now trusted in wp-config.php, so a lockout can never block this address, even if you cannot reach this screen. A backup of the original file was saved first. If your IP changes, click the button again from the new address.', 'securelite-agent' ), $ip ),
+				);
+			}
+		}
+
+		set_transient( 'securelite_trust_ip_notice_' . get_current_user_id(), $notice, 5 * MINUTE_IN_SECONDS );
+
+		$back = wp_get_referer();
+		wp_safe_redirect( $back ? $back : admin_url( 'admin.php?page=securelite-settings' ) );
+		exit;
+	}
+
+	/**
+	 * Show the result of the wp-config.php write, once.
+	 */
+	public function trust_ip_notice() {
+		$key    = 'securelite_trust_ip_notice_' . get_current_user_id();
+		$notice = get_transient( $key );
+		if ( ! is_array( $notice ) || empty( $notice['message'] ) ) {
+			return;
+		}
+		delete_transient( $key );
+
+		$class = in_array( $notice['type'], array( 'success', 'error', 'info' ), true ) ? $notice['type'] : 'info';
+		echo '<div class="notice notice-' . esc_attr( $class ) . ' is-dismissible"><p>' . esc_html( $notice['message'] ) . '</p>';
+		if ( ! empty( $notice['line'] ) ) {
+			echo '<p><input type="text" id="sl_trust_ip_line" class="code large-text" readonly style="max-width:520px;" value="' . esc_attr( $notice['line'] ) . '" /> ';
+			echo '<button type="button" class="button sl-copy" data-sl-copy="sl_trust_ip_line" data-sl-done="' . esc_attr__( 'Copied', 'securelite-agent' ) . '">' . esc_html__( 'Copy line', 'securelite-agent' ) . '</button></p>';
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Report what reactivating restored. Shown once, then forgotten.
+	 */
+	public function restored_notice() {
+		$restored = get_option( Reversal::NOTICE_OPTION, array() );
+		if ( empty( $restored ) || ! is_array( $restored ) ) {
+			return;
+		}
+		delete_option( Reversal::NOTICE_OPTION );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$labels = Reversal::labels();
+		$names  = array();
+		foreach ( $restored as $key ) {
+			$names[] = isset( $labels[ $key ] ) ? $labels[ $key ] : $key;
+		}
+
+		echo '<div class="notice notice-info is-dismissible"><p>';
+		echo esc_html(
+			sprintf(
+				/* translators: %s: list of restored protections */
+				__( 'SecureLite handed these back when it was deactivated and has now restored them: %s.', 'securelite-agent' ),
+				implode( ', ', $names )
+			)
+		);
+		echo '</p></div>';
 	}
 
 	public function menu() {
@@ -81,10 +207,46 @@ class Admin {
 	 * @param array $input Raw input.
 	 * @return array
 	 */
+	/**
+	 * Is this slug already the address of a post, page or term?
+	 *
+	 * @param string $slug Sanitized slug.
+	 * @return bool
+	 */
+	private function slug_taken( $slug ) {
+		if ( get_page_by_path( $slug, OBJECT, array( 'page', 'post' ) ) ) {
+			return true;
+		}
+
+		$post = get_posts(
+			array(
+				'name'                   => $slug,
+				'post_type'              => 'any',
+				'post_status'            => array( 'publish', 'draft', 'pending', 'private', 'future' ),
+				'numberposts'            => 1,
+				'fields'                 => 'ids',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+			)
+		);
+		if ( ! empty( $post ) ) {
+			return true;
+		}
+
+		foreach ( get_taxonomies( array( 'public' => true ) ) as $taxonomy ) {
+			if ( get_term_by( 'slug', $slug, $taxonomy ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	public function sanitize( $input ) {
 		$out = get_option( 'securelite_settings', array() );
 
-		$checkboxes = array( 'enabled', 'behind_proxy', 'login_protection', 'block_xmlrpc', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit', 'password_policy' );
+		$checkboxes = array( 'enabled', 'behind_proxy', 'proxy_cloudflare', 'login_protection', 'block_xmlrpc', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit', 'password_policy', 'revert_on_deactivate' );
 		foreach ( $checkboxes as $key ) {
 			$out[ $key ] = empty( $input[ $key ] ) ? 0 : 1;
 		}
@@ -92,11 +254,34 @@ class Admin {
 		// Custom login slug — reject reserved/empty values, and never enable
 		// hiding without a valid slug (that would be a lockout risk).
 		$slug     = isset( $input['login_slug'] ) ? sanitize_title( $input['login_slug'] ) : '';
-		$reserved = array( 'wp-admin', 'wp-login', 'admin', 'login', 'dashboard', 'wp-content', 'wp-includes', 'wp-json', 'index.php' );
-		if ( in_array( $slug, $reserved, true ) ) {
+		$reserved = array( 'wp-admin', 'wp-login', 'admin', 'login', 'dashboard', 'wp-content', 'wp-includes', 'wp-json', 'index.php', 'feed', 'rss', 'sitemap', 'robots', 'wp-cron', 'xmlrpc' );
+
+		if ( '' !== $slug && in_array( $slug, $reserved, true ) ) {
 			$slug = '';
 			add_settings_error( 'securelite_settings', 'bad_login_slug', __( 'That login slug is reserved — pick a different word.', 'securelite-agent' ) );
 		}
+
+		if ( '' !== $slug && strlen( $slug ) < 3 ) {
+			$slug = '';
+			add_settings_error( 'securelite_settings', 'short_login_slug', __( 'A login slug needs at least three characters — short ones are guessed quickly.', 'securelite-agent' ) );
+		}
+
+		// A slug that collides with a page, post or category takes that content
+		// off the site: the login form is served at its address instead, and the
+		// owner has no reason to connect the two.
+		if ( '' !== $slug && $this->slug_taken( $slug ) ) {
+			$slug = '';
+			add_settings_error(
+				'securelite_settings',
+				'taken_login_slug',
+				sprintf(
+					/* translators: %s: the slug that was rejected */
+					__( 'Something on this site already lives at /%s — pick a different word, or the login form would take its place.', 'securelite-agent' ),
+					esc_html( isset( $input['login_slug'] ) ? sanitize_title( $input['login_slug'] ) : '' )
+				)
+			);
+		}
+
 		$out['login_slug'] = $slug;
 		if ( '' === $slug ) {
 			$out['hide_login'] = 0;
@@ -106,6 +291,21 @@ class Admin {
 		$out['rate_mode']     = ( isset( $input['rate_mode'] ) && 'block' === $input['rate_mode'] ) ? 'block' : 'monitor';
 		$out['rate_max']      = isset( $input['rate_max'] ) ? max( 10, min( 5000, (int) $input['rate_max'] ) ) : 240;
 		$out['rate_window']   = isset( $input['rate_window'] ) ? max( 5, min( 3600, (int) $input['rate_window'] ) ) : 60;
+
+		// Notifications. A blank address is valid and means "use the site
+		// administrator" — it must not be coerced into something else.
+		$notify_email = isset( $input['notify_email'] ) ? trim( (string) wp_unslash( $input['notify_email'] ) ) : '';
+		if ( '' === $notify_email ) {
+			$out['notify_email'] = '';
+		} elseif ( is_email( $notify_email ) ) {
+			$out['notify_email'] = sanitize_email( $notify_email );
+		} else {
+			$out['notify_email'] = '';
+			add_settings_error( 'securelite_settings', 'bad_notify_email', __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-agent' ) );
+		}
+
+		$notify_mode        = isset( $input['notify_mode'] ) ? sanitize_key( $input['notify_mode'] ) : 'digest';
+		$out['notify_mode'] = in_array( $notify_mode, array( 'digest', 'critical', 'off' ), true ) ? $notify_mode : 'digest';
 
 		$out['max_attempts']      = isset( $input['max_attempts'] ) ? max( 1, min( 50, (int) $input['max_attempts'] ) ) : 5;
 		$out['totp_max_attempts'] = isset( $input['totp_max_attempts'] ) ? max( 3, min( 50, (int) $input['totp_max_attempts'] ) ) : 10;
@@ -142,22 +342,67 @@ class Admin {
 			}
 		}
 
+		// Trusted proxies — the addresses allowed to tell us who the visitor is.
+		// Same validation as the allowlist, for the same reason.
+		$proxy_raw  = isset( $input['trusted_proxies'] ) ? (string) wp_unslash( $input['trusted_proxies'] ) : '';
+		$proxy_good = array();
+		$proxy_bad  = array();
+		foreach ( preg_split( '/[\s,]+/', $proxy_raw ) as $entry ) {
+			$entry = trim( (string) $entry );
+			if ( '' === $entry ) {
+				continue;
+			}
+			if ( securelite_valid_ip_entry( $entry ) ) {
+				$proxy_good[] = $entry;
+			} else {
+				$proxy_bad[] = $entry;
+			}
+		}
+		$out['trusted_proxies'] = implode( "\n", array_slice( array_values( array_unique( $proxy_good ) ), 0, 50 ) );
+		if ( ! empty( $proxy_bad ) ) {
+			add_settings_error(
+				'securelite_settings',
+				'bad_trusted_proxy',
+				sprintf(
+					/* translators: %s: comma-separated list of rejected entries */
+					__( 'These trusted-proxy entries were not saved because they are not a valid IP address or CIDR range: %s', 'securelite-agent' ),
+					esc_html( implode( ', ', array_slice( $proxy_bad, 0, 10 ) ) )
+				)
+			);
+		}
+
 		// Trusted IPs — one per line, exact address or CIDR. Bad entries are
 		// dropped and reported rather than stored, so a typo can never sit in
 		// the list looking like protection that isn't there.
 		$allow_raw = isset( $input['allowlist_ips'] ) ? (string) wp_unslash( $input['allowlist_ips'] ) : '';
 		$good      = array();
 		$bad       = array();
+		$shared    = array();
 		foreach ( preg_split( '/[\s,]+/', $allow_raw ) as $entry ) {
 			$entry = trim( (string) $entry );
 			if ( '' === $entry ) {
 				continue;
 			}
-			if ( securelite_valid_ip_entry( $entry ) ) {
-				$good[] = $entry;
-			} else {
+			if ( ! securelite_valid_ip_entry( $entry ) ) {
 				$bad[] = $entry;
+			} elseif ( securelite_ip_in_list( strtok( $entry, '/' ), securelite_cloudflare_ranges() ) ) {
+				// A Cloudflare edge is shared by millions of visitors. Trusting one
+				// exempts all of them from the lockout — the opposite of the intent.
+				$shared[] = $entry;
+			} else {
+				$good[] = $entry;
 			}
+		}
+		if ( ! empty( $shared ) ) {
+			add_settings_error(
+				'securelite_settings',
+				'shared_allowlist_ip',
+				sprintf(
+					/* translators: %s: comma-separated list of rejected entries */
+					__( 'These trusted IPs were not saved because they belong to Cloudflare and are shared by huge numbers of visitors: %s. Turn on "Behind a proxy/CDN" and the Cloudflare preset so SecureLite sees real visitor addresses instead.', 'securelite-agent' ),
+					esc_html( implode( ', ', array_slice( $shared, 0, 10 ) ) )
+				)
+			);
 		}
 		$out['allowlist_ips'] = implode( "\n", array_slice( array_values( array_unique( $good ) ), 0, 100 ) );
 
@@ -173,7 +418,84 @@ class Admin {
 			);
 		}
 
+		$this->maybe_mail_recovery( $out );
+
 		return $out;
+	}
+
+	/**
+	 * Email the recovery instructions once, the first time settings are saved
+	 * with any feature on that can keep the owner out.
+	 *
+	 * A recovery method that only exists on a screen you cannot reach is not a
+	 * recovery method. Sent once per site, ever; respects "notifications off".
+	 *
+	 * @param array $out Sanitized settings about to be saved.
+	 */
+	private function maybe_mail_recovery( $out ) {
+		if ( empty( $out['login_protection'] ) && empty( $out['two_factor'] ) && empty( $out['hide_login'] ) ) {
+			return;
+		}
+		if ( isset( $out['notify_mode'] ) && 'off' === $out['notify_mode'] ) {
+			return;
+		}
+		// register_setting() can run the sanitize callback twice on one save;
+		// the flag is set before sending so that can never mean two emails.
+		if ( State::get( 'recovery_mailed' ) ) {
+			return;
+		}
+		State::set( 'recovery_mailed', time() );
+
+		$to = ! empty( $out['notify_email'] ) ? $out['notify_email'] : (string) get_option( 'admin_email' );
+		if ( ! is_email( $to ) ) {
+			return;
+		}
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$rec  = securelite_recovery_instructions( securelite_client_ip() );
+
+		$sent = wp_mail(
+			$to,
+			/* translators: %s: site name */
+			sprintf( __( '[%s] Keep this: how to get back in if SecureLite locks you out', 'securelite-agent' ), $site ),
+			sprintf(
+				/* translators: 1: site name, 2: define() line, 3: plugin folder, 4: renamed folder, 5: WP-CLI command, 6: site URL */
+				__( "You have turned on login protection for %1\$s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, or after losing your authenticator app.
+
+Any ONE of these gets you back in without logging in:
+
+1. Add this line to wp-config.php (it contains the address you were using when you saved):
+   %2\$s
+
+2. Rename the plugin folder with FTP or your host's file manager:
+   %3\$s  ->  %4\$s
+
+3. With SSH access, run:
+   %5\$s
+
+This email is sent once. Keep it somewhere other than this site.
+
+%6\$s", 'securelite-agent' ),
+				$site,
+				$rec['define'],
+				$rec['folder'],
+				$rec['folder_off'],
+				$rec['cli'],
+				home_url( '/' )
+			)
+		);
+
+		if ( $sent ) {
+			add_settings_error(
+				'securelite_settings',
+				'recovery_mailed',
+				sprintf(
+					/* translators: %s: email address */
+					__( 'Settings saved. We also emailed %s three ways back in, in case you are ever locked out. Keep that email.', 'securelite-agent' ),
+					esc_html( $to )
+				),
+				'success'
+			);
+		}
 	}
 
 	public function render_dashboard() {
