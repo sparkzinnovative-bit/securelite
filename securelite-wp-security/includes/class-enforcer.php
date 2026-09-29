@@ -171,7 +171,7 @@ class Enforcer {
 			header( 'Retry-After: ' . (int) $seconds );
 			header( 'Content-Type: text/html; charset=utf-8' );
 		}
-		echo '<!doctype html><meta charset="utf-8"><title>' . esc_html__( 'Login paused', 'securelite-agent' ) . '</title><p>' . wp_kses( $this->locked_error( time() + $seconds )->get_error_message(), array( 'br' => array(), 'a' => array( 'href' => array(), 'target' => array(), 'rel' => array() ) ) ) . '</p>';
+		echo '<!doctype html><meta charset="utf-8"><title>' . esc_html__( 'Login paused', 'securelite-wp-security' ) . '</title><p>' . wp_kses( $this->locked_error( time() + $seconds )->get_error_message(), array( 'br' => array(), 'a' => array( 'href' => array(), 'target' => array(), 'rel' => array() ) ) ) . '</p>';
 		exit;
 	}
 
@@ -185,11 +185,11 @@ class Enforcer {
 		$minutes = max( 1, (int) ceil( (int) $seconds / MINUTE_IN_SECONDS ) );
 		if ( $minutes < 120 ) {
 			/* translators: %d: number of minutes */
-			return sprintf( _n( '%d minute', '%d minutes', $minutes, 'securelite-agent' ), $minutes );
+			return sprintf( _n( '%d minute', '%d minutes', $minutes, 'securelite-wp-security' ), $minutes );
 		}
 		$hours = (int) ceil( $minutes / 60 );
 		/* translators: %d: number of hours */
-		return sprintf( _n( '%d hour', '%d hours', $hours, 'securelite-agent' ), $hours );
+		return sprintf( _n( '%d hour', '%d hours', $hours, 'securelite-wp-security' ), $hours );
 	}
 
 	/**
@@ -321,14 +321,14 @@ class Enforcer {
 	private function locked_error( $until = 0 ) {
 		$message = sprintf(
 			/* translators: %s: how long until login is allowed again, e.g. "15 minutes" or "24 hours" */
-			__( 'Too many failed attempts. Login is paused for %s.', 'securelite-agent' ),
+			__( 'Too many failed attempts. Login is paused for %s.', 'securelite-wp-security' ),
 			$this->wait_in_words( (int) $until - time() )
 		);
 
 		// Until SecureLite has its own site, the help page is the plugin's public
 		// FAQ on WordPress.org: readable without logging in anywhere, and kept up
 		// to date by the readme. Built from the folder name so a rename follows.
-		$slug = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-agent';
+		$slug = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-wp-security';
 
 		/**
 		 * Filter the "How to get back in" help page linked from the lockout message.
@@ -340,8 +340,8 @@ class Enforcer {
 		if ( '' !== $help ) {
 			$message .= '<br />' . sprintf(
 				/* translators: %s: link to the help page */
-				__( 'Locked out of your own site? %s', 'securelite-agent' ),
-				'<a href="' . esc_url( $help ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'How to get back in', 'securelite-agent' ) . '</a>'
+				__( 'Locked out of your own site? %s', 'securelite-wp-security' ),
+				'<a href="' . esc_url( $help ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'How to get back in', 'securelite-wp-security' ) . '</a>'
 			);
 		}
 
@@ -723,7 +723,7 @@ class Enforcer {
 			}
 		}
 
-		$generic = __( 'The username or password you entered is incorrect.', 'securelite-agent' );
+		$generic = __( 'The username or password you entered is incorrect.', 'securelite-wp-security' );
 
 		// Any of WordPress's account-existence / credential codes -> generic.
 		$disclose = array( 'invalid_username', 'incorrect_password', 'invalid_email', 'invalidcombo', 'invalid_email_password' );

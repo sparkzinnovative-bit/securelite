@@ -1,6 +1,6 @@
 <?php
 /**
- * SecureLite Agent — Black-box Security Test Harness
+ * SecureLite — Black-box Security Test Harness
  * ---------------------------------------------------
  * Fires real attack payloads at a running WordPress install and reports
  * which SecureLite protections held and which let the request through.
@@ -111,7 +111,7 @@ function http($url, $post = null, $headers = [], $follow = false) {
 }
 
 /* ---------------------------------------------------------------- banner - */
-echo "\n" . c("SecureLite Agent — Security Test Harness", 'bold') . "\n";
+echo "\n" . c("SecureLite — Security Test Harness", 'bold') . "\n";
 echo c(str_repeat('-', 52), 'grey') . "\n";
 echo "Target : $BASE\n";
 echo "Known user : " . ($USER !== '' ? $USER : '(none supplied)') . "\n";

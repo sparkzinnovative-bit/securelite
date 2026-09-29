@@ -12,7 +12,7 @@
  *
  * SAFETY: if you forget the slug and get logged out, you are NOT permanently
  * locked out — deactivate this plugin (rename its folder via FTP/file manager,
- * or `wp plugin deactivate securelite-agent`) and the normal /wp-login.php
+ * or `wp plugin deactivate securelite-wp-security`) and the normal /wp-login.php
  * returns immediately.
  *
  * @package SecureLite
@@ -236,12 +236,12 @@ class Login_Url {
 		wp_mail(
 			$to,
 			/* translators: %s: site name */
-			sprintf( __( '[%s] Your login address has changed', 'securelite-agent' ), $site ),
+			sprintf( __( '[%s] Your login address has changed', 'securelite-wp-security' ), $site ),
 			sprintf(
 				/* translators: 1: site name, 2: new login URL */
 				__(
-					"The login address for %1\$s is now:\n\n%2\$s\n\nThe old /wp-login.php address no longer shows a login form. Save this message — you will need this address to sign in.\n\nIf you are ever locked out, deactivating the SecureLite Agent plugin (rename its folder over FTP, or run: wp plugin deactivate securelite-agent) restores the normal login page immediately.",
-					'securelite-agent'
+					"The login address for %1\$s is now:\n\n%2\$s\n\nThe old /wp-login.php address no longer shows a login form. Save this message — you will need this address to sign in.\n\nIf you are ever locked out, deactivating the SecureLite plugin (rename its folder over FTP, or run: wp plugin deactivate securelite-wp-security) restores the normal login page immediately.",
+					'securelite-wp-security'
 				),
 				$site,
 				$url
@@ -262,21 +262,21 @@ class Login_Url {
 		if ( ! empty( $notice['ok'] ) ) {
 			printf(
 				'<div class="notice notice-success"><p><strong>%s</strong><br /><code>%s</code><br />%s</p></div>',
-				esc_html__( 'Your login address has changed. It has also been emailed to the site administrator.', 'securelite-agent' ),
+				esc_html__( 'Your login address has changed. It has also been emailed to the site administrator.', 'securelite-wp-security' ),
 				esc_html( $notice['url'] ),
-				esc_html__( 'Bookmark it now. If you are ever locked out, deactivating this plugin restores the normal login page.', 'securelite-agent' )
+				esc_html__( 'Bookmark it now. If you are ever locked out, deactivating this plugin restores the normal login page.', 'securelite-wp-security' )
 			);
 			return;
 		}
 
 		printf(
 			'<div class="notice notice-error"><p><strong>%s</strong><br />%s<br /><code>%s</code>%s</p></div>',
-			esc_html__( 'Hiding the login page was switched back off.', 'securelite-agent' ),
-			esc_html__( 'SecureLite asked your site for the new login address and did not get a login form back, so it undid the change rather than risk locking you out. This usually means a caching layer, a redirect, or a server rule is handling that address.', 'securelite-agent' ),
+			esc_html__( 'Hiding the login page was switched back off.', 'securelite-wp-security' ),
+			esc_html__( 'SecureLite asked your site for the new login address and did not get a login form back, so it undid the change rather than risk locking you out. This usually means a caching layer, a redirect, or a server rule is handling that address.', 'securelite-wp-security' ),
 			esc_html( isset( $notice['url'] ) ? $notice['url'] : '' ),
 			! empty( $notice['code'] )
-				? '<br />' . esc_html( sprintf( /* translators: %d: HTTP status code */ __( 'The site answered HTTP %d.', 'securelite-agent' ), (int) $notice['code'] ) )
-				: '<br />' . esc_html__( 'The site could not be reached over HTTP from itself (loopback).', 'securelite-agent' )
+				? '<br />' . esc_html( sprintf( /* translators: %d: HTTP status code */ __( 'The site answered HTTP %d.', 'securelite-wp-security' ), (int) $notice['code'] ) )
+				: '<br />' . esc_html__( 'The site could not be reached over HTTP from itself (loopback).', 'securelite-wp-security' )
 		);
 	}
 

@@ -107,7 +107,7 @@ class Notifier {
 	private function footer() {
 		return sprintf(
 			/* translators: %s: settings screen URL */
-			__( "—\nSent by SecureLite, from your own site. Change what you receive, or turn this off entirely:\n%s", 'securelite-agent' ),
+			__( "—\nSent by SecureLite, from your own site. Change what you receive, or turn this off entirely:\n%s", 'securelite-wp-security' ),
 			admin_url( 'admin.php?page=securelite-settings' )
 		);
 	}
@@ -162,28 +162,28 @@ class Notifier {
 				"SecureLite's scan found %d file that matches a known malware signature.",
 				"SecureLite's scan found %d files that match known malware signatures.",
 				$count,
-				'securelite-agent'
+				'securelite-wp-security'
 			),
 			$count
 		);
-		$body .= "\n\n" . __( 'Highest-confidence matches:', 'securelite-agent' ) . "\n";
+		$body .= "\n\n" . __( 'Highest-confidence matches:', 'securelite-wp-security' ) . "\n";
 		foreach ( array_slice( $critical, 0, 5 ) as $path ) {
 			$body .= '  ' . $path . "\n";
 		}
 		if ( $count > 5 ) {
 			$body .= '  ' . sprintf(
 				/* translators: %d: number of additional files */
-				_n( 'and %d more', 'and %d more', $count - 5, 'securelite-agent' ),
+				_n( 'and %d more', 'and %d more', $count - 5, 'securelite-wp-security' ),
 				$count - 5
 			) . "\n";
 		}
 		$body .= "\n" . sprintf(
 			/* translators: %s: dashboard URL */
-			__( 'Review them before deleting anything — the dashboard shows what matched and why: %s', 'securelite-agent' ),
+			__( 'Review them before deleting anything — the dashboard shows what matched and why: %s', 'securelite-wp-security' ),
 			admin_url( 'admin.php?page=securelite' )
 		);
 
-		if ( $this->send( __( 'Malware scan found something', 'securelite-agent' ), $body ) ) {
+		if ( $this->send( __( 'Malware scan found something', 'securelite-wp-security' ), $body ) ) {
 			State::set( 'notified_malware', $fingerprint );
 			$this->stamp_alert( 'malware' );
 		}
@@ -217,7 +217,7 @@ class Notifier {
 				'%d watched file changed since the last check.',
 				'%d watched files changed since the last check.',
 				$count,
-				'securelite-agent'
+				'securelite-wp-security'
 			),
 			$count
 		);
@@ -225,10 +225,10 @@ class Notifier {
 		foreach ( array_slice( $changes, 0, 10 ) as $c ) {
 			$body .= '  ' . ( isset( $c['change'] ) ? $c['change'] : '?' ) . '  ' . ( isset( $c['path'] ) ? $c['path'] : '?' ) . "\n";
 		}
-		$body .= "\n" . __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-agent' );
+		$body .= "\n" . __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-wp-security' );
 		$body .= "\n\n" . admin_url( 'admin.php?page=securelite' );
 
-		if ( $this->send( __( 'Watched files changed', 'securelite-agent' ), $body ) ) {
+		if ( $this->send( __( 'Watched files changed', 'securelite-wp-security' ), $body ) ) {
 			State::set( 'notified_integrity', $fingerprint );
 			$this->stamp_alert( 'integrity' );
 		}
@@ -262,14 +262,14 @@ class Notifier {
 	 */
 	private function labels() {
 		return array(
-			'firewall_blocked'  => __( 'malicious requests blocked', 'securelite-agent' ),
-			'firewall_alert'    => __( 'suspicious requests seen (monitor mode, not blocked)', 'securelite-agent' ),
-			'login_blocked'     => __( 'login attempts refused from locked-out addresses', 'securelite-agent' ),
-			'ip_locked'         => __( 'lockouts triggered', 'securelite-agent' ),
-			'rate_limited'      => __( 'clients rate limited', 'securelite-agent' ),
-			'xmlrpc_blocked'    => __( 'XML-RPC requests blocked', 'securelite-agent' ),
-			'user_enum_blocked' => __( 'username-enumeration attempts blocked', 'securelite-agent' ),
-			'login_url_blocked' => __( 'hits on the old login address turned away', 'securelite-agent' ),
+			'firewall_blocked'  => __( 'malicious requests blocked', 'securelite-wp-security' ),
+			'firewall_alert'    => __( 'suspicious requests seen (monitor mode, not blocked)', 'securelite-wp-security' ),
+			'login_blocked'     => __( 'login attempts refused from locked-out addresses', 'securelite-wp-security' ),
+			'ip_locked'         => __( 'lockouts triggered', 'securelite-wp-security' ),
+			'rate_limited'      => __( 'clients rate limited', 'securelite-wp-security' ),
+			'xmlrpc_blocked'    => __( 'XML-RPC requests blocked', 'securelite-wp-security' ),
+			'user_enum_blocked' => __( 'username-enumeration attempts blocked', 'securelite-wp-security' ),
+			'login_url_blocked' => __( 'hits on the old login address turned away', 'securelite-wp-security' ),
 		);
 	}
 
@@ -300,7 +300,7 @@ class Notifier {
 				if ( $ips > 1 ) {
 					$line .= sprintf(
 						/* translators: %d: number of distinct IP addresses */
-						' ' . __( '(from %d addresses)', 'securelite-agent' ),
+						' ' . __( '(from %d addresses)', 'securelite-wp-security' ),
 						$ips
 					);
 				}
@@ -319,19 +319,19 @@ class Notifier {
 			return;
 		}
 
-		$body = __( 'A summary of the last 24 hours on your site.', 'securelite-agent' ) . "\n\n";
+		$body = __( 'A summary of the last 24 hours on your site.', 'securelite-wp-security' ) . "\n\n";
 
 		if ( $lines ) {
 			$body .= implode( "\n", $lines ) . "\n\n";
-			$body .= __( 'These are counts of automated traffic that was handled. No action is needed — this is the plugin doing its job.', 'securelite-agent' ) . "\n\n";
+			$body .= __( 'These are counts of automated traffic that was handled. No action is needed — this is the plugin doing its job.', 'securelite-wp-security' ) . "\n\n";
 		} else {
-			$body .= __( 'Nothing was blocked in the last 24 hours.', 'securelite-agent' ) . "\n\n";
+			$body .= __( 'Nothing was blocked in the last 24 hours.', 'securelite-wp-security' ) . "\n\n";
 		}
 
 		if ( $moved ) {
 			$body .= sprintf(
 				/* translators: 1: previous score, 2: current score */
-				__( 'Your security score moved from %1$d to %2$d.', 'securelite-agent' ),
+				__( 'Your security score moved from %1$d to %2$d.', 'securelite-wp-security' ),
 				$previous,
 				$posture
 			) . "\n\n";
@@ -339,7 +339,7 @@ class Notifier {
 
 		$body .= admin_url( 'admin.php?page=securelite' );
 
-		if ( $this->send( __( 'Daily security summary', 'securelite-agent' ), $body ) ) {
+		if ( $this->send( __( 'Daily security summary', 'securelite-wp-security' ), $body ) ) {
 			State::set( 'digest_last_posture', $posture );
 			State::set( 'digest_last_sent', time() );
 		}

@@ -52,8 +52,8 @@ class Support {
 	public function menu() {
 		add_submenu_page(
 			'securelite',
-			__( 'Support', 'securelite-agent' ),
-			__( 'Support', 'securelite-agent' ),
+			__( 'Support', 'securelite-wp-security' ),
+			__( 'Support', 'securelite-wp-security' ),
 			'manage_options',
 			'securelite-support',
 			array( $this, 'render' )
@@ -250,7 +250,7 @@ class Support {
 
 		$chain = $this->authenticate_chain();
 		$out[] = 'Login handled by: ' . ( empty( $chain ) ? 'unknown' : implode( ', ', $chain ) );
-		$out[] = '                  Listed in the order they run. Anything before securelite-agent';
+		$out[] = '                  Listed in the order they run. Anything before securelite-wp-security';
 		$out[] = '                  can answer the login first, and SecureLite never sees it.';
 
 		return $out;
@@ -288,7 +288,7 @@ class Support {
 	 * half the "my lockout does nothing" reports: whichever runs first can
 	 * return a WP_Error, and the rest of the chain is never consulted.
 	 *
-	 * @return string[] e.g. array( '5 securelite-agent', '10 better-wp-security' ).
+	 * @return string[] e.g. array( '5 securelite-wp-security', '10 better-wp-security' ).
 	 */
 	private function authenticate_chain() {
 		global $wp_filter;

@@ -1,0 +1,380 @@
+<?php
+/**
+ * Dashboard view.
+ *
+ * @package SecureLite
+ */
+
+namespace SecureLite;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+// Views are required from inside Admin/Verification/Support methods, so every
+// variable below is local to that method's scope, not a global.
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+
+$score        = State::get( 'posture_score', null );
+$findings     = State::get( 'posture_findings', array() );
+$last_hb      = State::get( 'posture_scanned_at', null );
+$last_changes = State::get( 'integrity_last_changes', array() );
+$pending      = Queue::pending();
+
+$rl_on        = securelite_setting( 'rate_limit', 1 );
+$rl_mode      = ( 'monitor' === securelite_setting( 'rate_mode', 'block' ) ) ? 'monitor' : 'block';
+$rl_recent    = State::get( 'rate_recent', array() );
+if ( ! is_array( $rl_recent ) ) {
+	$rl_recent = array();
+}
+
+$fw_on        = securelite_setting( 'firewall' );
+$fw_mode      = ( 'block' === securelite_setting( 'firewall_mode', 'monitor' ) ) ? 'block' : 'monitor';
+$fw_recent    = State::get( 'firewall_recent', array() );
+if ( ! is_array( $fw_recent ) ) {
+	$fw_recent = array();
+}
+
+$mal_on       = securelite_setting( 'malware_scan', 1 );
+$mal_findings = State::get( 'malware_findings', array() );
+$mal_at       = State::get( 'malware_scanned_at', null );
+$mal_files    = State::get( 'malware_scanned_files', null );
+if ( ! is_array( $mal_findings ) ) {
+	$mal_findings = array();
+}
+$scan_done    = isset( $_GET['sl_scan'] ) && 'done' === $_GET['sl_scan']; // phpcs:ignore WordPress.Security.NonceVerification
+
+$hardening    = new Hardening();
+$uploads_safe = $hardening->is_protected();
+$uploads_wr   = $hardening->is_writable();
+$hard_status  = isset( $_GET['sl_htaccess'] ) ? sanitize_key( wp_unslash( $_GET['sl_htaccess'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+$hard_msg     = get_transient( 'securelite_htaccess_msg' );
+if ( $hard_msg ) {
+	delete_transient( 'securelite_htaccess_msg' );
+}
+
+$score_class = 'good';
+$ring_color  = '#16a34a';
+$grade       = array( __( 'Good', 'securelite-wp-security' ), '#16a34a', '#e8f6ee' );
+if ( null !== $score ) {
+	if ( $score < 60 ) {
+		$score_class = 'bad';
+		$ring_color  = '#dc2626';
+		$grade       = array( __( 'At risk', 'securelite-wp-security' ), '#dc2626', '#fdeaea' );
+	} elseif ( $score < 85 ) {
+		$score_class = 'warn';
+		$ring_color  = '#c2740a';
+		$grade       = array( __( 'Fair', 'securelite-wp-security' ), '#c2740a', '#fdf3e2' );
+	}
+} else {
+	$ring_color = '#8a97a5';
+	$grade      = array( __( 'Not scanned', 'securelite-wp-security' ), '#8a97a5', '#f0f2f4' );
+}
+$sl_circ   = 2 * M_PI * 54;
+$sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 100, (int) $score ) ) / 100 ) );
+?>
+<div class="wrap securelite-wrap">
+	<?php $sl_page = __( 'Dashboard', 'securelite-wp-security' ); require SECURELITE_DIR . 'admin/views/_header.php'; ?>
+
+	<div class="securelite-grid">
+		<div class="securelite-card sl-score-card">
+			<div class="sl-ring">
+				<svg viewBox="0 0 132 132">
+					<circle class="sl-ring-bg" cx="66" cy="66" r="54"></circle>
+					<circle class="sl-ring-fg" cx="66" cy="66" r="54" stroke="<?php echo esc_attr( $ring_color ); ?>" stroke-dasharray="<?php echo esc_attr( round( $sl_circ, 2 ) ); ?>" stroke-dashoffset="<?php echo esc_attr( round( $sl_offset, 2 ) ); ?>"></circle>
+				</svg>
+				<div class="sl-ring-num">
+					<b style="color:<?php echo esc_attr( $ring_color ); ?>;"><?php echo null === $score ? '&mdash;' : esc_html( (int) $score ); ?></b>
+					<small><?php esc_html_e( '/ 100', 'securelite-wp-security' ); ?></small>
+				</div>
+			</div>
+			<div class="sl-score-label"><?php esc_html_e( 'Security posture', 'securelite-wp-security' ); ?></div>
+			<span class="sl-grade" style="color:<?php echo esc_attr( $grade[1] ); ?>;background:<?php echo esc_attr( $grade[2] ); ?>;"><?php echo esc_html( $grade[0] ); ?></span>
+		</div>
+
+		<div class="securelite-card">
+			<h2><?php esc_html_e( 'Agent status', 'securelite-wp-security' ); ?></h2>
+			<p>
+				<strong><?php esc_html_e( 'Mode:', 'securelite-wp-security' ); ?></strong>
+				<?php esc_html_e( 'Local only — no data leaves this site', 'securelite-wp-security' ); ?>
+			</p>
+			<p>
+				<strong><?php esc_html_e( 'Last posture scan:', 'securelite-wp-security' ); ?></strong>
+				<?php echo $last_hb ? esc_html( human_time_diff( $last_hb ) . ' ' . __( 'ago', 'securelite-wp-security' ) ) : esc_html__( 'never', 'securelite-wp-security' ); ?>
+			</p>
+			<p><strong><?php esc_html_e( 'Events logged:', 'securelite-wp-security' ); ?></strong> <?php echo esc_html( $pending ); ?></p>
+		</div>
+	</div>
+
+	<?php
+	// Scored findings drive the number. Advisories are shown separately and
+	// never move it — see Posture's class docblock.
+	$sl_scored     = array();
+	$sl_advisories = array();
+	foreach ( (array) $findings as $sl_f ) {
+		if ( empty( $sl_f['scored'] ) ) {
+			$sl_advisories[] = $sl_f;
+		} else {
+			$sl_scored[] = $sl_f;
+		}
+	}
+	?>
+	<div class="securelite-card">
+		<h2><?php esc_html_e( 'Posture findings', 'securelite-wp-security' ); ?></h2>
+		<?php if ( empty( $sl_scored ) ) : ?>
+			<p class="securelite-ok"><?php esc_html_e( 'Everything under your control is set correctly.', 'securelite-wp-security' ); ?></p>
+		<?php else : ?>
+			<table class="widefat striped">
+				<thead><tr>
+					<th><?php esc_html_e( 'Severity', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Finding', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Recommended fix', 'securelite-wp-security' ); ?></th>
+				</tr></thead>
+				<tbody>
+				<?php
+				$fix_actions = array( 'file_edit', 'xmlrpc' );
+				foreach ( $sl_scored as $f ) :
+					?>
+					<tr>
+						<td><span class="securelite-sev sev-<?php echo (int) $f['severity']; ?>"><?php echo 2 === (int) $f['severity'] ? esc_html__( 'High', 'securelite-wp-security' ) : esc_html__( 'Medium', 'securelite-wp-security' ); ?></span></td>
+						<td><?php echo esc_html( $f['message'] ); ?></td>
+						<td>
+							<?php echo esc_html( $f['fix'] ); ?>
+							<?php if ( in_array( $f['id'], $fix_actions, true ) ) : ?>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+									<input type="hidden" name="action" value="securelite_posture_fix" />
+									<input type="hidden" name="fix" value="<?php echo esc_attr( $f['id'] ); ?>" />
+									<?php wp_nonce_field( 'securelite_posture_fix' ); ?>
+									<button type="submit" class="button sl-enable"><?php esc_html_e( 'Fix now', 'securelite-wp-security' ); ?></button>
+								</form>
+							<?php elseif ( 'admin_user' === $f['id'] ) : ?>
+								<a class="button sl-enable" href="<?php echo esc_url( admin_url( 'admin.php?page=securelite-recovery' ) ); ?>" style="text-decoration:none;"><?php esc_html_e( 'Rename user', 'securelite-wp-security' ); ?></a>
+							<?php endif; ?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+	</div>
+
+	<?php if ( ! empty( $sl_advisories ) ) : ?>
+		<div class="securelite-card">
+			<h2><?php esc_html_e( 'Recommended improvements', 'securelite-wp-security' ); ?></h2>
+			<p class="description" style="max-width:74ch;">
+				<?php esc_html_e( 'Worth doing when you get the chance. These do not affect your posture score — they depend on your host or on a decision about what to remove, and a score you can never clear is a score you stop reading.', 'securelite-wp-security' ); ?>
+			</p>
+			<table class="widefat striped">
+				<thead><tr>
+					<th style="width:110px;"><?php esc_html_e( 'Type', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Observation', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Suggestion', 'securelite-wp-security' ); ?></th>
+				</tr></thead>
+				<tbody>
+				<?php foreach ( $sl_advisories as $a ) : ?>
+					<tr>
+						<td><span class="securelite-sev"><?php esc_html_e( 'Advisory', 'securelite-wp-security' ); ?></span></td>
+						<td><?php echo esc_html( $a['message'] ); ?></td>
+						<td class="description"><?php echo esc_html( $a['fix'] ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		</div>
+	<?php endif; ?>
+
+	<div class="securelite-card">
+		<h2><?php esc_html_e( 'Malware scan', 'securelite-wp-security' ); ?></h2>
+
+		<?php if ( $scan_done ) : ?>
+			<div class="notice notice-success inline"><p><?php esc_html_e( 'Scan complete.', 'securelite-wp-security' ); ?></p></div>
+		<?php endif; ?>
+
+		<p>
+			<strong><?php esc_html_e( 'Last scan:', 'securelite-wp-security' ); ?></strong>
+			<?php echo $mal_at ? esc_html( human_time_diff( (int) $mal_at ) . ' ' . __( 'ago', 'securelite-wp-security' ) ) : esc_html__( 'never', 'securelite-wp-security' ); ?>
+			<?php if ( null !== $mal_files ) : ?>
+				<span class="description">(<?php echo esc_html( sprintf( /* translators: %d: file count */ __( '%d files scanned', 'securelite-wp-security' ), (int) $mal_files ) ); ?>)</span>
+			<?php endif; ?>
+		</p>
+
+		<?php if ( empty( $mal_findings ) ) : ?>
+			<p class="securelite-ok"><?php echo $mal_at ? esc_html__( 'No malware signatures detected.', 'securelite-wp-security' ) : esc_html__( 'Run a scan to check your files.', 'securelite-wp-security' ); ?></p>
+		<?php else : ?>
+			<table class="widefat striped">
+				<thead><tr>
+					<th><?php esc_html_e( 'Severity', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Location (file or database)', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Why it was flagged', 'securelite-wp-security' ); ?></th>
+				</tr></thead>
+				<tbody>
+				<?php foreach ( $mal_findings as $f ) : ?>
+					<tr>
+						<td><span class="securelite-sev sev-<?php echo (int) $f['severity']; ?>"><?php echo 2 === (int) $f['severity'] ? esc_html__( 'Critical', 'securelite-wp-security' ) : esc_html__( 'Suspicious', 'securelite-wp-security' ); ?></span></td>
+						<td><code style="word-break:break-all;"><?php echo esc_html( $f['path'] ); ?></code><?php echo ! empty( $f['line'] ) ? esc_html( ':' . (int) $f['line'] ) : ''; ?></td>
+						<td><?php echo esc_html( implode( ', ', (array) $f['rules'] ) ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+			<p class="description"><?php esc_html_e( 'Heuristic matches can include false positives (some legitimate plugins use these functions). Review each file before acting — SecureLite never deletes files automatically.', 'securelite-wp-security' ); ?></p>
+		<?php endif; ?>
+
+		<?php if ( $mal_on ) : ?>
+			<p>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+					<input type="hidden" name="action" value="securelite_scan_now" />
+					<?php wp_nonce_field( 'securelite_scan_now' ); ?>
+					<button type="submit" class="button button-primary"><?php esc_html_e( 'Scan now', 'securelite-wp-security' ); ?></button>
+				</form>
+				<span class="description" style="margin-left:8px;"><?php esc_html_e( 'A full scan may take a few seconds.', 'securelite-wp-security' ); ?></span>
+			</p>
+		<?php else : ?>
+			<p class="description"><?php esc_html_e( 'Malware scanning is disabled. Enable it in Settings > Hardening.', 'securelite-wp-security' ); ?></p>
+		<?php endif; ?>
+	</div>
+
+	<div class="securelite-card">
+		<h2><?php esc_html_e( 'Rate limiting', 'securelite-wp-security' ); ?></h2>
+		<p>
+			<strong><?php esc_html_e( 'Status:', 'securelite-wp-security' ); ?></strong>
+			<?php if ( ! $rl_on ) : ?>
+				<span class="securelite-sev sev-1"><?php esc_html_e( 'Disabled', 'securelite-wp-security' ); ?></span>
+			<?php elseif ( 'block' === $rl_mode ) : ?>
+				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Blocking floods', 'securelite-wp-security' ); ?></span>
+			<?php else : ?>
+				<span class="securelite-sev sev-1" style="background:#fbf1e2;color:#a8620a;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Monitoring (logging only)', 'securelite-wp-security' ); ?></span>
+			<?php endif; ?>
+			<?php if ( $rl_on ) : ?>
+				<span class="description"><?php echo esc_html( sprintf( /* translators: 1: request count, 2: seconds */ __( '(limit: %1$d requests / %2$ds per IP)', 'securelite-wp-security' ), (int) securelite_setting( 'rate_max', 120 ), (int) securelite_setting( 'rate_window', 60 ) ) ); ?></span>
+			<?php endif; ?>
+		</p>
+		<?php if ( empty( $rl_recent ) ) : ?>
+			<p class="securelite-ok"><?php esc_html_e( 'No IPs have hit the rate limit.', 'securelite-wp-security' ); ?></p>
+		<?php else : ?>
+			<table class="widefat striped">
+				<thead><tr>
+					<th><?php esc_html_e( 'When', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'IP', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Requests in window', 'securelite-wp-security' ); ?></th>
+				</tr></thead>
+				<tbody>
+				<?php foreach ( $rl_recent as $r ) : ?>
+					<tr>
+						<td><?php echo esc_html( isset( $r['at'] ) ? human_time_diff( (int) $r['at'] ) . ' ' . __( 'ago', 'securelite-wp-security' ) : '—' ); ?></td>
+						<td><?php echo esc_html( isset( $r['ip'] ) ? $r['ip'] : '' ); ?></td>
+						<td><?php echo esc_html( isset( $r['count'] ) ? (int) $r['count'] : '' ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+		<p class="description"><?php esc_html_e( 'A plugin can only throttle after WordPress starts loading. For large volumetric attacks, add Cloudflare or server-level rate limiting in front of the site.', 'securelite-wp-security' ); ?></p>
+	</div>
+
+	<div class="securelite-card">
+		<h2><?php esc_html_e( 'Firewall', 'securelite-wp-security' ); ?></h2>
+		<p>
+			<strong><?php esc_html_e( 'Status:', 'securelite-wp-security' ); ?></strong>
+			<?php if ( ! $fw_on ) : ?>
+				<span class="securelite-sev sev-1"><?php esc_html_e( 'Disabled', 'securelite-wp-security' ); ?></span>
+			<?php elseif ( 'block' === $fw_mode ) : ?>
+				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Blocking', 'securelite-wp-security' ); ?></span>
+			<?php else : ?>
+				<span class="securelite-sev sev-1" style="background:#fbf1e2;color:#a8620a;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Monitoring (logging only)', 'securelite-wp-security' ); ?></span>
+			<?php endif; ?>
+		</p>
+		<?php if ( $fw_on && 'monitor' === $fw_mode ) : ?>
+			<p class="description"><?php esc_html_e( 'Review the matches below. If nothing here is legitimate traffic, switch the firewall to Block mode in Settings.', 'securelite-wp-security' ); ?></p>
+		<?php endif; ?>
+
+		<?php if ( empty( $fw_recent ) ) : ?>
+			<p class="securelite-ok"><?php esc_html_e( 'No suspicious requests recorded.', 'securelite-wp-security' ); ?></p>
+		<?php else : ?>
+			<table class="widefat striped">
+				<thead><tr>
+					<th><?php esc_html_e( 'When', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Type', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Where', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Payload (sample)', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'IP', 'securelite-wp-security' ); ?></th>
+					<th><?php esc_html_e( 'Action', 'securelite-wp-security' ); ?></th>
+				</tr></thead>
+				<tbody>
+				<?php foreach ( $fw_recent as $m ) : ?>
+					<tr>
+						<td><?php echo esc_html( isset( $m['at'] ) ? human_time_diff( (int) $m['at'] ) . ' ' . __( 'ago', 'securelite-wp-security' ) : '—' ); ?></td>
+						<td><code><?php echo esc_html( isset( $m['category'] ) ? $m['category'] : '' ); ?></code></td>
+						<td><?php echo esc_html( isset( $m['param'] ) ? $m['param'] : '' ); ?></td>
+						<td><code style="word-break:break-all;"><?php echo esc_html( isset( $m['sample'] ) ? $m['sample'] : '' ); ?></code></td>
+						<td><?php echo esc_html( isset( $m['ip'] ) ? $m['ip'] : '' ); ?></td>
+						<td><?php echo ! empty( $m['blocked'] ) ? esc_html__( 'blocked', 'securelite-wp-security' ) : esc_html__( 'logged', 'securelite-wp-security' ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+	</div>
+
+	<div class="securelite-card">
+		<h2><?php esc_html_e( 'File protection', 'securelite-wp-security' ); ?></h2>
+
+		<?php if ( 'applied' === $hard_status ) : ?>
+			<div class="notice notice-success inline"><p><?php esc_html_e( 'Uploads directory protection applied.', 'securelite-wp-security' ); ?></p></div>
+		<?php elseif ( 'reverted' === $hard_status ) : ?>
+			<div class="notice notice-warning inline"><p><?php esc_html_e( 'Uploads directory protection removed.', 'securelite-wp-security' ); ?></p></div>
+		<?php elseif ( 'error' === $hard_status ) : ?>
+			<div class="notice notice-error inline"><p><?php echo esc_html( $hard_msg ? $hard_msg : __( 'Could not update the uploads .htaccess.', 'securelite-wp-security' ) ); ?></p></div>
+		<?php endif; ?>
+
+		<p>
+			<strong><?php esc_html_e( 'Uploads directory (.htaccess):', 'securelite-wp-security' ); ?></strong>
+			<?php if ( $uploads_safe ) : ?>
+				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Protected', 'securelite-wp-security' ); ?></span>
+			<?php else : ?>
+				<span class="securelite-sev sev-2"><?php esc_html_e( 'Not protected', 'securelite-wp-security' ); ?></span>
+			<?php endif; ?>
+		</p>
+		<p class="description">
+			<?php esc_html_e( 'Applies these rules to wp-content/uploads/ so the directory can\'t be listed and no PHP can execute there (blocks malicious file drops):', 'securelite-wp-security' ); ?>
+		</p>
+		<pre style="background:#f6f7fa;border:1px solid #dde1e8;padding:10px 12px;border-radius:6px;overflow:auto;"><?php echo esc_html( implode( "\n", $hardening->rules() ) ); ?></pre>
+
+		<?php if ( ! $uploads_wr && ! $uploads_safe ) : ?>
+			<p class="description" style="color:#a8620a;"><?php esc_html_e( 'Heads up: the uploads directory does not appear writable by the web server, so applying may fail. If it does, add the rules above to wp-content/uploads/.htaccess manually.', 'securelite-wp-security' ); ?></p>
+		<?php endif; ?>
+
+		<p>
+			<?php if ( ! $uploads_safe ) : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+					<input type="hidden" name="action" value="securelite_apply_htaccess" />
+					<?php wp_nonce_field( 'securelite_htaccess_apply' ); ?>
+					<button type="submit" class="button button-primary"><?php esc_html_e( 'Apply uploads protection', 'securelite-wp-security' ); ?></button>
+				</form>
+			<?php else : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" onsubmit="return confirm('<?php echo esc_js( __( 'Remove SecureLite\'s uploads protection rules?', 'securelite-wp-security' ) ); ?>');">
+					<input type="hidden" name="action" value="securelite_revert_htaccess" />
+					<?php wp_nonce_field( 'securelite_htaccess_revert' ); ?>
+					<button type="submit" class="button"><?php esc_html_e( 'Remove protection', 'securelite-wp-security' ); ?></button>
+				</form>
+			<?php endif; ?>
+		</p>
+	</div>
+
+	<div class="securelite-card">
+		<h2><?php esc_html_e( 'Recent file-integrity changes', 'securelite-wp-security' ); ?></h2>
+		<?php if ( empty( $last_changes ) ) : ?>
+			<p class="securelite-ok"><?php esc_html_e( 'No unexpected file changes detected.', 'securelite-wp-security' ); ?></p>
+		<?php else : ?>
+			<ul class="securelite-changes">
+			<?php foreach ( $last_changes as $c ) : ?>
+				<li><code><?php echo esc_html( $c['path'] ); ?></code> — <?php echo esc_html( $c['change'] ); ?></li>
+			<?php endforeach; ?>
+			</ul>
+		<?php endif; ?>
+	</div>
+
+	<p class="description">
+		<?php esc_html_e( 'Every protection above runs on this site. Nothing is sent anywhere, and there is no account to create — which also means no third party can see your security events, and no outage elsewhere can affect your site.', 'securelite-wp-security' ); ?>
+	</p>
+</div>

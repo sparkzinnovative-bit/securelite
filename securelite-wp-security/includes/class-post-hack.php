@@ -34,8 +34,8 @@ class Post_Hack {
 	public function menu() {
 		add_submenu_page(
 			'securelite',
-			__( 'Recovery', 'securelite-agent' ),
-			__( 'Recovery', 'securelite-agent' ),
+			__( 'Recovery', 'securelite-wp-security' ),
+			__( 'Recovery', 'securelite-wp-security' ),
 			'manage_options',
 			'securelite-recovery',
 			array( $this, 'render' )
@@ -100,13 +100,13 @@ class Post_Hack {
 		$new = isset( $_POST['new_login'] ) ? sanitize_user( wp_unslash( $_POST['new_login'] ), true ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in guard() above.
 
 		if ( ! $uid || ! get_userdata( $uid ) ) {
-			$this->back( 'error', __( 'That user does not exist.', 'securelite-agent' ) );
+			$this->back( 'error', __( 'That user does not exist.', 'securelite-wp-security' ) );
 		}
 		if ( '' === $new || strlen( $new ) > 60 ) {
-			$this->back( 'error', __( 'Enter a valid new username (letters, numbers, and @ . _ - only).', 'securelite-agent' ) );
+			$this->back( 'error', __( 'Enter a valid new username (letters, numbers, and @ . _ - only).', 'securelite-wp-security' ) );
 		}
 		if ( username_exists( $new ) ) {
-			$this->back( 'error', __( 'That username is already taken.', 'securelite-agent' ) );
+			$this->back( 'error', __( 'That username is already taken.', 'securelite-wp-security' ) );
 		}
 
 		global $wpdb;
@@ -276,9 +276,9 @@ class Post_Hack {
 						'key'   => $kind . ':' . $slug,
 						'label' => ( 'plugins' === $kind )
 							/* translators: %s: plugin folder name */
-							? sprintf( __( 'Plugin — %s', 'securelite-agent' ), $slug )
+							? sprintf( __( 'Plugin — %s', 'securelite-wp-security' ), $slug )
 							/* translators: %s: theme folder name */
-							: sprintf( __( 'Theme — %s', 'securelite-agent' ), $slug ),
+							: sprintf( __( 'Theme — %s', 'securelite-wp-security' ), $slug ),
 					);
 				}
 			}
@@ -287,25 +287,25 @@ class Post_Hack {
 		if ( 0 === strpos( $path, $content . '/mu-plugins/' ) ) {
 			return array(
 				'key'   => 'mu-plugins',
-				'label' => __( 'Must-use plugins', 'securelite-agent' ),
+				'label' => __( 'Must-use plugins', 'securelite-wp-security' ),
 			);
 		}
 		if ( 0 === strpos( $path, $abs . '/wp-admin/' ) || 0 === strpos( $path, $abs . '/wp-includes/' ) ) {
 			return array(
 				'key'   => 'core',
-				'label' => __( 'WordPress core', 'securelite-agent' ),
+				'label' => __( 'WordPress core', 'securelite-wp-security' ),
 			);
 		}
 		if ( 0 === strpos( $path, $content . '/' ) ) {
 			return array(
 				'key'   => 'wp-content',
-				'label' => __( 'wp-content (drop-ins and loose files)', 'securelite-agent' ),
+				'label' => __( 'wp-content (drop-ins and loose files)', 'securelite-wp-security' ),
 			);
 		}
 
 		return array(
 			'key'   => 'root',
-			'label' => __( 'Site root', 'securelite-agent' ),
+			'label' => __( 'Site root', 'securelite-wp-security' ),
 		);
 	}
 
@@ -334,12 +334,12 @@ class Post_Hack {
 
 		$path = $this->wp_config_path();
 		if ( '' === $path || ! wp_is_writable( $path ) ) {
-			$this->back( 'error', __( 'wp-config.php was not found or is not writable.', 'securelite-agent' ) );
+			$this->back( 'error', __( 'wp-config.php was not found or is not writable.', 'securelite-wp-security' ) );
 		}
 
 		$content = file_get_contents( $path );
 		if ( false === $content ) {
-			$this->back( 'error', __( 'Could not read wp-config.php.', 'securelite-agent' ) );
+			$this->back( 'error', __( 'Could not read wp-config.php.', 'securelite-wp-security' ) );
 		}
 
 		// Back it up first.
@@ -358,11 +358,11 @@ class Post_Hack {
 		}
 
 		if ( 0 === $rotated ) {
-			$this->back( 'error', __( 'No salt definitions were found to rotate. Nothing changed.', 'securelite-agent' ) );
+			$this->back( 'error', __( 'No salt definitions were found to rotate. Nothing changed.', 'securelite-wp-security' ) );
 		}
 
 		if ( false === file_put_contents( $path, $content ) ) {
-			$this->back( 'error', __( 'Failed to write wp-config.php.', 'securelite-agent' ) );
+			$this->back( 'error', __( 'Failed to write wp-config.php.', 'securelite-wp-security' ) );
 		}
 
 		Queue::add( 'recovery_regen_salts', array( 'rotated' => $rotated ), 2 );
@@ -453,7 +453,7 @@ class Post_Hack {
 
 	private function guard( $nonce_action ) {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-agent' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-wp-security' ) );
 		}
 		check_admin_referer( $nonce_action );
 	}

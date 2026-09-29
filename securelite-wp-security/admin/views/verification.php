@@ -32,10 +32,10 @@ $post    = admin_url( 'admin-post.php' );
 $fixable = Verification::fixable_now( $results );
 
 $states = array(
-	'passed'      => array( 'passed', __( 'Passed', 'securelite-agent' ) ),
-	'not_enabled' => array( 'off', __( 'Not enabled', 'securelite-agent' ) ),
-	'failed'      => array( 'failed', __( 'Failed', 'securelite-agent' ) ),
-	'error'       => array( 'error', __( 'Skipped', 'securelite-agent' ) ),
+	'passed'      => array( 'passed', __( 'Passed', 'securelite-wp-security' ) ),
+	'not_enabled' => array( 'off', __( 'Not enabled', 'securelite-wp-security' ) ),
+	'failed'      => array( 'failed', __( 'Failed', 'securelite-wp-security' ) ),
+	'error'       => array( 'error', __( 'Skipped', 'securelite-wp-security' ) ),
 );
 $icons = array(
 	'passed' => '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10.5l3.2 3.2L15 7"/></svg>',
@@ -50,10 +50,10 @@ $svg_allowed = array(
 );
 ?>
 <div class="wrap securelite-wrap">
-	<?php $sl_page = __( 'Verification', 'securelite-agent' ); require SECURELITE_DIR . 'admin/views/_header.php'; ?>
+	<?php $sl_page = __( 'Verification', 'securelite-wp-security' ); require SECURELITE_DIR . 'admin/views/_header.php'; ?>
 
 	<p class="description sl-no-print" style="max-width:72ch;">
-		<?php esc_html_e( 'Run a safe attack simulation against your own site to prove each protection is live. The tests use harmless payloads, never save anything, and clean up after themselves. Results are honest — a protection only "passes" if it actually blocked the attack.', 'securelite-agent' ); ?>
+		<?php esc_html_e( 'Run a safe attack simulation against your own site to prove each protection is live. The tests use harmless payloads, never save anything, and clean up after themselves. Results are honest — a protection only "passes" if it actually blocked the attack.', 'securelite-wp-security' ); ?>
 	</p>
 
 	<p class="sl-no-print">
@@ -61,7 +61,7 @@ $svg_allowed = array(
 			<input type="hidden" name="action" value="securelite_run_simulation" />
 			<?php wp_nonce_field( 'securelite_run_simulation' ); ?>
 			<button type="submit" class="button button-primary button-hero">
-				<?php echo empty( $results ) ? esc_html__( 'Run Attack Simulation', 'securelite-agent' ) : esc_html__( 'Run again', 'securelite-agent' ); ?>
+				<?php echo empty( $results ) ? esc_html__( 'Run Attack Simulation', 'securelite-wp-security' ) : esc_html__( 'Run again', 'securelite-wp-security' ); ?>
 			</button>
 		</form>
 	</p>
@@ -71,7 +71,7 @@ $svg_allowed = array(
 	if ( $sl_fix_error ) :
 		delete_transient( 'securelite_verify_fix_error_' . get_current_user_id() );
 		?>
-		<div class="notice notice-error"><p><?php echo esc_html( __( 'That fix could not be applied:', 'securelite-agent' ) . ' ' . $sl_fix_error ); ?></p></div>
+		<div class="notice notice-error"><p><?php echo esc_html( __( 'That fix could not be applied:', 'securelite-wp-security' ) . ' ' . $sl_fix_error ); ?></p></div>
 	<?php endif; ?>
 
 	<div id="sl-sim-live" hidden></div>
@@ -90,10 +90,10 @@ $svg_allowed = array(
 					<div class="sl-sim-title">
 						<?php
 						if ( $all_pass ) {
-							esc_html_e( 'Every attack was blocked', 'securelite-agent' );
+							esc_html_e( 'Every attack was blocked', 'securelite-wp-security' );
 						} else {
 							/* translators: 1: protections that held, 2: total */
-							echo esc_html( sprintf( __( '%1$d of %2$d protections held', 'securelite-agent' ), $passed, $total ) );
+							echo esc_html( sprintf( __( '%1$d of %2$d protections held', 'securelite-wp-security' ), $passed, $total ) );
 						}
 						?>
 					</div>
@@ -101,13 +101,13 @@ $svg_allowed = array(
 						<?php
 						if ( $at ) {
 							/* translators: 1: site host, 2: date and time */
-							echo esc_html( sprintf( __( 'Verified for %1$s on %2$s', 'securelite-agent' ), wp_parse_url( home_url(), PHP_URL_HOST ), wp_date( 'M j, Y H:i', (int) $at ) ) );
+							echo esc_html( sprintf( __( 'Verified for %1$s on %2$s', 'securelite-wp-security' ), wp_parse_url( home_url(), PHP_URL_HOST ), wp_date( 'M j, Y H:i', (int) $at ) ) );
 						}
 						if ( $skipped > 0 ) {
 							echo ' · ' . esc_html(
 								sprintf(
 									/* translators: %d: number of checks that could not run */
-									_n( '%d check could not run and is not counted.', '%d checks could not run and are not counted.', $skipped, 'securelite-agent' ),
+									_n( '%d check could not run and is not counted.', '%d checks could not run and are not counted.', $skipped, 'securelite-wp-security' ),
 									$skipped
 								)
 							);
@@ -133,7 +133,7 @@ $svg_allowed = array(
 									<input type="hidden" name="action" value="securelite_verify_fix" />
 									<input type="hidden" name="check" value="<?php echo esc_attr( $r['key'] ); ?>" />
 									<?php wp_nonce_field( 'securelite_verify_fix' ); ?>
-									<button type="submit" class="button sl-enable"><?php esc_html_e( 'Enable & re-test', 'securelite-agent' ); ?></button>
+									<button type="submit" class="button sl-enable"><?php esc_html_e( 'Enable & re-test', 'securelite-wp-security' ); ?></button>
 								</form>
 							<?php endif; ?>
 						</span>
@@ -142,15 +142,15 @@ $svg_allowed = array(
 				<?php endforeach; ?>
 			</ol>
 			<div class="sl-sim-actions sl-no-print">
-				<button type="button" class="button" onclick="window.print()"><?php esc_html_e( 'Print / save report', 'securelite-agent' ); ?></button>
+				<button type="button" class="button" onclick="window.print()"><?php esc_html_e( 'Print / save report', 'securelite-wp-security' ); ?></button>
 			</div>
 		</div>
 		<p class="description" style="max-width:900px;">
-			<?php esc_html_e( 'This verifies known attack patterns against your current settings. It is not a guarantee against zero-day or novel attacks, a stolen password, or a vulnerability in another plugin.', 'securelite-agent' ); ?>
+			<?php esc_html_e( 'This verifies known attack patterns against your current settings. It is not a guarantee against zero-day or novel attacks, a stolen password, or a vulnerability in another plugin.', 'securelite-wp-security' ); ?>
 		</p>
 	<?php elseif ( ! $error ) : ?>
 		<div class="securelite-card">
-			<p class="securelite-ok"><?php esc_html_e( 'No simulation has run yet. Click "Run Attack Simulation" to verify your protections.', 'securelite-agent' ); ?></p>
+			<p class="securelite-ok"><?php esc_html_e( 'No simulation has run yet. Click "Run Attack Simulation" to verify your protections.', 'securelite-wp-security' ); ?></p>
 		</div>
 	<?php endif; ?>
 	</div><!-- #sl-sim-report -->

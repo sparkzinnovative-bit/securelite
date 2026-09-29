@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name:       SecureLite Agent
+ * Plugin Name:       SecureLite WP Security
  * Description:       Firewall, malware scanning, login hardening and 2FA — with a one-click simulation that proves each protection actually blocks a real attack. Runs entirely on your site; makes no outbound connections.
  * Version:           0.2.8
  * Requires at least: 6.2
@@ -8,7 +8,7 @@
  * Author:            SecureLite
  * License:           GPLv2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain:       securelite-agent
+ * Text Domain:       securelite-wp-security
  *
  * @package SecureLite
  */
@@ -41,7 +41,7 @@ function securelite_requirements_notice() {
 	echo '<div class="notice notice-error"><p>';
 	printf(
 		/* translators: 1: required PHP version, 2: required WordPress version, 3: current PHP version, 4: current WordPress version */
-		esc_html__( 'SecureLite needs PHP %1$s and WordPress %2$s or newer. This site runs PHP %3$s and WordPress %4$s, so SecureLite is not running and your site is not protected by it. Ask your host to update PHP, or update WordPress.', 'securelite-agent' ),
+		esc_html__( 'SecureLite needs PHP %1$s and WordPress %2$s or newer. This site runs PHP %3$s and WordPress %4$s, so SecureLite is not running and your site is not protected by it. Ask your host to update PHP, or update WordPress.', 'securelite-wp-security' ),
 		'7.4',
 		'6.2',
 		esc_html( PHP_VERSION ),
@@ -84,7 +84,7 @@ add_filter(
 	function ( $schedules ) {
 		$schedules['securelite_5min'] = array(
 			'interval' => 5 * MINUTE_IN_SECONDS,
-			'display'  => __( 'Every 5 minutes (SecureLite)', 'securelite-agent' ),
+			'display'  => __( 'Every 5 minutes (SecureLite)', 'securelite-wp-security' ),
 		);
 		return $schedules;
 	}
