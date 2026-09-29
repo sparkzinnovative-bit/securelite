@@ -153,7 +153,7 @@ class Admin {
 			'manage_options',
 			'securelite',
 			array( $this, 'render_dashboard' ),
-			'dashicons-shield-alt',
+			'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMCAyMCI+PHBhdGggZmlsbD0iYmxhY2siIGZpbGwtcnVsZT0iZXZlbm9kZCIgZD0iTTEwIDEuNSAyLjggNC4xdjUuMmMwIDQuNiAzIDcuOSA3LjIgOS4yIDQuMi0xLjMgNy4yLTQuNiA3LjItOS4yVjQuMUwxMCAxLjVaTTUuOSAxMC4yIDcuMSA5bDIgMiA0LjMtNC40IDEuMiAxLjItNS41IDUuNi0zLjItMy4yWiIvPjwvc3ZnPg==', // Shield-and-check mark, same as SecureLite Cloud.
 			81
 		);
 		add_submenu_page( 'securelite', __( 'Dashboard', 'securelite-security' ), __( 'Dashboard', 'securelite-security' ), 'manage_options', 'securelite', array( $this, 'render_dashboard' ) );

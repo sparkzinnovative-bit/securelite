@@ -50,11 +50,10 @@
 .sl-logo {
 	width: 40px; height: 40px; flex: 0 0 auto; border-radius: 11px;
 	display: grid; place-items: center;
-	background: linear-gradient(145deg, var(--sl-brand), var(--sl-brand-2));
+	background: #14201C; /* same mark as SecureLite Cloud: dark tile, gold shield, light check */
 }
-.sl-logo svg { width: 22px; height: 22px; display: block; }
-.sl-word { font-size: 19px; font-weight: 800; letter-spacing: -.02em; color: var(--sl-ink); }
-.sl-word span { color: var(--sl-brand-d); }
+.sl-logo svg { width: 26px; height: 26px; display: block; }
+.sl-word { font-size: 19px; font-weight: 700; letter-spacing: -.015em; color: var(--sl-ink); }
 .sl-ver {
 	font-size: 11px; font-weight: 600; letter-spacing: .04em;
 	color: var(--sl-muted); background: var(--sl-surface-2);

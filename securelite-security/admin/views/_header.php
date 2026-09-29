@@ -20,12 +20,12 @@ $sl_page = isset( $sl_page ) ? $sl_page : '';
 ?>
 <div class="sl-topbar">
 	<span class="sl-logo">
-		<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-			<path d="M12 2.5 4.5 5.5v5.2c0 4.6 3.2 8.9 7.5 10.3 4.3-1.4 7.5-5.7 7.5-10.3V5.5L12 2.5Z" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/>
-			<path d="m8.6 12 2.3 2.3 4.5-4.6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+		<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+			<path d="M16 3 5 7v8c0 7 4.6 12 11 14 6.4-2 11-7 11-14V7L16 3Z" stroke="#D2AC6C" stroke-width="1.8" stroke-linejoin="round"/>
+			<path d="m11 16 3.5 3.5L21.5 12" stroke="#DCE4DF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
 		</svg>
 	</span>
-	<span class="sl-word">Secure<span>Lite</span></span>
+	<span class="sl-word">SecureLite</span>
 	<?php if ( '' !== $sl_ver ) : ?>
 		<span class="sl-ver">v<?php echo esc_html( $sl_ver ); ?></span>
 	<?php endif; ?>
