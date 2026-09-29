@@ -177,9 +177,9 @@ class Reversal {
 	 */
 	public static function labels() {
 		return array(
-			'uploads_htaccess'   => __( 'the rule that stops PHP running in your uploads folder', 'securelite-wp-security' ),
-			'DISALLOW_FILE_EDIT' => __( 'the theme and plugin file editor setting', 'securelite-wp-security' ),
-			'SECURELITE_ALLOW_IP' => __( 'your trusted IP line in wp-config.php', 'securelite-wp-security' ),
+			'uploads_htaccess'   => __( 'the rule that stops PHP running in your uploads folder', 'securelite-security' ),
+			'DISALLOW_FILE_EDIT' => __( 'the theme and plugin file editor setting', 'securelite-security' ),
+			'SECURELITE_ALLOW_IP' => __( 'your trusted IP line in wp-config.php', 'securelite-security' ),
 		);
 	}
 }

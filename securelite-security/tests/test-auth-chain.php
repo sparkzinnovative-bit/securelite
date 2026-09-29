@@ -124,7 +124,7 @@ namespace {
 	echo "\nThe message\n";
 	$r = attempt( $e, 'naveen', 'wrong-again' );
 	ok( false !== strpos( $r->message, 'Login is paused for 15 minutes.' ), 'says how long: ' . strip_tags( $r->message ) );
-	ok( false !== strpos( $r->message, 'href="https://wordpress.org/plugins/securelite-wp-security/#faq"' ) && false !== strpos( $r->message, 'How to get back in' ), 'links to the public FAQ on WordPress.org' );
+	ok( false !== strpos( $r->message, 'href="https://wordpress.org/plugins/securelite-security/#faq"' ) && false !== strpos( $r->message, 'How to get back in' ), 'links to the public FAQ on WordPress.org' );
 	ok( false === stripos( $r->message, 'SECURELITE_ALLOW_IP' ) && false === stripos( $r->message, 'wp-config' ), 'carries no recovery details itself' );
 	$GLOBALS['state'][ 'lockout_ip_' . md5( '198.51.100.9' ) ]['until'] = time() + 30;
 	$r = attempt( $e, 'naveen', 'wrong-again' );

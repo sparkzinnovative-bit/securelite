@@ -7,7 +7,7 @@
 
 namespace {
 	define( 'ABSPATH', '/var/www/html/' );
-	define( 'WP_PLUGIN_DIR', dirname( __DIR__, 2 ) );   // .../sl  -> slug "securelite-wp-security"
+	define( 'WP_PLUGIN_DIR', dirname( __DIR__, 2 ) );   // .../sl  -> slug "securelite-security"
 	define( 'MINUTE_IN_SECONDS', 60 );
 	define( 'HOUR_IN_SECONDS', 3600 );
 	define( 'DAY_IN_SECONDS', 86400 );
@@ -198,10 +198,10 @@ namespace {
 		)
 	);
 	$b = lockout_block();
-	ok( false !== strpos( $b, 'securelite-wp-security' ), 'SecureLite is named in the chain' );
-	ok( preg_match( '/Login handled by: 5 securelite-wp-security/', $b ), 'the chain is sorted by priority, lowest first' );
+	ok( false !== strpos( $b, 'securelite-security' ), 'SecureLite is named in the chain' );
+	ok( preg_match( '/Login handled by: 5 securelite-security/', $b ), 'the chain is sorted by priority, lowest first' );
 	ok( false !== strpos( $b, '20 ' ), 'the later callback is listed too' );
-	ok( strpos( $b, '5 securelite-wp-security' ) < strpos( $b, '20 ' ), 'and in the order they actually run' );
+	ok( strpos( $b, '5 securelite-security' ) < strpos( $b, '20 ' ), 'and in the order they actually run' );
 
 	reset_all();
 	$b = lockout_block();

@@ -1,4 +1,4 @@
-=== SecureLite WP Security ===
+=== SecureLite Security ===
 Contributors: naveenkumartds
 Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
@@ -52,7 +52,7 @@ A PHP plugin cannot stop a volumetric DDoS, and SecureLite does not claim to. Fo
 
 == Installation ==
 
-1. Upload the `securelite-wp-security` folder to `/wp-content/plugins/`, or install the zip through Plugins > Add New > Upload.
+1. Upload the `securelite-security` folder to `/wp-content/plugins/`, or install the zip through Plugins > Add New > Upload.
 2. Activate through the Plugins screen.
 3. Go to **SecureLite > Verification** and click **Run Attack Simulation**. Whatever is not yet protecting you gets an Enable button right there.
 4. Optionally visit **SecureLite > Settings** to tune thresholds, hide your login URL, or add your own IP as trusted.
@@ -67,8 +67,8 @@ Any one of these works without logging in:
 
 1. **Wait.** Login pauses for 15 minutes by default, then opens again. An address that keeps getting locked waits longer, up to 24 hours. The lockout message shows how long is left.
 2. **Trust your address.** Add this line to wp-config.php, above the line that says "That's all, stop editing!", using your own IP address: `define( 'SECURELITE_ALLOW_IP', '203.0.113.45' );`
-3. **Switch SecureLite off.** Rename the `wp-content/plugins/securelite-wp-security` folder to `securelite-wp-security-off` using FTP or your host's file manager. The normal login page returns immediately.
-4. **With SSH access**, run `wp plugin deactivate securelite-wp-security`.
+3. **Switch SecureLite off.** Rename the `wp-content/plugins/securelite-security` folder to `securelite-security-off` using FTP or your host's file manager. The normal login page returns immediately.
+4. **With SSH access**, run `wp plugin deactivate securelite-security`.
 
 Forgot your hidden login address? It was emailed to the site administrator when you set it. Otherwise, option 3 restores the normal login page.
 
@@ -84,7 +84,7 @@ Lockouts are the remaining case, the same as with any plugin that limits login a
 
 `define( 'SECURELITE_ALLOW_IP', '203.0.113.45' );`
 
-You can also rename the `wp-content/plugins/securelite-wp-security` folder over FTP, or run `wp plugin deactivate securelite-wp-security`. Better still, set it up before you need it: under Settings > Login protection, **Add my IP to wp-config.php** writes that line for you (backing up the file first). If the file is locked by your host, it tells you why and gives you the exact line to paste. All three ways back in are also on the Support screen and emailed to you once, the first time you save with login protection on.
+You can also rename the `wp-content/plugins/securelite-security` folder over FTP, or run `wp plugin deactivate securelite-security`. Better still, set it up before you need it: under Settings > Login protection, **Add my IP to wp-config.php** writes that line for you (backing up the file first). If the file is locked by your host, it tells you why and gives you the exact line to paste. All three ways back in are also on the Support screen and emailed to you once, the first time you save with login protection on.
 
 = My site is behind Cloudflare. Do I need to change anything? =
 

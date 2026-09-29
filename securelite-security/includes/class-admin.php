@@ -53,7 +53,7 @@ class Admin {
 	 */
 	public function handle_trust_ip_config() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-wp-security' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
 		}
 		check_admin_referer( 'securelite_trust_ip_config' );
 
@@ -69,21 +69,21 @@ class Admin {
 				$data   = $res->get_error_data();
 				$notice = array(
 					'type'    => 'error',
-					'message' => __( 'Your IP was not added to wp-config.php.', 'securelite-wp-security' ) . ' ' . $res->get_error_message(),
+					'message' => __( 'Your IP was not added to wp-config.php.', 'securelite-security' ) . ' ' . $res->get_error_message(),
 					'line'    => is_array( $data ) && isset( $data['line'] ) ? (string) $data['line'] : '',
 				);
 			} elseif ( 'already' === $res ) {
 				$notice = array(
 					'type'    => 'info',
 					/* translators: %s: IP address */
-					'message' => sprintf( __( 'Your IP (%s) is already trusted in wp-config.php. Nothing needed changing.', 'securelite-wp-security' ), $ip ),
+					'message' => sprintf( __( 'Your IP (%s) is already trusted in wp-config.php. Nothing needed changing.', 'securelite-security' ), $ip ),
 				);
 			} else {
 				Queue::add( 'wpconfig_allow_ip', array( 'ip' => $ip ), 1 );
 				$notice = array(
 					'type'    => 'success',
 					/* translators: %s: IP address */
-					'message' => sprintf( __( 'Done. %s is now trusted in wp-config.php, so a lockout can never block this address, even if you cannot reach this screen. A backup of the original file was saved first. If your IP changes, click the button again from the new address.', 'securelite-wp-security' ), $ip ),
+					'message' => sprintf( __( 'Done. %s is now trusted in wp-config.php, so a lockout can never block this address, even if you cannot reach this screen. A backup of the original file was saved first. If your IP changes, click the button again from the new address.', 'securelite-security' ), $ip ),
 				);
 			}
 		}
@@ -110,7 +110,7 @@ class Admin {
 		echo '<div class="notice notice-' . esc_attr( $class ) . ' is-dismissible"><p>' . esc_html( $notice['message'] ) . '</p>';
 		if ( ! empty( $notice['line'] ) ) {
 			echo '<p><input type="text" id="sl_trust_ip_line" class="code large-text" readonly style="max-width:520px;" value="' . esc_attr( $notice['line'] ) . '" /> ';
-			echo '<button type="button" class="button sl-copy" data-sl-copy="sl_trust_ip_line" data-sl-done="' . esc_attr__( 'Copied', 'securelite-wp-security' ) . '">' . esc_html__( 'Copy line', 'securelite-wp-security' ) . '</button></p>';
+			echo '<button type="button" class="button sl-copy" data-sl-copy="sl_trust_ip_line" data-sl-done="' . esc_attr__( 'Copied', 'securelite-security' ) . '">' . esc_html__( 'Copy line', 'securelite-security' ) . '</button></p>';
 		}
 		echo '</div>';
 	}
@@ -139,7 +139,7 @@ class Admin {
 		echo esc_html(
 			sprintf(
 				/* translators: %s: list of restored protections */
-				__( 'SecureLite handed these back when it was deactivated and has now restored them: %s.', 'securelite-wp-security' ),
+				__( 'SecureLite handed these back when it was deactivated and has now restored them: %s.', 'securelite-security' ),
 				implode( ', ', $names )
 			)
 		);
@@ -148,16 +148,16 @@ class Admin {
 
 	public function menu() {
 		add_menu_page(
-			__( 'SecureLite', 'securelite-wp-security' ),
-			__( 'SecureLite', 'securelite-wp-security' ),
+			__( 'SecureLite', 'securelite-security' ),
+			__( 'SecureLite', 'securelite-security' ),
 			'manage_options',
 			'securelite',
 			array( $this, 'render_dashboard' ),
 			'dashicons-shield-alt',
 			81
 		);
-		add_submenu_page( 'securelite', __( 'Dashboard', 'securelite-wp-security' ), __( 'Dashboard', 'securelite-wp-security' ), 'manage_options', 'securelite', array( $this, 'render_dashboard' ) );
-		add_submenu_page( 'securelite', __( 'Settings', 'securelite-wp-security' ), __( 'Settings', 'securelite-wp-security' ), 'manage_options', 'securelite-settings', array( $this, 'render_settings' ) );
+		add_submenu_page( 'securelite', __( 'Dashboard', 'securelite-security' ), __( 'Dashboard', 'securelite-security' ), 'manage_options', 'securelite', array( $this, 'render_dashboard' ) );
+		add_submenu_page( 'securelite', __( 'Settings', 'securelite-security' ), __( 'Settings', 'securelite-security' ), 'manage_options', 'securelite-settings', array( $this, 'render_settings' ) );
 	}
 
 	public function assets( $hook ) {
@@ -181,7 +181,7 @@ class Admin {
 	}
 
 	public function action_links( $links ) {
-		$settings = '<a href="' . esc_url( admin_url( 'admin.php?page=securelite-settings' ) ) . '">' . esc_html__( 'Settings', 'securelite-wp-security' ) . '</a>';
+		$settings = '<a href="' . esc_url( admin_url( 'admin.php?page=securelite-settings' ) ) . '">' . esc_html__( 'Settings', 'securelite-security' ) . '</a>';
 		array_unshift( $links, $settings );
 		return $links;
 	}
@@ -258,12 +258,12 @@ class Admin {
 
 		if ( '' !== $slug && in_array( $slug, $reserved, true ) ) {
 			$slug = '';
-			add_settings_error( 'securelite_settings', 'bad_login_slug', __( 'That login slug is reserved — pick a different word.', 'securelite-wp-security' ) );
+			add_settings_error( 'securelite_settings', 'bad_login_slug', __( 'That login slug is reserved — pick a different word.', 'securelite-security' ) );
 		}
 
 		if ( '' !== $slug && strlen( $slug ) < 3 ) {
 			$slug = '';
-			add_settings_error( 'securelite_settings', 'short_login_slug', __( 'A login slug needs at least three characters — short ones are guessed quickly.', 'securelite-wp-security' ) );
+			add_settings_error( 'securelite_settings', 'short_login_slug', __( 'A login slug needs at least three characters — short ones are guessed quickly.', 'securelite-security' ) );
 		}
 
 		// A slug that collides with a page, post or category takes that content
@@ -276,7 +276,7 @@ class Admin {
 				'taken_login_slug',
 				sprintf(
 					/* translators: %s: the slug that was rejected */
-					__( 'Something on this site already lives at /%s — pick a different word, or the login form would take its place.', 'securelite-wp-security' ),
+					__( 'Something on this site already lives at /%s — pick a different word, or the login form would take its place.', 'securelite-security' ),
 					esc_html( isset( $input['login_slug'] ) ? sanitize_title( $input['login_slug'] ) : '' )
 				)
 			);
@@ -301,7 +301,7 @@ class Admin {
 			$out['notify_email'] = sanitize_email( $notify_email );
 		} else {
 			$out['notify_email'] = '';
-			add_settings_error( 'securelite_settings', 'bad_notify_email', __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-wp-security' ) );
+			add_settings_error( 'securelite_settings', 'bad_notify_email', __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-security' ) );
 		}
 
 		$notify_mode        = isset( $input['notify_mode'] ) ? sanitize_key( $input['notify_mode'] ) : 'digest';
@@ -337,7 +337,7 @@ class Admin {
 				add_settings_error(
 					'securelite_settings',
 					'bad_support_link',
-					__( 'The support link was not saved — it is neither a valid http(s) address nor an email address.', 'securelite-wp-security' )
+					__( 'The support link was not saved — it is neither a valid http(s) address nor an email address.', 'securelite-security' )
 				);
 			}
 		}
@@ -365,7 +365,7 @@ class Admin {
 				'bad_trusted_proxy',
 				sprintf(
 					/* translators: %s: comma-separated list of rejected entries */
-					__( 'These trusted-proxy entries were not saved because they are not a valid IP address or CIDR range: %s', 'securelite-wp-security' ),
+					__( 'These trusted-proxy entries were not saved because they are not a valid IP address or CIDR range: %s', 'securelite-security' ),
 					esc_html( implode( ', ', array_slice( $proxy_bad, 0, 10 ) ) )
 				)
 			);
@@ -399,7 +399,7 @@ class Admin {
 				'shared_allowlist_ip',
 				sprintf(
 					/* translators: %s: comma-separated list of rejected entries */
-					__( 'These trusted IPs were not saved because they belong to Cloudflare and are shared by huge numbers of visitors: %s. Turn on "Behind a proxy/CDN" and the Cloudflare preset so SecureLite sees real visitor addresses instead.', 'securelite-wp-security' ),
+					__( 'These trusted IPs were not saved because they belong to Cloudflare and are shared by huge numbers of visitors: %s. Turn on "Behind a proxy/CDN" and the Cloudflare preset so SecureLite sees real visitor addresses instead.', 'securelite-security' ),
 					esc_html( implode( ', ', array_slice( $shared, 0, 10 ) ) )
 				)
 			);
@@ -412,7 +412,7 @@ class Admin {
 				'bad_allowlist_ip',
 				sprintf(
 					/* translators: %s: comma-separated list of rejected entries */
-					__( 'These trusted-IP entries were not saved because they are not a valid IP address or CIDR range: %s', 'securelite-wp-security' ),
+					__( 'These trusted-IP entries were not saved because they are not a valid IP address or CIDR range: %s', 'securelite-security' ),
 					esc_html( implode( ', ', array_slice( $bad, 0, 10 ) ) )
 				)
 			);
@@ -456,7 +456,7 @@ class Admin {
 		$sent = wp_mail(
 			$to,
 			/* translators: %s: site name */
-			sprintf( __( '[%s] Keep this: how to get back in if SecureLite locks you out', 'securelite-wp-security' ), $site ),
+			sprintf( __( '[%s] Keep this: how to get back in if SecureLite locks you out', 'securelite-security' ), $site ),
 			sprintf(
 				/* translators: 1: site name, 2: define() line, 3: plugin folder, 4: renamed folder, 5: WP-CLI command, 6: site URL */
 				__( "You have turned on login protection for %1\$s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, or after losing your authenticator app.
@@ -474,7 +474,7 @@ Any ONE of these gets you back in without logging in:
 
 This email is sent once. Keep it somewhere other than this site.
 
-%6\$s", 'securelite-wp-security' ),
+%6\$s", 'securelite-security' ),
 				$site,
 				$rec['define'],
 				$rec['folder'],
@@ -490,7 +490,7 @@ This email is sent once. Keep it somewhere other than this site.
 				'recovery_mailed',
 				sprintf(
 					/* translators: %s: email address */
-					__( 'Settings saved. We also emailed %s three ways back in, in case you are ever locked out. Keep that email.', 'securelite-wp-security' ),
+					__( 'Settings saved. We also emailed %s three ways back in, in case you are ever locked out. Keep that email.', 'securelite-security' ),
 					esc_html( $to )
 				),
 				'success'

@@ -160,14 +160,14 @@ class Password_Policy {
 		if ( $len < $min ) {
 			$out['pw_short'] = sprintf(
 				/* translators: %d: minimum number of characters */
-				__( '<strong>Password too short.</strong> This account needs at least %d characters. A short memorable phrase of several words is easier to remember than a short complicated one, and much harder to guess.', 'securelite-wp-security' ),
+				__( '<strong>Password too short.</strong> This account needs at least %d characters. A short memorable phrase of several words is easier to remember than a short complicated one, and much harder to guess.', 'securelite-security' ),
 				$min
 			);
 			return $out; // No point piling on once it is too short.
 		}
 
 		if ( in_array( $lower, self::COMMON, true ) ) {
-			$out['pw_common'] = __( '<strong>That password is one of the most common in use.</strong> It appears in every attacker wordlist, so it would be guessed almost immediately regardless of its length.', 'securelite-wp-security' );
+			$out['pw_common'] = __( '<strong>That password is one of the most common in use.</strong> It appears in every attacker wordlist, so it would be guessed almost immediately regardless of its length.', 'securelite-security' );
 		}
 
 		// Contains the username, or the part of the email before the @.
@@ -183,14 +183,14 @@ class Password_Policy {
 		}
 		foreach ( $needles as $needle ) {
 			if ( false !== strpos( $lower, $needle ) ) {
-				$out['pw_personal'] = __( '<strong>Password contains your username or email address.</strong> Those are the first things an attacker tries, so they add no strength.', 'securelite-wp-security' );
+				$out['pw_personal'] = __( '<strong>Password contains your username or email address.</strong> Those are the first things an attacker tries, so they add no strength.', 'securelite-security' );
 				break;
 			}
 		}
 
 		// A single repeated character, or a straight run up or down.
 		if ( $this->is_sequential_or_repeated( $password ) ) {
-			$out['pw_pattern'] = __( '<strong>Password is a simple pattern.</strong> Repeated characters and runs like 123456 or abcdef are tried first.', 'securelite-wp-security' );
+			$out['pw_pattern'] = __( '<strong>Password is a simple pattern.</strong> Repeated characters and runs like 123456 or abcdef are tried first.', 'securelite-security' );
 		}
 
 		// Character classes — waived for genuine passphrases, because length
@@ -205,7 +205,7 @@ class Password_Policy {
 			if ( $classes < 3 ) {
 				$out['pw_classes'] = sprintf(
 					/* translators: %d: passphrase length that waives this rule */
-					__( '<strong>Password needs more variety.</strong> Use at least three of: lower case, upper case, numbers, symbols — or simply make it %d characters or longer, which is stronger anyway.', 'securelite-wp-security' ),
+					__( '<strong>Password needs more variety.</strong> Use at least three of: lower case, upper case, numbers, symbols — or simply make it %d characters or longer, which is stronger anyway.', 'securelite-security' ),
 					self::PASSPHRASE_LENGTH
 				);
 			}
@@ -337,8 +337,8 @@ class Password_Policy {
 			'<a href="%s">%s</a>',
 			esc_url( $url ),
 			$flagged
-				? esc_html__( 'Cancel password change', 'securelite-wp-security' )
-				: esc_html__( 'Require new password', 'securelite-wp-security' )
+				? esc_html__( 'Cancel password change', 'securelite-security' )
+				: esc_html__( 'Require new password', 'securelite-security' )
 		);
 
 		return $actions;
@@ -352,7 +352,7 @@ class Password_Policy {
 		$set     = ! empty( $_GET['set'] ); // phpcs:ignore WordPress.Security.NonceVerification
 
 		if ( $user_id <= 0 || ! current_user_can( 'edit_user', $user_id ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-wp-security' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
 		}
 		check_admin_referer( 'securelite_force_pw_' . $user_id );
 
@@ -410,8 +410,8 @@ class Password_Policy {
 		if ( $user_id && get_user_meta( $user_id, self::FORCE_META, true ) ) {
 			printf(
 				'<div class="notice notice-warning"><p><strong>%s</strong> %s</p></div>',
-				esc_html__( 'A new password is required for this account.', 'securelite-wp-security' ),
-				esc_html__( 'Use "Set New Password" below and save this page. The rest of the dashboard is available again once the new password is saved.', 'securelite-wp-security' )
+				esc_html__( 'A new password is required for this account.', 'securelite-security' ),
+				esc_html__( 'Use "Set New Password" below and save this page. The rest of the dashboard is available again once the new password is saved.', 'securelite-security' )
 			);
 			return;
 		}
@@ -420,12 +420,12 @@ class Password_Policy {
 		if ( 'set' === $flash ) {
 			printf(
 				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
-				esc_html__( 'That account will be asked to set a new password the next time it opens the dashboard.', 'securelite-wp-security' )
+				esc_html__( 'That account will be asked to set a new password the next time it opens the dashboard.', 'securelite-security' )
 			);
 		} elseif ( 'cleared' === $flash ) {
 			printf(
 				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
-				esc_html__( 'The password change requirement was removed.', 'securelite-wp-security' )
+				esc_html__( 'The password change requirement was removed.', 'securelite-security' )
 			);
 		}
 	}

@@ -82,7 +82,7 @@ class Two_Factor {
 
 		if ( '' === $raw ) {
 			add_action( 'login_form', array( $this, 'code_field' ) );
-			return new \WP_Error( 'securelite_totp_required', __( 'Enter your authentication code.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'securelite_totp_required', __( 'Enter your authentication code.', 'securelite-security' ) );
 		}
 
 		// A six-digit value is a TOTP; anything else is treated as a recovery code.
@@ -99,17 +99,17 @@ class Two_Factor {
 
 		Queue::add( 'totp_failed', array( 'user_id' => (int) $user->ID ), 2 );
 		add_action( 'login_form', array( $this, 'code_field' ) );
-		return new \WP_Error( 'securelite_totp_bad', __( 'That code was not accepted.', 'securelite-wp-security' ) );
+		return new \WP_Error( 'securelite_totp_bad', __( 'That code was not accepted.', 'securelite-security' ) );
 	}
 
 	/**
 	 * Render the code field on the login form.
 	 */
 	public function code_field() {
-		echo '<p><label for="securelite_totp">' . esc_html__( 'Authentication code', 'securelite-wp-security' ) .
+		echo '<p><label for="securelite_totp">' . esc_html__( 'Authentication code', 'securelite-security' ) .
 			'<br /><input type="text" inputmode="numeric" autocomplete="one-time-code" name="securelite_totp" id="securelite_totp" class="input" value="" size="20" /></label></p>' .
 			'<p class="description" style="margin-bottom:16px;">' .
-			esc_html__( 'Lost your phone? Enter one of your recovery codes instead.', 'securelite-wp-security' ) .
+			esc_html__( 'Lost your phone? Enter one of your recovery codes instead.', 'securelite-security' ) .
 			'</p>';
 	}
 
@@ -228,13 +228,13 @@ class Two_Factor {
 						'You have %d SecureLite recovery code left.',
 						'You have %d SecureLite recovery codes left.',
 						$left,
-						'securelite-wp-security'
+						'securelite-security'
 					),
 					$left
 				)
 			),
 			esc_url( admin_url( 'profile.php#securelite-2fa' ) ),
-			esc_html__( 'Generate a new set', 'securelite-wp-security' )
+			esc_html__( 'Generate a new set', 'securelite-security' )
 		);
 	}
 
@@ -274,7 +274,7 @@ class Two_Factor {
 		$enabled = (bool) get_user_meta( $user->ID, self::META_ENABLED, true );
 		$fresh   = get_transient( 'securelite_rc_' . $user->ID );
 
-		echo '<h2 id="securelite-2fa">' . esc_html__( 'SecureLite Two-Factor', 'securelite-wp-security' ) . '</h2>';
+		echo '<h2 id="securelite-2fa">' . esc_html__( 'SecureLite Two-Factor', 'securelite-security' ) . '</h2>';
 		wp_nonce_field( 'securelite_totp_profile', 'securelite_totp_nonce' );
 
 		if ( is_array( $fresh ) && $fresh ) {
@@ -300,8 +300,8 @@ class Two_Factor {
 	 */
 	private function render_codes( $codes ) {
 		echo '<div class="notice notice-success" style="padding:12px 16px;">';
-		echo '<p><strong>' . esc_html__( 'Save your recovery codes now — this is the only time they are shown.', 'securelite-wp-security' ) . '</strong><br />';
-		echo esc_html__( 'Each one works once, and any of them will get you in if you lose your authenticator.', 'securelite-wp-security' ) . '</p>';
+		echo '<p><strong>' . esc_html__( 'Save your recovery codes now — this is the only time they are shown.', 'securelite-security' ) . '</strong><br />';
+		echo esc_html__( 'Each one works once, and any of them will get you in if you lose your authenticator.', 'securelite-security' ) . '</p>';
 		echo '<pre style="background:#fff;border:1px solid #ccd0d4;padding:12px;margin:8px 0;font-size:14px;line-height:1.8;">';
 		foreach ( $codes as $code ) {
 			echo esc_html( $code ) . "\n";
@@ -318,15 +318,15 @@ class Two_Factor {
 		$left = $this->recovery_remaining( $user->ID );
 		?>
 		<tr>
-			<th><?php esc_html_e( 'Status', 'securelite-wp-security' ); ?></th>
+			<th><?php esc_html_e( 'Status', 'securelite-security' ); ?></th>
 			<td>
-				<p><strong><?php esc_html_e( 'Two-factor authentication is on for this account.', 'securelite-wp-security' ); ?></strong></p>
+				<p><strong><?php esc_html_e( 'Two-factor authentication is on for this account.', 'securelite-security' ); ?></strong></p>
 				<p class="description">
 					<?php
 					echo esc_html(
 						sprintf(
 							/* translators: %d: number of codes remaining */
-							_n( '%d recovery code remaining.', '%d recovery codes remaining.', $left, 'securelite-wp-security' ),
+							_n( '%d recovery code remaining.', '%d recovery codes remaining.', $left, 'securelite-security' ),
 							$left
 						)
 					);
@@ -335,13 +335,13 @@ class Two_Factor {
 				<p>
 					<label>
 						<input type="checkbox" name="securelite_totp_regen" value="1" />
-						<?php esc_html_e( 'Generate a new set of recovery codes (the old ones stop working)', 'securelite-wp-security' ); ?>
+						<?php esc_html_e( 'Generate a new set of recovery codes (the old ones stop working)', 'securelite-security' ); ?>
 					</label>
 				</p>
 				<p>
 					<label>
 						<input type="checkbox" name="securelite_totp_disable" value="1" />
-						<?php esc_html_e( 'Turn off two-factor authentication for this account', 'securelite-wp-security' ); ?>
+						<?php esc_html_e( 'Turn off two-factor authentication for this account', 'securelite-security' ); ?>
 					</label>
 				</p>
 			</td>
@@ -361,28 +361,28 @@ class Two_Factor {
 		$uri    = "otpauth://totp/{$label}?secret={$secret}&issuer={$issuer}";
 		?>
 		<tr>
-			<th><label for="securelite_totp_verify"><?php esc_html_e( 'Set up two-factor', 'securelite-wp-security' ); ?></label></th>
+			<th><label for="securelite_totp_verify"><?php esc_html_e( 'Set up two-factor', 'securelite-security' ); ?></label></th>
 			<td>
 				<p class="description" style="margin-bottom:8px;">
-					<?php esc_html_e( 'Add this secret to Google Authenticator, Authy, 1Password or similar:', 'securelite-wp-security' ); ?><br />
+					<?php esc_html_e( 'Add this secret to Google Authenticator, Authy, 1Password or similar:', 'securelite-security' ); ?><br />
 					<code style="font-size:14px;"><?php echo esc_html( $secret ); ?></code>
 				</p>
 				<p class="description" style="margin-bottom:12px;">
-					<?php esc_html_e( 'Or use this setup URI:', 'securelite-wp-security' ); ?><br />
+					<?php esc_html_e( 'Or use this setup URI:', 'securelite-security' ); ?><br />
 					<code style="word-break:break-all;"><?php echo esc_html( $uri ); ?></code>
 				</p>
 				<p>
-					<label for="securelite_totp_verify"><strong><?php esc_html_e( 'Enter the 6-digit code your app shows now', 'securelite-wp-security' ); ?></strong></label><br />
+					<label for="securelite_totp_verify"><strong><?php esc_html_e( 'Enter the 6-digit code your app shows now', 'securelite-security' ); ?></strong></label><br />
 					<input type="text" inputmode="numeric" autocomplete="one-time-code" id="securelite_totp_verify" name="securelite_totp_verify" class="regular-text" value="" style="max-width:180px;" />
 				</p>
 				<p>
 					<label>
 						<input type="checkbox" name="securelite_totp_enabled" value="1" />
-						<?php esc_html_e( 'Turn on two-factor authentication for this account', 'securelite-wp-security' ); ?>
+						<?php esc_html_e( 'Turn on two-factor authentication for this account', 'securelite-security' ); ?>
 					</label>
 				</p>
 				<p class="description">
-					<?php esc_html_e( 'The code is checked before this is switched on. If your app and this site disagree, nothing changes and you stay logged in — which is the point.', 'securelite-wp-security' ); ?>
+					<?php esc_html_e( 'The code is checked before this is switched on. If your app and this site disagree, nothing changes and you stay logged in — which is the point.', 'securelite-security' ); ?>
 				</p>
 			</td>
 		</tr>
@@ -440,7 +440,7 @@ class Two_Factor {
 		if ( '' === $code ) {
 			$errors->add(
 				'securelite_totp_no_code',
-				__( '<strong>Two-factor not enabled:</strong> enter the 6-digit code from your authenticator app to confirm it is set up correctly. Nothing else on this page was changed.', 'securelite-wp-security' )
+				__( '<strong>Two-factor not enabled:</strong> enter the 6-digit code from your authenticator app to confirm it is set up correctly. Nothing else on this page was changed.', 'securelite-security' )
 			);
 			return;
 		}
@@ -448,7 +448,7 @@ class Two_Factor {
 		if ( ! $secret || ! $this->check_code( $secret, $code ) ) {
 			$errors->add(
 				'securelite_totp_bad_code',
-				__( '<strong>Two-factor not enabled:</strong> that code was not accepted. Check that you added the secret to your app, and that your phone\'s clock is set automatically. Nothing else on this page was changed.', 'securelite-wp-security' )
+				__( '<strong>Two-factor not enabled:</strong> that code was not accepted. Check that you added the secret to your app, and that your phone\'s clock is set automatically. Nothing else on this page was changed.', 'securelite-security' )
 			);
 		}
 	}

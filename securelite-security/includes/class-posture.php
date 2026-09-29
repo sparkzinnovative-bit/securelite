@@ -51,27 +51,27 @@ class Posture {
 
 		// 1. File editing enabled in admin (unless the admin has opted to allow it).
 		if ( ( ! defined( 'DISALLOW_FILE_EDIT' ) || ! DISALLOW_FILE_EDIT ) && ! securelite_setting( 'allow_file_edit' ) ) {
-			$findings[] = $this->finding( 'file_edit', 2, __( 'Built-in theme/plugin file editor is enabled.', 'securelite-wp-security' ), __( 'Add define(\'DISALLOW_FILE_EDIT\', true); to wp-config.php.', 'securelite-wp-security' ) );
+			$findings[] = $this->finding( 'file_edit', 2, __( 'Built-in theme/plugin file editor is enabled.', 'securelite-security' ), __( 'Add define(\'DISALLOW_FILE_EDIT\', true); to wp-config.php.', 'securelite-security' ) );
 		}
 
 		// 2. Debug display on in production.
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && defined( 'WP_DEBUG_DISPLAY' ) && WP_DEBUG_DISPLAY ) {
-			$findings[] = $this->finding( 'debug_display', 2, __( 'WP_DEBUG_DISPLAY is on — errors may leak to visitors.', 'securelite-wp-security' ), __( 'Set WP_DEBUG_DISPLAY to false on production.', 'securelite-wp-security' ) );
+			$findings[] = $this->finding( 'debug_display', 2, __( 'WP_DEBUG_DISPLAY is on — errors may leak to visitors.', 'securelite-security' ), __( 'Set WP_DEBUG_DISPLAY to false on production.', 'securelite-security' ) );
 		}
 
 		// 3. Default 'admin' username exists.
 		if ( username_exists( 'admin' ) ) {
-			$findings[] = $this->finding( 'admin_user', 1, __( 'A user named "admin" exists — a common brute-force target.', 'securelite-wp-security' ), __( 'Create a new admin with a unique name and remove "admin".', 'securelite-wp-security' ) );
+			$findings[] = $this->finding( 'admin_user', 1, __( 'A user named "admin" exists — a common brute-force target.', 'securelite-security' ), __( 'Create a new admin with a unique name and remove "admin".', 'securelite-security' ) );
 		}
 
 		// 4. XML-RPC reachable (and not blocked by us).
 		if ( ! securelite_setting( 'block_xmlrpc' ) ) {
-			$findings[] = $this->finding( 'xmlrpc', 1, __( 'XML-RPC is enabled and can be abused for amplification attacks.', 'securelite-wp-security' ), __( 'Enable XML-RPC blocking in SecureLite settings.', 'securelite-wp-security' ) );
+			$findings[] = $this->finding( 'xmlrpc', 1, __( 'XML-RPC is enabled and can be abused for amplification attacks.', 'securelite-security' ), __( 'Enable XML-RPC blocking in SecureLite settings.', 'securelite-security' ) );
 		}
 
 		// 5. Not served over HTTPS (skipped on local/dev hosts, where http is normal).
 		if ( ! is_ssl() && 'https' !== wp_parse_url( home_url(), PHP_URL_SCHEME ) && ! $this->is_local_site() ) {
-			$findings[] = $this->finding( 'no_https', 2, __( 'Site does not appear to enforce HTTPS.', 'securelite-wp-security' ), __( 'Install an SSL certificate and force HTTPS.', 'securelite-wp-security' ) );
+			$findings[] = $this->finding( 'no_https', 2, __( 'Site does not appear to enforce HTTPS.', 'securelite-security' ), __( 'Install an SSL certificate and force HTTPS.', 'securelite-security' ) );
 		}
 
 		// 7. No password policy. Scored, because it is one toggle away — and
@@ -81,8 +81,8 @@ class Posture {
 			$findings[] = $this->finding(
 				'password_policy',
 				2,
-				__( 'Weak passwords are not being refused.', 'securelite-wp-security' ),
-				__( 'Turn on the password policy in SecureLite settings. WordPress warns about weak passwords but still accepts them.', 'securelite-wp-security' )
+				__( 'Weak passwords are not being refused.', 'securelite-security' ),
+				__( 'Turn on the password policy in SecureLite settings. WordPress warns about weak passwords but still accepts them.', 'securelite-security' )
 			);
 		}
 
@@ -102,10 +102,10 @@ class Posture {
 				1,
 				sprintf(
 					/* translators: %d: number of administrator accounts */
-					_n( '%d administrator account exists.', '%d administrator accounts exist.', $admins['total'], 'securelite-wp-security' ),
+					_n( '%d administrator account exists.', '%d administrator accounts exist.', $admins['total'], 'securelite-security' ),
 					$admins['total']
 				),
-				__( 'Every administrator is another password that can be the weak one. Demote anyone who does not genuinely need full access.', 'securelite-wp-security' ),
+				__( 'Every administrator is another password that can be the weak one. Demote anyone who does not genuinely need full access.', 'securelite-security' ),
 				false
 			);
 		}
@@ -116,10 +116,10 @@ class Posture {
 				1,
 				sprintf(
 					/* translators: %d: number of dormant administrator accounts */
-					_n( '%d administrator has not signed in for six months.', '%d administrators have not signed in for six months.', $admins['dormant'], 'securelite-wp-security' ),
+					_n( '%d administrator has not signed in for six months.', '%d administrators have not signed in for six months.', $admins['dormant'], 'securelite-security' ),
 					$admins['dormant']
 				),
-				__( 'An account nobody uses is an account nobody notices being used. Remove it, or drop it to a lower role until it is needed again.', 'securelite-wp-security' ),
+				__( 'An account nobody uses is an account nobody notices being used. Remove it, or drop it to a lower role until it is needed again.', 'securelite-security' ),
 				false
 			);
 		}
@@ -129,8 +129,8 @@ class Posture {
 			$findings[] = $this->finding(
 				'php_version',
 				1,
-				sprintf( /* translators: %s: current PHP version */ __( 'PHP %s is behind the currently recommended version.', 'securelite-wp-security' ), PHP_VERSION ),
-				sprintf( /* translators: %s: recommended PHP version */ __( 'Ask your host to move this site to PHP %s or newer.', 'securelite-wp-security' ), self::PHP_RECOMMENDED ),
+				sprintf( /* translators: %s: current PHP version */ __( 'PHP %s is behind the currently recommended version.', 'securelite-security' ), PHP_VERSION ),
+				sprintf( /* translators: %s: recommended PHP version */ __( 'Ask your host to move this site to PHP %s or newer.', 'securelite-security' ), self::PHP_RECOMMENDED ),
 				false
 			);
 		}
@@ -146,10 +146,10 @@ class Posture {
 				1,
 				sprintf(
 					/* translators: %d: number of inactive plugins */
-					_n( '%d inactive plugin is still installed.', '%d inactive plugins are still installed.', $unused['plugins'], 'securelite-wp-security' ),
+					_n( '%d inactive plugin is still installed.', '%d inactive plugins are still installed.', $unused['plugins'], 'securelite-security' ),
 					$unused['plugins']
 				),
-				__( 'Delete plugins you are not using — deactivating leaves the code in place, and it will not be updated.', 'securelite-wp-security' ),
+				__( 'Delete plugins you are not using — deactivating leaves the code in place, and it will not be updated.', 'securelite-security' ),
 				false
 			);
 		}
@@ -160,10 +160,10 @@ class Posture {
 				1,
 				sprintf(
 					/* translators: %d: number of inactive themes */
-					_n( '%d inactive theme is still installed.', '%d inactive themes are still installed.', $unused['themes'], 'securelite-wp-security' ),
+					_n( '%d inactive theme is still installed.', '%d inactive themes are still installed.', $unused['themes'], 'securelite-security' ),
 					$unused['themes']
 				),
-				__( 'Delete themes you are not using. Your active theme, its parent, and one default fallback are not counted here.', 'securelite-wp-security' ),
+				__( 'Delete themes you are not using. Your active theme, its parent, and one default fallback are not counted here.', 'securelite-security' ),
 				false
 			);
 		}
@@ -175,10 +175,10 @@ class Posture {
 				2,
 				sprintf(
 					/* translators: %s: IP address the request came from */
-					__( 'Proxy mode is on, but requests arrive from %s, which is not a trusted proxy. Forwarded IP headers are being ignored, so lockouts and rate limits may treat many visitors as one address.', 'securelite-wp-security' ),
+					__( 'Proxy mode is on, but requests arrive from %s, which is not a trusted proxy. Forwarded IP headers are being ignored, so lockouts and rate limits may treat many visitors as one address.', 'securelite-security' ),
 					$untrusted
 				),
-				__( 'In Settings → General, turn on the Cloudflare preset if you use Cloudflare, or add your proxy or load balancer address to Trusted proxies.', 'securelite-wp-security' )
+				__( 'In Settings → General, turn on the Cloudflare preset if you use Cloudflare, or add your proxy or load balancer address to Trusted proxies.', 'securelite-security' )
 			);
 		}
 		$cf_off = (string) get_transient( 'securelite_proxy_cf_off' );
@@ -186,8 +186,8 @@ class Posture {
 			$findings[] = $this->finding(
 				'proxy_cloudflare_off',
 				2,
-				__( 'Your site is behind Cloudflare, but proxy mode is off. Every visitor appears as a Cloudflare address, so one attacker could get everyone locked out.', 'securelite-wp-security' ),
-				__( 'In Settings → General, turn on "Behind a proxy/CDN" and the Cloudflare preset.', 'securelite-wp-security' )
+				__( 'Your site is behind Cloudflare, but proxy mode is off. Every visitor appears as a Cloudflare address, so one attacker could get everyone locked out.', 'securelite-security' ),
+				__( 'In Settings → General, turn on "Behind a proxy/CDN" and the Cloudflare preset.', 'securelite-security' )
 			);
 		}
 

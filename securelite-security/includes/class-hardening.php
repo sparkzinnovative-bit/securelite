@@ -109,7 +109,7 @@ class Hardening {
 	 */
 	public function handle_posture_fix() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-wp-security' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
 		}
 		check_admin_referer( 'securelite_posture_fix' );
 		$fix    = isset( $_POST['fix'] ) ? sanitize_key( wp_unslash( $_POST['fix'] ) ) : '';
@@ -164,11 +164,11 @@ class Hardening {
 			$path = dirname( ABSPATH ) . '/wp-config.php';
 		}
 		if ( '' === $path || ! wp_is_writable( $path ) ) {
-			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — add the define manually.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — add the define manually.', 'securelite-security' ) );
 		}
 		$content = file_get_contents( $path );
 		if ( false === $content ) {
-			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-security' ) );
 		}
 
 		if ( is_bool( $value ) ) {
@@ -188,7 +188,7 @@ class Hardening {
 				'duplicate',
 				sprintf(
 					/* translators: %s: PHP constant name */
-					__( '%s is defined more than once in wp-config.php. PHP warns on every page load and ignores all but the first definition. Remove the extra line by hand, then try again.', 'securelite-wp-security' ),
+					__( '%s is defined more than once in wp-config.php. PHP warns on every page load and ignores all but the first definition. Remove the extra line by hand, then try again.', 'securelite-security' ),
 					$name
 				)
 			);
@@ -215,7 +215,7 @@ class Hardening {
 					'foreign',
 					sprintf(
 						/* translators: 1: PHP constant name, 2: the other plugin's block name */
-						__( '%1$s is already managed by another plugin (%2$s) in wp-config.php. Change it there instead — SecureLite will not edit another plugin\'s block, because the two would overwrite each other.', 'securelite-wp-security' ),
+						__( '%1$s is already managed by another plugin (%2$s) in wp-config.php. Change it there instead — SecureLite will not edit another plugin\'s block, because the two would overwrite each other.', 'securelite-security' ),
 						$name,
 						$owner
 					)
@@ -250,7 +250,7 @@ class Hardening {
 		}
 
 		if ( false === file_put_contents( $path, $content ) ) { // phpcs:ignore
-			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-security' ) );
 		}
 		return true;
 	}
@@ -271,7 +271,7 @@ class Hardening {
 		$line = "define( '" . $name . "', '" . $ip . "' );";
 
 		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
-			return new \WP_Error( 'badip', __( 'SecureLite could not work out your IP address, so there is nothing safe to add.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'badip', __( 'SecureLite could not work out your IP address, so there is nothing safe to add.', 'securelite-security' ) );
 		}
 
 		$path = $this->wp_config_path();
@@ -280,7 +280,7 @@ class Hardening {
 				'noconfig',
 				sprintf(
 					/* translators: %s: WordPress root folder */
-					__( 'SecureLite could not find wp-config.php in %s or the folder above it. Add the line below to your wp-config.php by hand.', 'securelite-wp-security' ),
+					__( 'SecureLite could not find wp-config.php in %s or the folder above it. Add the line below to your wp-config.php by hand.', 'securelite-security' ),
 					ABSPATH
 				),
 				array( 'line' => $line )
@@ -293,7 +293,7 @@ class Hardening {
 				'nowrite',
 				sprintf(
 					/* translators: %s: file permissions such as 0444 */
-					__( 'wp-config.php is locked against changes by the web server (permissions %s). Many hosts do this on purpose, and it is a good protection to keep. Add the line below by hand, just above the line that says "That\'s all, stop editing!", or ask your host to make the file writable for a moment and click the button again.', 'securelite-wp-security' ),
+					__( 'wp-config.php is locked against changes by the web server (permissions %s). Many hosts do this on purpose, and it is a good protection to keep. Add the line below by hand, just above the line that says "That\'s all, stop editing!", or ask your host to make the file writable for a moment and click the button again.', 'securelite-security' ),
 					false === $perms ? '?' : substr( sprintf( '%o', $perms ), -4 )
 				),
 				array( 'line' => $line )
@@ -302,7 +302,7 @@ class Hardening {
 
 		$content = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file.
 		if ( false === $content ) {
-			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-wp-security' ), array( 'line' => $line ) );
+			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-security' ), array( 'line' => $line ) );
 		}
 
 		$pattern  = '/define\(\s*([\'"])' . $name . '\1\s*,\s*[^)]*\)\s*;/';
@@ -318,14 +318,14 @@ class Hardening {
 				'complex',
 				sprintf(
 					/* translators: %s: IP address */
-					__( 'SECURELITE_ALLOW_IP is already in wp-config.php, but not as a simple list of addresses, so SecureLite will not edit it. Add %s to it by hand.', 'securelite-wp-security' ),
+					__( 'SECURELITE_ALLOW_IP is already in wp-config.php, but not as a simple list of addresses, so SecureLite will not edit it. Add %s to it by hand.', 'securelite-security' ),
 					$ip
 				)
 			);
 		}
 
 		if ( $found > 1 ) {
-			return new \WP_Error( 'duplicate', __( 'SECURELITE_ALLOW_IP appears more than once in wp-config.php. PHP only uses the first one. Remove the extra line by hand, then try again.', 'securelite-wp-security' ), array( 'line' => $line ) );
+			return new \WP_Error( 'duplicate', __( 'SECURELITE_ALLOW_IP appears more than once in wp-config.php. PHP only uses the first one. Remove the extra line by hand, then try again.', 'securelite-security' ), array( 'line' => $line ) );
 		}
 
 		if ( 1 === $found ) {
@@ -337,7 +337,7 @@ class Hardening {
 					'complex',
 					sprintf(
 						/* translators: %s: IP address */
-						__( 'SECURELITE_ALLOW_IP is already in wp-config.php, but not as a simple list of addresses, so SecureLite will not edit it. Add %s to it by hand.', 'securelite-wp-security' ),
+						__( 'SECURELITE_ALLOW_IP is already in wp-config.php, but not as a simple list of addresses, so SecureLite will not edit it. Add %s to it by hand.', 'securelite-security' ),
 						$ip
 					)
 				);
@@ -348,7 +348,7 @@ class Hardening {
 				'elsewhere',
 				sprintf(
 					/* translators: %s: IP address */
-					__( 'SECURELITE_ALLOW_IP is already defined in a file other than wp-config.php. Adding it a second time would cause a PHP warning on every page. Add %s to the existing definition instead.', 'securelite-wp-security' ),
+					__( 'SECURELITE_ALLOW_IP is already defined in a file other than wp-config.php. Adding it a second time would cause a PHP warning on every page. Add %s to the existing definition instead.', 'securelite-security' ),
 					$ip
 				)
 			);
@@ -375,7 +375,7 @@ class Hardening {
 		if ( ! preg_match( '/define\(\s*([\'"])' . $name . '\1\s*,\s*([\'"])[^\'"]*(?<![0-9a-fA-F:.])' . preg_quote( $ip, '/' ) . '(?![0-9a-fA-F:.\/])[^\'"]*\2\s*\)\s*;/', $after ) ) {
 			return new \WP_Error(
 				'verify',
-				__( 'SecureLite wrote to wp-config.php, but the line was not there when it checked afterwards — something on the server may be restoring the file. Add the line below by hand. A backup of the original is in wp-content/securelite-backups.', 'securelite-wp-security' ),
+				__( 'SecureLite wrote to wp-config.php, but the line was not there when it checked afterwards — something on the server may be restoring the file. Add the line below by hand. A backup of the original is in wp-content/securelite-backups.', 'securelite-security' ),
 				array( 'line' => $line )
 			);
 		}
@@ -438,12 +438,12 @@ class Hardening {
 	public function rewrite_define( $name, $replacement = '' ) {
 		$path = $this->wp_config_path();
 		if ( '' === $path || ! wp_is_writable( $path ) ) {
-			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — remove the define by hand.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — remove the define by hand.', 'securelite-security' ) );
 		}
 
 		$content = file_get_contents( $path );
 		if ( false === $content ) {
-			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-security' ) );
 		}
 
 		$pattern = '/define\(\s*([\'"])' . preg_quote( $name, '/' ) . '\1\s*,\s*[^)]*\)\s*;/';
@@ -463,7 +463,7 @@ class Hardening {
 		}
 
 		if ( null === $updated || $updated === $content ) {
-			return new \WP_Error( 'noop', __( 'wp-config.php was left unchanged.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'noop', __( 'wp-config.php was left unchanged.', 'securelite-security' ) );
 		}
 
 		$backup = $this->write_backup( $path );
@@ -472,7 +472,7 @@ class Hardening {
 		}
 
 		if ( false === file_put_contents( $path, $updated ) ) { // phpcs:ignore
-			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-security' ) );
 		}
 		return true;
 	}
@@ -503,7 +503,7 @@ class Hardening {
 				'nobackupdir',
 				sprintf(
 					/* translators: %s: directory path */
-					__( 'Could not create the backup directory (%s). SecureLite will not edit wp-config.php without a backup — make wp-content writable, or add the define by hand.', 'securelite-wp-security' ),
+					__( 'Could not create the backup directory (%s). SecureLite will not edit wp-config.php without a backup — make wp-content writable, or add the define by hand.', 'securelite-security' ),
 					$dir
 				)
 			);
@@ -552,7 +552,7 @@ class Hardening {
 		if ( ! @copy( $source, $dest ) ) { // phpcs:ignore
 			return new \WP_Error(
 				'backupfail',
-				__( 'Could not write a backup of wp-config.php. Nothing was changed.', 'securelite-wp-security' )
+				__( 'Could not write a backup of wp-config.php. Nothing was changed.', 'securelite-security' )
 			);
 		}
 		@chmod( $dest, 0600 ); // phpcs:ignore
@@ -655,7 +655,7 @@ class Hardening {
 		$label = preg_split( '/\s+[-–—]\s+/u', $label );
 		$label = trim( (string) $label[0] );
 
-		return '' === $label ? __( 'another plugin', 'securelite-wp-security' ) : $label;
+		return '' === $label ? __( 'another plugin', 'securelite-security' ) : $label;
 	}
 
 	/* ------------------------------------------------------------------ paths */
@@ -747,17 +747,17 @@ class Hardening {
 	public function apply() {
 		$path = $this->htaccess_path();
 		if ( ! $path ) {
-			return new \WP_Error( 'no_uploads', __( 'Could not locate the uploads directory.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'no_uploads', __( 'Could not locate the uploads directory.', 'securelite-security' ) );
 		}
 		if ( ! $this->is_writable() ) {
-			return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable by the web server. Apply the rules manually, or fix directory permissions.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable by the web server. Apply the rules manually, or fix directory permissions.', 'securelite-security' ) );
 		}
 		if ( ! function_exists( 'insert_with_markers' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/misc.php';
 		}
 		$ok = insert_with_markers( $path, self::MARKER, $this->rules() );
 		if ( ! $ok ) {
-			return new \WP_Error( 'write_failed', __( 'Failed to write the uploads .htaccess file.', 'securelite-wp-security' ) );
+			return new \WP_Error( 'write_failed', __( 'Failed to write the uploads .htaccess file.', 'securelite-security' ) );
 		}
 		State::set( 'uploads_hardened_at', time() );
 		State::set( 'uploads_rules_rev', self::RULES_REV );
@@ -774,7 +774,7 @@ class Hardening {
 		$path = $this->htaccess_path();
 		if ( $path && file_exists( $path ) ) {
 			if ( ! $this->is_writable() ) {
-				return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable — cannot remove the rules.', 'securelite-wp-security' ) );
+				return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable — cannot remove the rules.', 'securelite-security' ) );
 			}
 			if ( ! function_exists( 'insert_with_markers' ) ) {
 				require_once ABSPATH . 'wp-admin/includes/misc.php';
@@ -815,7 +815,7 @@ class Hardening {
 
 	public function handle_apply() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-wp-security' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
 		}
 		check_admin_referer( 'securelite_htaccess_apply' );
 		$res = $this->apply();
@@ -827,7 +827,7 @@ class Hardening {
 
 	public function handle_revert() {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-wp-security' ) );
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
 		}
 		check_admin_referer( 'securelite_htaccess_revert' );
 		$res = $this->revert();

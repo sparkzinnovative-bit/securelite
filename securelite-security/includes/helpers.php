@@ -360,7 +360,7 @@ function securelite_ip_in_range( $ip, $entry ) {
  */
 function securelite_recovery_instructions( $ip ) {
 	$ip     = filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '203.0.113.45';
-	$folder = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-wp-security';
+	$folder = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-security';
 	return array(
 		'define'     => "define( 'SECURELITE_ALLOW_IP', '" . $ip . "' );",
 		'folder'     => 'wp-content/plugins/' . $folder,
@@ -392,10 +392,10 @@ function securelite_ip_in_config_constant( $ip ) {
 function securelite_shared_ip_reason() {
 	$diag = securelite_ip_diagnostic();
 	if ( securelite_ip_in_list( $diag['ip'], securelite_cloudflare_ranges() ) ) {
-		return __( 'The address SecureLite sees is a Cloudflare server shared by huge numbers of visitors, not your own. Trusting it would exempt all of them. In Settings → General, turn on "Behind a proxy/CDN" and the Cloudflare preset, save, and try again.', 'securelite-wp-security' );
+		return __( 'The address SecureLite sees is a Cloudflare server shared by huge numbers of visitors, not your own. Trusting it would exempt all of them. In Settings → General, turn on "Behind a proxy/CDN" and the Cloudflare preset, save, and try again.', 'securelite-security' );
 	}
 	if ( securelite_setting( 'behind_proxy' ) && $diag['forwarded'] && ! $diag['remote_trusted'] ) {
-		return __( 'Your connection arrives through a proxy SecureLite has not been told to trust, so the address it sees belongs to the proxy, not to you. Trusting it would exempt everyone using that proxy. Add the proxy under Settings → General → Trusted proxies, save, and try again.', 'securelite-wp-security' );
+		return __( 'Your connection arrives through a proxy SecureLite has not been told to trust, so the address it sees belongs to the proxy, not to you. Trusting it would exempt everyone using that proxy. Add the proxy under Settings → General → Trusted proxies, save, and try again.', 'securelite-security' );
 	}
 	return '';
 }

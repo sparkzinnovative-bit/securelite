@@ -2,7 +2,7 @@
 /**
  * SecureLite release builder.
  *
- *   php build.php            build dist/securelite-wp-security-<version>.zip
+ *   php build.php            build dist/securelite-security-<version>.zip
  *   php build.php --keep     also leave the staging folder for inspection
  *
  * Why this exists rather than `zip -r`:
@@ -29,7 +29,7 @@
  * @package SecureLite
  */
 
-const SLUG = 'securelite-wp-security';
+const SLUG = 'securelite-security';
 
 /**
  * Paths that must NEVER appear in a release, whatever .distignore happens to
@@ -50,7 +50,7 @@ const NEVER_SHIP = array(
 
 /** Files without which the plugin is not a plugin. */
 const MUST_SHIP = array(
-	'securelite-wp-security.php',
+	'securelite-security.php',
 	'readme.txt',
 	'uninstall.php',
 	'includes/helpers.php',
