@@ -132,7 +132,7 @@ class Verification {
 			case 'exposure_vcs':
 				return $this->exposure_probe( 'exposure_vcs', $label, '.git/config', $token, __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-agent' ) );
 			case 'exposure_readme':
-				return $this->exposure_probe( 'exposure_readme', $label, 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-agent' ) );
+				return $this->exposure_probe( 'exposure_readme', $label, 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-agent' ), '/<br\s*\/?>\s*Version\s+\d+\.\d+/i' );
 			case 'backup_exposure':
 				return $this->config_backup_probe( $token );
 		}
@@ -158,6 +158,25 @@ class Verification {
 			$keys[] = $r['key'];
 		}
 		return $keys;
+	}
+
+	/**
+	 * The detail line to show for a saved result.
+	 *
+	 * A saved report can outlive the state it describes. If the uploads rule was
+	 * missing when the test ran but is in place now, the saved text would tell
+	 * the owner to click a button that is (correctly) no longer shown.
+	 *
+	 * @param array $r Result row.
+	 * @return string
+	 */
+	public static function display_detail( $r ) {
+		if ( 'uploads_exec' === $r['key'] && 'failed' === $r['status']
+			&& isset( $r['rule_present'] ) && false === $r['rule_present']
+			&& ( new Hardening() )->is_protected() ) {
+			return __( 'SecureLite\'s protection rule has been added since this test ran. Click Run again to confirm it works.', 'securelite-agent' );
+		}
+		return (string) $r['detail'];
 	}
 
 	/**
@@ -813,19 +832,23 @@ class Verification {
 					// The rule is written but not obeyed: the server is not reading
 					// .htaccess at all. Saying "apply the hardening" again would send
 					// the owner round in a circle.
-					return $this->result(
+					$r = $this->result(
 						$key,
 						$label,
 						'failed',
 						__( 'PHP RUNS in your uploads folder even though SecureLite\'s rule is in wp-content/uploads/.htaccess, so your server is ignoring .htaccess files. On Apache, set AllowOverride All (or at least AuthConfig) for your site; on nginx or LiteSpeed, add a rule that denies .php under /wp-content/uploads/ in the site configuration, or ask your host to.', 'securelite-agent' )
 					);
+					$r['rule_present'] = true;
+					return $r;
 				}
-				return $this->result(
+				$r = $this->result(
 					$key,
 					$label,
 					'failed',
 					__( 'PHP RUNS in your uploads folder. A file dropped there by an attacker would execute. Enable & re-test adds a rule to wp-content/uploads/.htaccess that stops it on Apache; on nginx, add a server rule denying .php under /wp-content/uploads/.', 'securelite-agent' )
 				);
+				$r['rule_present'] = false;
+				return $r;
 			}
 
 			if ( 403 === $code || 404 === $code ) {
@@ -866,7 +889,7 @@ class Verification {
 	 * @param string $advice   What to do when it is reachable.
 	 * @return array Result row.
 	 */
-	private function exposure_probe( $key, $label, $rel_path, $token, $advice ) {
+	private function exposure_probe( $key, $label, $rel_path, $token, $advice, $leak_pattern = '' ) {
 		$url = home_url( '/' . ltrim( $rel_path, '/' ) );
 		$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
 
@@ -875,7 +898,20 @@ class Verification {
 		}
 
 		$code = (int) wp_remote_retrieve_response_code( $res );
-		$len  = strlen( (string) wp_remote_retrieve_body( $res ) );
+		$body = (string) wp_remote_retrieve_body( $res );
+		$len  = strlen( $body );
+
+		// Some files are public on every WordPress site and only matter if they
+		// give something away. Modern readme.html carries no version number, so
+		// failing on the file merely existing would be a false alarm.
+		if ( 200 === $code && $len > 0 && '' !== $leak_pattern && ! preg_match( $leak_pattern, $body ) ) {
+			return $this->result(
+				$key,
+				$label,
+				'passed',
+				sprintf( /* translators: %s: path */ __( '/%s is public but does not reveal your WordPress version.', 'securelite-agent' ), ltrim( $rel_path, '/' ) )
+			);
+		}
 
 		if ( 200 === $code && $len > 0 ) {
 			return $this->result(

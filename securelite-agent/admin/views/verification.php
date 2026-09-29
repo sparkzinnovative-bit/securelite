@@ -127,7 +127,7 @@ $svg_allowed = array(
 						<span class="sl-sim-icon"><?php echo wp_kses( $icons[ $st[0] ], $svg_allowed ); ?></span>
 						<span class="sl-sim-text">
 							<span class="sl-sim-label"><?php echo esc_html( $r['label'] ); ?></span>
-							<span class="sl-sim-detail"><?php echo esc_html( $r['detail'] ); ?></span>
+							<span class="sl-sim-detail"><?php echo esc_html( Verification::display_detail( $r ) ); ?></span>
 							<?php if ( in_array( $r['key'], $fixable, true ) ) : ?>
 								<form method="post" action="<?php echo esc_url( $post ); ?>" class="sl-sim-fix sl-no-print">
 									<input type="hidden" name="action" value="securelite_verify_fix" />
