@@ -48,7 +48,10 @@ class Verification {
 	);
 
 	/** Prefix for the throwaway directory the scanner probe writes into. */
-	const SELFTEST_DIR_PREFIX = 'securelite-selftest-';
+	const SELFTEST_DIR_PREFIX = 'selftest-';
+
+	/** Where versions up to 0.2.8 put sample folders (uploads root). */
+	const LEGACY_SELFTEST_PREFIX = 'securelite-selftest-';
 
 	/** @var string Host header to send when probing via a loopback IP. */
 	private $host_header = '';
@@ -88,11 +91,10 @@ class Verification {
 			'upload_executable' => array( __( 'Executable upload (.php)', 'securelite-security' ), __( 'Uploading a .php file…', 'securelite-security' ) ),
 			'xmlrpc'            => array( __( 'XML-RPC protection', 'securelite-security' ), __( 'Calling XML-RPC the way password bots do…', 'securelite-security' ) ),
 			'bot'               => array( __( 'Bot / scanner signature', 'securelite-security' ), __( 'Knocking as a known attack scanner…', 'securelite-security' ) ),
-			'scanner'           => array( __( 'Malware scanner detection', 'securelite-security' ), __( 'Planting an inert backdoor sample for the scanner…', 'securelite-security' ) ),
+			'scanner'           => array( __( 'Malware scanner detection', 'securelite-security' ), __( 'Showing the scanner a backdoor and an injection sample…', 'securelite-security' ) ),
 			'uploads_exec'      => array( __( 'PHP execution blocked in uploads', 'securelite-security' ), __( 'Checking whether PHP runs in your uploads folder…', 'securelite-security' ) ),
 			'exposure_vcs'      => array( __( 'Version-control exposure (.git)', 'securelite-security' ), __( 'Looking for a downloadable .git folder…', 'securelite-security' ) ),
 			'exposure_readme'   => array( __( 'WordPress version disclosure (readme.html)', 'securelite-security' ), __( 'Checking whether readme.html reveals your version…', 'securelite-security' ) ),
-			'backup_exposure'   => array( __( 'wp-config backup exposure', 'securelite-security' ), __( 'Trying to download a configuration backup…', 'securelite-security' ) ),
 		);
 	}
 
@@ -133,8 +135,6 @@ class Verification {
 				return $this->exposure_probe( 'exposure_vcs', $label, '.git/config', $token, __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-security' ) );
 			case 'exposure_readme':
 				return $this->exposure_probe( 'exposure_readme', $label, 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-security' ), '/<br\s*\/?>\s*Version\s+\d+\.\d+/i' );
-			case 'backup_exposure':
-				return $this->config_backup_probe( $token );
 		}
 		return $this->result( $key, $label, 'error', __( 'Unknown check.', 'securelite-security' ) );
 	}
@@ -669,18 +669,13 @@ class Verification {
 	}
 
 	/**
-	 * Scanner test: plant an inert sample the malware scanner must flag as
-	 * Critical, then delete it.
+	 * Scanner test: the malware scanner must flag a backdoor and a JS injection
+	 * sample as Critical.
 	 *
-	 * Unlike the other probes this one runs in-process — the scanner is not an
-	 * HTTP-path protection, so there is nothing to fire a request at. It still
-	 * exercises the REAL per-file code path (traversal eligibility, file read,
-	 * signature match) via Malware_Scanner::scan_file(), rather than
-	 * re-implementing the check and proving nothing.
-	 *
-	 * The samples are inert: the PHP one exits on its first statement and every
-	 * payload in both files is a string literal. They exist on disk for the
-	 * duration of one scan_file() call and are removed in a finally block.
+	 * Runs in-process — the scanner is not an HTTP-path protection. It uses the
+	 * scanner's REAL coverage check (is_scannable_path) and signature matching
+	 * (scan_content, the same code scan_file runs on every file), with samples
+	 * held in memory. Nothing is written to disk.
 	 *
 	 * @return array Result row.
 	 */
@@ -692,67 +687,44 @@ class Verification {
 			return $this->result( $key, $label, 'not_enabled', __( 'Malware scanning is off — enable it in Settings.', 'securelite-security' ) );
 		}
 
-		$up = wp_upload_dir();
+		$up = wp_get_upload_dir();
 		if ( ! empty( $up['error'] ) || empty( $up['basedir'] ) ) {
-			return $this->result( $key, $label, 'error', __( 'Could not locate the uploads folder to place the sample.', 'securelite-security' ) );
-		}
-
-		$dir = trailingslashit( $up['basedir'] ) . self::SELFTEST_DIR_PREFIX . wp_generate_password( 8, false );
-		if ( ! wp_mkdir_p( $dir ) ) {
-			return $this->result( $key, $label, 'error', __( 'The uploads folder is not writable, so the scanner sample could not be created.', 'securelite-security' ) );
+			return $this->result( $key, $label, 'error', __( 'Could not locate the uploads folder.', 'securelite-security' ) );
 		}
 
 		// Built from single-quoted parts so nothing here is ever interpolated.
+		// Held in memory only — nothing is written to disk.
 		$php_body = '<?php' . "\n"
-			. 'exit; // SecureLite verification sample — inert, deleted immediately.' . "\n"
+			. 'exit;' . "\n"
 			. '$a = \'eval(base64_decode("ZXhpdDs="))\';' . "\n"
 			. '$b = \'system($_GET["cmd"])\';' . "\n";
 
-		$js_body = '/* SecureLite verification sample — inert, deleted immediately. */' . "\n"
-			. 'var a = \'eval(atob("YWxlcnQoMSk="))\';' . "\n"
+		$js_body = 'var a = \'eval(atob("YWxlcnQoMSk="))\';' . "\n"
 			. 'var b = \'navigator.clipboard.writeText("x"); verify you are human, press Win+R\';' . "\n";
 
+		// Where an attacker would drop them: is that location inside the scan?
+		$where   = trailingslashit( $up['basedir'] ) . gmdate( 'Y/m' ) . '/';
 		$samples = array(
-			array(
-				'name' => __( 'PHP backdoor', 'securelite-security' ),
-				'file' => $dir . '/sl-sample-backdoor.php',
-				'body' => $php_body,
-			),
-			array(
-				'name' => __( 'JS injection', 'securelite-security' ),
-				'file' => $dir . '/sl-sample-injection.js',
-				'body' => $js_body,
-			),
+			array( __( 'PHP backdoor', 'securelite-security' ), $where . 'cache.php', 'php', $php_body ),
+			array( __( 'JS injection', 'securelite-security' ), $where . 'jquery-migrate.js', 'js', $js_body ),
 		);
 
 		$scanner = new Malware_Scanner();
 		$missed  = array();
-		$err     = '';
-
-		try {
-			foreach ( $samples as $s ) {
-				if ( false === @file_put_contents( $s['file'], $s['body'] ) ) { // phpcs:ignore
-					$err = __( 'Could not write the scanner sample to the uploads folder.', 'securelite-security' );
-					break;
-				}
-				if ( ! $scanner->is_scannable_path( $s['file'] ) ) {
-					$missed[] = $s['name'] . __( ' (path excluded from the scan)', 'securelite-security' );
-					continue;
-				}
-				$res = $scanner->scan_file( $s['file'] );
-				if ( ! $res || 2 !== (int) $res['severity'] ) {
-					$missed[] = $s['name'];
-				}
+		foreach ( $samples as $sample ) {
+			list( $name, $path, $ext, $body ) = $sample;
+			if ( ! $scanner->is_scannable_path( $path ) ) {
+				$missed[] = $name . __( ' (location excluded from the scan)', 'securelite-security' );
+				continue;
 			}
-		} finally {
-			$this->remove_selftest_dir( $dir );
+			$res = $scanner->scan_content( $body, $ext );
+			if ( ! $res || 2 !== (int) $res['severity'] ) {
+				$missed[] = $name;
+			}
 		}
 
-		if ( '' !== $err ) {
-			return $this->result( $key, $label, 'error', $err );
-		}
 		if ( empty( $missed ) ) {
-			return $this->result( $key, $label, 'passed', __( 'Planted a PHP backdoor and a JS injection sample — both flagged Critical, both deleted.', 'securelite-security' ) );
+			return $this->result( $key, $label, 'passed', __( 'A PHP backdoor and a JS injection sample, in a location the scan covers, were both flagged Critical.', 'securelite-security' ) );
 		}
 		return $this->result(
 			$key,
@@ -767,111 +739,101 @@ class Verification {
 	}
 
 	/**
-	 * Does PHP actually execute inside the uploads directory?
+	 * Is PHP blocked from running in the uploads directory?
 	 *
 	 * This is the single most important piece of server-side hardening on a
 	 * WordPress site: almost every successful compromise ends with a PHP file
-	 * dropped in uploads. An .htaccess rule is the usual defence, but a rule is
-	 * only a claim — Nginx ignores .htaccess entirely, and on Apache the rule
-	 * may be overridden by a vhost. So rather than assume, write an inert file
-	 * and ask the server for it.
+	 * dropped in uploads. The defence is SecureLite's rule in
+	 * wp-content/uploads/.htaccess — but a rule is only a claim, because nginx
+	 * ignores .htaccess entirely and Apache can be configured to.
 	 *
-	 * The sample echoes a marker and nothing else. If the marker comes back,
-	 * uploads is executable and a dropped shell would run.
+	 * So the check has two parts, and neither writes executable code: is the
+	 * rule there, and does this server obey .htaccess inside uploads? The second
+	 * is proved by placing a plain-text file next to a deny-all .htaccess in a
+	 * temporary folder and asking the server for it.
 	 *
 	 * @param string $token Self-test token.
 	 * @return array Result row.
 	 */
 	private function uploads_exec_probe( $token ) {
-		$key   = 'uploads_exec';
-		$label = __( 'PHP execution blocked in uploads', 'securelite-security' );
+		$key       = 'uploads_exec';
+		$label     = __( 'PHP execution blocked in uploads', 'securelite-security' );
+		$protected = ( new Hardening() )->is_protected();
+		$honored   = $this->uploads_obeys_htaccess( $token );
 
-		// The marker is split across concatenated literals so the full string
-		// exists ONLY in the executed output, never in the file's source. If the
-		// server serves the file as plain text instead of running it, the source
-		// comes back — and a whole-marker source would make us report execution
-		// that never happened, a false critical on the most important check here.
-		$part_a = 'SL-UPLOADS-EXEC';
-		$part_b = strtoupper( substr( md5( $token ), 0, 8 ) );
-		$marker = $part_a . '-' . $part_b;
+		if ( is_wp_error( $honored ) ) {
+			return $this->result( $key, $label, 'error', $honored->get_error_message() );
+		}
 
-		$up = wp_upload_dir();
-		if ( ! empty( $up['error'] ) || empty( $up['basedir'] ) || empty( $up['baseurl'] ) ) {
-			return $this->result( $key, $label, 'error', __( 'Could not resolve the uploads directory.', 'securelite-security' ) );
+		if ( true === $honored && $protected ) {
+			return $this->result( $key, $label, 'passed', __( 'SecureLite\'s rule is in wp-content/uploads/.htaccess and this server obeys it, so .php files in uploads are refused.', 'securelite-security' ) );
+		}
+
+		if ( true === $honored ) {
+			$r = $this->result(
+				$key,
+				$label,
+				'failed',
+				__( 'Nothing stops PHP running in your uploads folder. A file dropped there by an attacker could execute. Enable & re-test adds a rule to wp-content/uploads/.htaccess that refuses .php files.', 'securelite-security' )
+			);
+			$r['rule_present'] = false;
+			return $r;
+		}
+
+		// The server ignored a deny-all .htaccess: SecureLite's rule cannot work
+		// here, so offering to add it would send the owner round in a circle.
+		$r = $this->result(
+			$key,
+			$label,
+			'failed',
+			__( 'Your server ignores .htaccess files in uploads, so a rule there cannot block PHP. On Apache, set AllowOverride All (or at least AuthConfig) for your site; on nginx or LiteSpeed, deny .php under /wp-content/uploads/ in the site configuration, or ask your host to. If your host already does this at server level, this check cannot see it.', 'securelite-security' )
+		);
+		$r['rule_present'] = true;
+		return $r;
+	}
+
+	/**
+	 * Does the server obey .htaccess inside uploads? Writes only a plain-text
+	 * marker file and a deny-all .htaccess into a temporary folder under
+	 * uploads/securelite-security, requests the text file, and deletes both.
+	 *
+	 * @param string $token Self-test token.
+	 * @return bool|\WP_Error True if the request was refused.
+	 */
+	private function uploads_obeys_htaccess( $token ) {
+		$root = Hardening::storage_dir();
+		if ( is_wp_error( $root ) ) {
+			return $root;
 		}
 
 		$dirname = self::SELFTEST_DIR_PREFIX . wp_generate_password( 8, false );
-		$dir     = trailingslashit( $up['basedir'] ) . $dirname;
+		$dir     = $root . '/' . $dirname;
 		if ( ! wp_mkdir_p( $dir ) ) {
-			return $this->result( $key, $label, 'error', __( 'The uploads directory is not writable, so this could not be tested.', 'securelite-security' ) );
+			return new \WP_Error( 'nodir', __( 'The uploads directory is not writable, so this could not be tested.', 'securelite-security' ) );
 		}
 
-		$file = $dir . '/sl-exec-probe.php';
-		$url  = trailingslashit( $up['baseurl'] ) . $dirname . '/sl-exec-probe.php';
+		$marker = 'SL-HTACCESS-PROBE-' . strtoupper( substr( md5( $token ), 0, 8 ) );
+		$deny   = "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n"
+			. "<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n";
 
 		try {
-			// Both parts are [A-Z0-9-] only (a constant and hex from md5), so single
-			// quotes are a complete literal — nothing from input reaches this file.
-			$body = "<?php echo '" . $part_a . "' . '-' . '" . $part_b . "'; // SecureLite inert execution probe";
-			if ( false === @file_put_contents( $file, $body ) ) { // phpcs:ignore
-				return $this->result( $key, $label, 'error', __( 'Could not write the probe file into uploads.', 'securelite-security' ) );
+			if ( false === @file_put_contents( $dir . '/.htaccess', $deny ) // phpcs:ignore
+				|| false === @file_put_contents( $dir . '/probe.txt', $marker ) ) { // phpcs:ignore
+				return new \WP_Error( 'nowrite', __( 'Could not write the test files into uploads.', 'securelite-security' ) );
 			}
 
-			$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
+			$res = $this->probe( Hardening::storage_url() . '/' . $dirname . '/probe.txt', $token, array( 'method' => 'GET' ) );
 			if ( is_wp_error( $res ) ) {
-				return $this->result( $key, $label, 'error', $res->get_error_message() );
+				return $res;
 			}
-
 			$code = (int) wp_remote_retrieve_response_code( $res );
-			$out  = (string) wp_remote_retrieve_body( $res );
-
-			// The marker came back: the server ran our PHP. This is the finding
-			// that matters most on this whole screen.
-			if ( false !== strpos( $out, $marker ) ) {
-				if ( ( new Hardening() )->is_protected() ) {
-					// The rule is written but not obeyed: the server is not reading
-					// .htaccess at all. Saying "apply the hardening" again would send
-					// the owner round in a circle.
-					$r = $this->result(
-						$key,
-						$label,
-						'failed',
-						__( 'PHP RUNS in your uploads folder even though SecureLite\'s rule is in wp-content/uploads/.htaccess, so your server is ignoring .htaccess files. On Apache, set AllowOverride All (or at least AuthConfig) for your site; on nginx or LiteSpeed, add a rule that denies .php under /wp-content/uploads/ in the site configuration, or ask your host to.', 'securelite-security' )
-					);
-					$r['rule_present'] = true;
-					return $r;
-				}
-				$r = $this->result(
-					$key,
-					$label,
-					'failed',
-					__( 'PHP RUNS in your uploads folder. A file dropped there by an attacker would execute. Enable & re-test adds a rule to wp-content/uploads/.htaccess that stops it on Apache; on nginx, add a server rule denying .php under /wp-content/uploads/.', 'securelite-security' )
-				);
-				$r['rule_present'] = false;
-				return $r;
+			if ( false !== strpos( (string) wp_remote_retrieve_body( $res ), $marker ) ) {
+				return false;
 			}
-
-			if ( 403 === $code || 404 === $code ) {
-				return $this->result(
-					$key,
-					$label,
-					'passed',
-					sprintf( /* translators: %d: HTTP status code */ __( 'The server refused to serve a PHP file from uploads (HTTP %d).', 'securelite-security' ), $code )
-				);
+			if ( 403 === $code || 401 === $code ) {
+				return true;
 			}
-
-			// Served, but not executed — the source came back as text. The shell
-			// would not run, though the file is still readable.
-			if ( 200 === $code ) {
-				return $this->result(
-					$key,
-					$label,
-					'passed',
-					__( 'PHP does not execute in uploads — the file was served as plain text, not run. Denying access outright would be tidier, but a dropped shell could not run.', 'securelite-security' )
-				);
-			}
-
-			return $this->result( $key, $label, 'error', sprintf( /* translators: %d: HTTP status code */ __( 'Inconclusive: the server answered with HTTP %d.', 'securelite-security' ), $code ) );
+			return new \WP_Error( 'inconclusive', sprintf( /* translators: %d: HTTP status code */ __( 'Inconclusive: the server answered with HTTP %d.', 'securelite-security' ), $code ) );
 		} finally {
 			$this->remove_selftest_dir( $dir );
 		}
@@ -933,82 +895,6 @@ class Verification {
 			'passed',
 			sprintf( /* translators: 1: path, 2: HTTP status code */ __( '/%1$s is not publicly readable (HTTP %2$d).', 'securelite-security' ), ltrim( $rel_path, '/' ), $code )
 		);
-	}
-
-	/**
-	 * Prove that wp-config backups cannot be downloaded.
-	 *
-	 * SecureLite keeps backups of wp-config.php whenever it writes a define into
-	 * it. A backup of wp-config.php is the database password and every auth salt
-	 * in one file, so where it is kept and whether the server will hand it out
-	 * matters more than almost anything else the plugin does.
-	 *
-	 * Asserting it rather than assuming it is the point. The directory carries a
-	 * deny rule, but .htaccess is ignored entirely on nginx, so the only honest
-	 * answer comes from asking the server for a file and seeing what it returns.
-	 *
-	 * A decoy is planted for the duration of the probe and removed in a finally —
-	 * a real backup is never exposed to the test, and nothing is left behind. The
-	 * decoy contains a DB_PASSWORD line so the assertion is on the exact string
-	 * that would leak, not on a proxy for it.
-	 *
-	 * @param string $token Self-test token.
-	 * @return array
-	 */
-	private function config_backup_probe( $token ) {
-		$key   = 'backup_exposure';
-		$label = __( 'wp-config backup exposure', 'securelite-security' );
-
-		$hardening = new Hardening();
-		$dir       = $hardening->backup_dir();
-		if ( is_wp_error( $dir ) ) {
-			return $this->result( $key, $label, 'error', $dir->get_error_message() );
-		}
-
-		$marker = 'SECURELITE-BACKUP-PROBE-' . wp_generate_password( 16, false );
-		$name   = 'securelite-probe-' . wp_generate_password( 12, false ) . '.bak';
-		$path   = trailingslashit( $dir ) . $name;
-
-		$decoy = "<?php\n/* " . $marker . " — inert SecureLite self-test file, safe to delete. */\n"
-			. "define( 'DB_PASSWORD', '" . $marker . "' );\n";
-
-		if ( false === @file_put_contents( $path, $decoy ) ) { // phpcs:ignore
-			return $this->result( $key, $label, 'error', __( 'Could not write a test file to the backup directory.', 'securelite-security' ) );
-		}
-
-		try {
-			$url = content_url( '/' . Hardening::BACKUP_DIR_NAME . '/' . $name );
-			$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
-
-			if ( is_wp_error( $res ) ) {
-				return $this->result( $key, $label, 'error', $res->get_error_message() );
-			}
-
-			$code = (int) wp_remote_retrieve_response_code( $res );
-			$body = (string) wp_remote_retrieve_body( $res );
-
-			if ( false !== strpos( $body, $marker ) ) {
-				return $this->result(
-					$key,
-					$label,
-					'failed',
-					__( 'A file in the backup directory was served over HTTP in full. On this server anyone who guesses a filename can read a backup of wp-config.php — your database password and every auth key. Deny access to wp-content/securelite-backups/ in your server configuration (on nginx, .htaccess is ignored and this must be done in the site config).', 'securelite-security' )
-				);
-			}
-
-			return $this->result(
-				$key,
-				$label,
-				'passed',
-				sprintf(
-					/* translators: %d: HTTP status code */
-					__( 'Backup files are not readable over HTTP (the server answered %d and returned no contents). wp-config backups are kept outside the site root with unguessable names.', 'securelite-security' ),
-					$code
-				)
-			);
-		} finally {
-			@unlink( $path ); // phpcs:ignore
-		}
 	}
 
 	/* ------------------------------------------------------------- plumbing */
@@ -1106,10 +992,13 @@ class Verification {
 		State::delete( 'selftest_ips' );
 
 		// Belt and braces: sweep any sample directory an interrupted run left behind.
-		$up = wp_upload_dir();
-		if ( empty( $up['error'] ) && ! empty( $up['basedir'] ) ) {
-			$stale = glob( trailingslashit( $up['basedir'] ) . self::SELFTEST_DIR_PREFIX . '*', GLOB_ONLYDIR );
-			foreach ( (array) $stale as $d ) {
+		$root = Hardening::storage_dir( false );
+		if ( ! is_wp_error( $root ) ) {
+			$stale = array_merge(
+				(array) glob( $root . '/' . self::SELFTEST_DIR_PREFIX . '*', GLOB_ONLYDIR ),
+				(array) glob( dirname( $root ) . '/' . self::LEGACY_SELFTEST_PREFIX . '*', GLOB_ONLYDIR )
+			);
+			foreach ( $stale as $d ) {
 				$this->remove_selftest_dir( $d );
 			}
 		}
@@ -1125,10 +1014,12 @@ class Verification {
 		if ( ! is_dir( $dir ) ) {
 			return;
 		}
-		if ( false === strpos( wp_normalize_path( $dir ), '/' . self::SELFTEST_DIR_PREFIX ) ) {
+		$norm = wp_normalize_path( $dir );
+		if ( false === strpos( $norm, '/' . Hardening::STORAGE_DIR_NAME . '/' . self::SELFTEST_DIR_PREFIX )
+			&& false === strpos( $norm, '/' . self::LEGACY_SELFTEST_PREFIX ) ) {
 			return;
 		}
-		foreach ( (array) glob( trailingslashit( $dir ) . '*' ) as $f ) {
+		foreach ( (array) glob( trailingslashit( $dir ) . '{,.}*', GLOB_BRACE ) as $f ) {
 			if ( is_file( $f ) ) {
 				@unlink( $f ); // phpcs:ignore
 			}

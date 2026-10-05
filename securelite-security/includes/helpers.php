@@ -400,3 +400,28 @@ function securelite_shared_ip_reason() {
 	return '';
 }
 
+/**
+ * Does one of the plugin's own tables exist under the current table prefix?
+ *
+ * Cached per table name for the rest of the request. The plugin's code can run
+ * under a prefix it was never set up for — WordPress's installer running for a
+ * new multisite site, or Plugin Check's temporary test install — and reading or
+ * writing a missing table there must be a quiet no-op, not a database error.
+ *
+ * @param string $table Full table name.
+ * @param bool   $reset Forget the cached answer (after creating tables).
+ * @return bool
+ */
+function securelite_table_ready( $table, $reset = false ) {
+	global $wpdb;
+	static $ready = array();
+	if ( $reset ) {
+		$ready = array();
+		return false;
+	}
+	if ( ! isset( $ready[ $table ] ) ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- existence check for the plugin's own table; cached above.
+		$ready[ $table ] = ( $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) );
+	}
+	return $ready[ $table ];
+}

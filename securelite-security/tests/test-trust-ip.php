@@ -15,7 +15,7 @@ namespace {
 	function trailingslashit( $p ) { return rtrim( (string) $p, '/\\' ) . '/'; }
 	function wp_mkdir_p( $d ) { return is_dir( $d ) || mkdir( $d, 0777, true ); }
 	function sanitize_file_name( $n ) { return preg_replace( '/[^A-Za-z0-9._-]/', '-', (string) $n ); }
-	function wp_get_upload_dir() { return array( 'basedir' => WP_CONTENT_DIR . '/uploads' ); }
+	function wp_get_upload_dir() { return array( 'basedir' => WP_CONTENT_DIR . '/uploads', 'baseurl' => 'http://example.test/wp-content/uploads', 'error' => false ); }
 	function wp_is_writable( $p ) { return is_writable( $p ); }
 	function __( $s, $d = null ) { return $s; }
 	function update_option( $k, $v, $a = null ) { $GLOBALS['options'][ $k ] = $v; return true; }
@@ -59,7 +59,7 @@ namespace {
 	$r = $h->trust_ip_in_wp_config( '203.0.113.7' );
 	ok( 'added' === $r, 'returns added' );
 	ok( false !== strpos( cfg(), "define( 'SECURELITE_ALLOW_IP', '203.0.113.7' );\n/* That's all, stop editing!" ), 'line inserted above the stop-editing marker' );
-	ok( 1 === count( glob( WP_CONTENT_DIR . '/securelite-backups/*.bak' ) ), 'backup written first' );
+	ok( 0 === count( glob( WP_CONTENT_DIR . '/uploads/securelite-security/backups/*' ) ?: array() ) && 0 === count( glob( ABSPATH . 'wp-config.php?*' ) ?: array() ), 'no copy of wp-config.php is written' );
 	ok( 'already' === $h->trust_ip_in_wp_config( '203.0.113.7' ), 'second click: already' );
 	ok( 1 === substr_count( cfg(), 'SECURELITE_ALLOW_IP' ), 'no duplicate define' );
 

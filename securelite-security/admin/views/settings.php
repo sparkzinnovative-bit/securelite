@@ -93,7 +93,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 							);
 							?>
 							<span class="sl-recovery-copy">
-								<a class="button button-small" href="<?php echo esc_url( Admin::trust_ip_config_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Add your current IP to wp-config.php? A backup of the file is saved first. Unsaved changes on this page will be lost.', 'securelite-security' ) ); ?>');"><?php esc_html_e( 'Add my IP to wp-config.php', 'securelite-security' ); ?></a>
+								<a class="button button-small" href="<?php echo esc_url( Admin::trust_ip_config_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Add your current IP to wp-config.php? Unsaved changes on this page will be lost.', 'securelite-security' ) ); ?>');"><?php esc_html_e( 'Add my IP to wp-config.php', 'securelite-security' ); ?></a>
 								<span class="description"><?php esc_html_e( 'or add it yourself:', 'securelite-security' ); ?></span>
 								<input type="text" id="sl_rec_define" class="code" readonly value="<?php echo esc_attr( $sl_rec['define'] ); ?>" />
 								<button type="button" class="button button-small sl-copy" data-sl-copy="sl_rec_define" data-sl-done="<?php esc_attr_e( 'Copied', 'securelite-security' ); ?>"><?php esc_html_e( 'Copy', 'securelite-security' ); ?></button>

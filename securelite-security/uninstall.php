@@ -50,18 +50,30 @@ foreach ( array( 'securelite_totp_secret', 'securelite_totp_enabled', 'securelit
 	delete_metadata( 'user', 0, $securelite_meta, '', true );
 }
 
-// Remove the wp-config backup directory and anything in it.
-$securelite_backup_dir = WP_CONTENT_DIR . '/securelite-backups';
-if ( is_dir( $securelite_backup_dir ) ) {
-	$securelite_files = glob( $securelite_backup_dir . '/{,.}*', GLOB_BRACE );
-	if ( is_array( $securelite_files ) ) {
-		foreach ( $securelite_files as $securelite_file ) {
-			if ( is_file( $securelite_file ) ) {
-				@unlink( $securelite_file ); // phpcs:ignore
+// Remove the plugin's uploads folder (leftover Attack Simulation samples and
+// 0.2.9 backups) and the 0.2.2–0.2.8 backup folder under wp-content.
+$securelite_upload = wp_get_upload_dir();
+$securelite_dirs   = array( WP_CONTENT_DIR . '/securelite-backups' );
+if ( empty( $securelite_upload['error'] ) && ! empty( $securelite_upload['basedir'] ) ) {
+	$securelite_dirs[] = trailingslashit( $securelite_upload['basedir'] ) . 'securelite-security';
+}
+foreach ( $securelite_dirs as $securelite_dir ) {
+	if ( ! is_dir( $securelite_dir ) ) {
+		continue;
+	}
+	// Two levels at most: the folder, its backups/ and selftest-* subfolders.
+	$securelite_subdirs = glob( $securelite_dir . '/*', GLOB_ONLYDIR );
+	foreach ( array_merge( is_array( $securelite_subdirs ) ? $securelite_subdirs : array(), array( $securelite_dir ) ) as $securelite_d ) {
+		$securelite_files = glob( $securelite_d . '/{,.}*', GLOB_BRACE );
+		if ( is_array( $securelite_files ) ) {
+			foreach ( $securelite_files as $securelite_file ) {
+				if ( is_file( $securelite_file ) ) {
+					@unlink( $securelite_file ); // phpcs:ignore
+				}
 			}
 		}
+		@rmdir( $securelite_d ); // phpcs:ignore
 	}
-	@rmdir( $securelite_backup_dir ); // phpcs:ignore
 }
 
 // Remove any pre-0.2.2 backups that were written into the web root.

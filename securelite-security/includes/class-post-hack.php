@@ -329,6 +329,41 @@ class Post_Hack {
 		$this->back( 'logout', (string) $n );
 	}
 
+	/**
+	 * Replace every key/salt define in wp-config.php source with a new random
+	 * value. Pure function: takes and returns the file contents.
+	 *
+	 * @param string $content wp-config.php contents.
+	 * @return array{0:string,1:int} New contents and how many defines were rotated.
+	 */
+	public static function rotate_salts( $content ) {
+		$keys    = array( 'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT' );
+		$rotated = 0;
+		foreach ( $keys as $k ) {
+			// wp_generate_password(64, true, false): letters+digits+!@#$%^&*()
+			// — none of which break a single-quoted PHP string.
+			$val     = wp_generate_password( 64, true, false );
+			$pattern = '/define\(\s*([\'"])' . preg_quote( $k, '/' ) . '\1\s*,\s*([\'"]).*?\2\s*\)\s*;/s';
+			$count   = 0;
+			// A callback, not a replacement string: in a replacement string a "$"
+			// followed by a digit is a back-reference, and a generated key that
+			// contains one (e.g. "$1") would splice a quote into wp-config.php
+			// and take the site down with a parse error.
+			$content = preg_replace_callback(
+				$pattern,
+				function () use ( $k, $val ) {
+					return "define( '" . $k . "', '" . $val . "' );";
+				},
+				$content,
+				1,
+				$count
+			);
+			$rotated += $count;
+		}
+
+		return array( $content, $rotated );
+	}
+
 	public function do_regen_salts() {
 		$this->guard( 'securelite_regen_salts' );
 
@@ -342,27 +377,20 @@ class Post_Hack {
 			$this->back( 'error', __( 'Could not read wp-config.php.', 'securelite-security' ) );
 		}
 
-		// Back it up first.
-		@copy( $path, $path . '.securelite-bak-' . gmdate( 'YmdHis' ) );
+		// No copy of wp-config.php is ever written: the original stays in memory
+		// and Hardening::write_config() verifies the write and restores it on
+		// failure. The new keys are never logged, stored or displayed.
+		$original = $content;
 
-		$keys    = array( 'AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT' );
-		$rotated = 0;
-		foreach ( $keys as $k ) {
-			// wp_generate_password(64, true, false): letters+digits+!@#$%^&*()
-			// — none of which break a single-quoted PHP string.
-			$val     = wp_generate_password( 64, true, false );
-			$pattern = '/define\(\s*([\'"])' . preg_quote( $k, '/' ) . '\1\s*,\s*([\'"]).*?\2\s*\)\s*;/s';
-			$count   = 0;
-			$content = preg_replace( $pattern, "define( '" . $k . "', '" . $val . "' );", $content, 1, $count );
-			$rotated += $count;
-		}
+		list( $content, $rotated ) = self::rotate_salts( $content );
 
 		if ( 0 === $rotated ) {
 			$this->back( 'error', __( 'No salt definitions were found to rotate. Nothing changed.', 'securelite-security' ) );
 		}
 
-		if ( false === file_put_contents( $path, $content ) ) {
-			$this->back( 'error', __( 'Failed to write wp-config.php.', 'securelite-security' ) );
+		$written = Hardening::write_config( $path, $original, $content );
+		if ( is_wp_error( $written ) ) {
+			$this->back( 'error', $written->get_error_message() );
 		}
 
 		Queue::add( 'recovery_regen_salts', array( 'rotated' => $rotated ), 2 );

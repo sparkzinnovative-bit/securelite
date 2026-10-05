@@ -37,6 +37,14 @@ class Queue {
 	public static function add( $type, array $payload = array(), $severity = 0 ) {
 		global $wpdb;
 
+		// The table only exists for this site's prefix once the plugin has set it
+		// up. Events can fire before that — e.g. a user created by wp_install()
+		// under another prefix (Plugin Check's test environment, a new multisite
+		// site) — and logging must never produce a database error.
+		if ( ! securelite_table_ready( self::table() ) ) {
+			return;
+		}
+
 		// Trim the oldest rows if we're over the cap (cheap backpressure).
 		$count = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', self::table() ) );
 		if ( $count >= self::MAX_ROWS ) {

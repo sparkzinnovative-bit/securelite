@@ -15,7 +15,7 @@ namespace {
 	function esc_html__( $s, $d = null ) { return $s; }
 	function add_action() {}
 	function current_user_can() { return true; }
-	function wp_get_upload_dir() { return array( 'basedir' => WP_CONTENT_DIR . '/uploads' ); }
+	function wp_get_upload_dir() { return array( 'basedir' => WP_CONTENT_DIR . '/uploads', 'baseurl' => 'http://example.test/wp-content/uploads', 'error' => false ); }
 	function wp_is_writable( $p ) { return is_writable( $p ); }
 	function set_transient() {}
 	function wp_safe_redirect() {}
@@ -51,47 +51,64 @@ namespace {
 
 	$h   = new SecureLite\Hardening();
 	$cfg = ABSPATH . 'wp-config.php';
-	file_put_contents( $cfg, "<?php\ndefine( 'DB_PASSWORD', 'hunter2' );\n" );
+	$base = "<?php\ndefine( 'DB_PASSWORD', 'hunter2' );\ndefine( 'AUTH_KEY', 'k' );\n\n/* That's all, stop editing! */\nrequire_once ABSPATH . 'wp-settings.php';\n";
+	file_put_contents( $cfg, $base );
 
-	echo "\nSL-01 — wp-config backups must not be web-reachable\n";
-
-	$dir = $h->backup_dir();
-	ok( is_string( $dir ) && is_dir( $dir ), 'backup directory is created' );
-	ok( 0 === strpos( $dir, WP_CONTENT_DIR ), 'backup directory lives under wp-content, not the web root' );
-	ok( file_exists( $dir . '/index.php' ), 'index.php silence file written' );
-	ok( file_exists( $dir . '/.htaccess' ), '.htaccess written' );
-	$ht = file_get_contents( $dir . '/.htaccess' );
-	ok( false !== strpos( $ht, 'Require all denied' ) && false !== strpos( $ht, 'Deny from all' ), '.htaccess denies on both Apache 2.2 and 2.4' );
-
-	$made = $h->write_backup( $cfg );
-	ok( is_string( $made ) && file_exists( $made ), 'backup is written' );
-	ok( false === strpos( $made, ABSPATH . 'wp-config.php.' ), 'backup is NOT written beside wp-config.php' );
-	ok( (bool) preg_match( '/wp-config\.php-\d{8}-\d{6}-[0-9a-f]{16}\.bak$/', $made ), 'filename carries 64 bits of randomness' );
-	ok( false !== strpos( file_get_contents( $made ), 'hunter2' ), 'backup actually contains the file' );
-
-	// Pruning.
-	for ( $i = 0; $i < 6; $i++ ) {
-		$h->write_backup( $cfg );
-		usleep( 1100000 / 6 );
+	function copies() {
+		$n  = 0;
+		$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( dirname( ABSPATH ), FilesystemIterator::SKIP_DOTS ) );
+		foreach ( $it as $f ) {
+			if ( $f->isFile() && 'wp-config.php' !== $f->getFilename() ) {
+				$c = (string) file_get_contents( $f->getPathname() );
+				$d = @gzdecode( $c );
+				if ( false !== strpos( $c, 'hunter2' ) || ( false !== $d && false !== strpos( $d, 'hunter2' ) ) ) {
+					$n++;
+				}
+			}
+		}
+		return $n;
 	}
-	$kept = glob( $dir . '/*.bak' );
-	ok( count( $kept ) <= 3, 'no more than 3 backups are retained (got ' . count( $kept ) . ')' );
 
-	// Legacy cleanup.
+	echo "\nwp-config.php is edited in place and never copied\n";
+	ok( true === $h->define_in_wp_config( 'DISALLOW_FILE_EDIT', true ), 'define written' );
+	ok( false !== strpos( file_get_contents( $cfg ), "define( 'DISALLOW_FILE_EDIT', true );" ), 'define is in the file' );
+	ok( 0 === copies(), 'no copy of wp-config.php exists anywhere under the site' );
+	ok( ! is_dir( WP_CONTENT_DIR . '/uploads/securelite-security/backups' ), 'no backup folder is created' );
+	ok( ! is_dir( WP_CONTENT_DIR . '/securelite-backups' ), 'nothing under wp-content either' );
+
+	echo "\nwrite_config() safety\n";
+	$before = file_get_contents( $cfg );
+	$r = SecureLite\Hardening::write_config( $cfg, $before, '' );
+	ok( is_wp_error( $r ) && 'unsafe' === $r->code, 'refuses an empty file' );
+	$r = SecureLite\Hardening::write_config( $cfg, $before, "define( 'X', 1 );\n" . $before );
+	ok( is_wp_error( $r ), 'refuses content that no longer starts with <?php' );
+	$r = SecureLite\Hardening::write_config( $cfg, $before, str_replace( "require_once ABSPATH . 'wp-settings.php';", '', $before ) );
+	ok( is_wp_error( $r ), 'refuses content that drops the wp-settings.php bootstrap' );
+	ok( file_get_contents( $cfg ) === $before, 'and the file is untouched after every refusal' );
+	ok( true === SecureLite\Hardening::write_config( $cfg, $before, $before . "// ok\n" ), 'a sane change is written' );
+	file_put_contents( $cfg, $base );
+
+	echo "\nCopies left by earlier versions are removed\n";
 	$legacy = array(
 		ABSPATH . 'wp-config.php.securelite-bak-20260907120000',
 		ABSPATH . 'wp-config.php.securelite-bak-20260908130000',
 	);
-	foreach ( $legacy as $l ) { file_put_contents( $l, "<?php // exposed\n" ); }
-	$removed = SecureLite\Hardening::cleanup_legacy_backups();
-	ok( 2 === $removed, 'legacy web-root backups are counted and removed' );
-	ok( ! file_exists( $legacy[0] ) && ! file_exists( $legacy[1] ), 'legacy backups are gone from the web root' );
-	ok( file_exists( $cfg ), 'wp-config.php itself is untouched by the cleanup' );
+	foreach ( $legacy as $l ) { file_put_contents( $l, "<?php // hunter2\n" ); }
+	$old = WP_CONTENT_DIR . '/securelite-backups';
+	mkdir( $old );
+	file_put_contents( $old . '/wp-config.php-20260929-120000-0123456789abcdef.bak', "<?php define( 'DB_PASSWORD', 'hunter2' );\n" );
+	file_put_contents( $old . '/.htaccess', "Require all denied\n" );
+	$up = WP_CONTENT_DIR . '/uploads/securelite-security/backups';
+	mkdir( $up, 0777, true );
+	file_put_contents( $up . '/wp-config-php-20261005-090556-33479be112739cc8.bak.gz', gzencode( "<?php define( 'DB_PASSWORD', 'hunter2' );\n" ) );
+	file_put_contents( $up . '/index.php', "<?php\n" );
+	ok( 4 === copies(), 'setup: four legacy copies exist (got ' . copies() . ')' );
+	SecureLite\Hardening::cleanup_legacy_backups();
+	ok( 0 === copies(), 'all legacy copies are gone' );
+	ok( ! is_dir( $old ) && ! is_dir( $up ), 'both legacy backup folders are removed' );
+	ok( file_get_contents( $cfg ) === $base, 'wp-config.php itself is untouched by the cleanup' );
 	ok( 0 === SecureLite\Hardening::cleanup_legacy_backups(), 'cleanup is safe to run again' );
 
-	// Refusal path: no backup possible => no write.
-	$ro = $root . '/wp2';
-	mkdir( $ro, 0777, true );
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );
 }

@@ -24,7 +24,7 @@ namespace {
 	function trailingslashit( $p ) { return rtrim( (string) $p, '/\\' ) . '/'; }
 	function wp_mkdir_p( $d ) { return is_dir( $d ) || mkdir( $d, 0777, true ); }
 	function sanitize_file_name( $n ) { return preg_replace( '/[^A-Za-z0-9._-]/', '-', (string) $n ); }
-	function wp_get_upload_dir() { return array( 'basedir' => WP_CONTENT_DIR . '/uploads' ); }
+	function wp_get_upload_dir() { return array( 'basedir' => WP_CONTENT_DIR . '/uploads', 'baseurl' => 'http://example.test/wp-content/uploads', 'error' => false ); }
 	function wp_is_writable( $p ) { return is_writable( $p ); }
 	function __( $s, $d = null ) { return $s; }
 	function update_option( $k, $v, $a = null ) { $GLOBALS['options'][ $k ] = $v; return true; }
@@ -92,9 +92,6 @@ namespace {
 		file_put_contents( config_path(), $config_body );
 		@unlink( uploads_htaccess() );
 
-		foreach ( (array) glob( WP_CONTENT_DIR . '/securelite-backups/*.bak' ) as $f ) {
-			@unlink( $f );
-		}
 	}
 
 	$h = new SecureLite\Hardening();
@@ -218,14 +215,31 @@ namespace {
 	ok( ! $h->is_protected(), 'uninstall reverts' );
 	ok( ! isset( $GLOBALS['state'][ SecureLite\Reversal::PENDING ] ), 'and queues nothing, because nothing is coming back' );
 
-	echo "\nA backup is taken before every wp-config write\n";
+
+	if ( ! function_exists( 'config_copies' ) ) {
+		/** Files anywhere under the site, other than wp-config.php itself, holding wp-config contents. */
+		function config_copies() {
+			$n  = 0;
+			$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( rtrim( ABSPATH, "/" ), FilesystemIterator::SKIP_DOTS ) );
+			foreach ( $it as $f ) {
+				if ( $f->isFile() && 'wp-config.php' !== $f->getFilename() ) {
+					$c = (string) file_get_contents( $f->getPathname() );
+					$d = @gzdecode( $c );
+					if ( false !== strpos( $c, 'DB_PASSWORD' ) || ( false !== $d && false !== strpos( $d, 'DB_PASSWORD' ) ) ) {
+						$n++;
+					}
+				}
+			}
+			return $n;
+		}
+	}
+	echo "\nwp-config.php is never copied\n";
 	reset_all();
 	$h->define_in_wp_config( 'DISALLOW_FILE_EDIT', true );
-	$after_write = count( (array) glob( WP_CONTENT_DIR . '/securelite-backups/*.bak' ) );
+	ok( 0 === config_copies(), 'writing the define leaves no copy of wp-config.php anywhere' );
+	ok( false !== strpos( file_get_contents( config_path() ), 'DISALLOW_FILE_EDIT' ), 'and the define landed' );
 	SecureLite\Reversal::revert_all( 'deactivate' );
-	$after_revert = count( (array) glob( WP_CONTENT_DIR . '/securelite-backups/*.bak' ) );
-	ok( $after_write >= 1, 'writing the define backs up first' );
-	ok( $after_revert > $after_write, 'and so does taking it away' );
+	ok( 0 === config_copies(), 'neither does taking it away' );
 
 	/* -------------------------------------------------------------- cleanup */
 

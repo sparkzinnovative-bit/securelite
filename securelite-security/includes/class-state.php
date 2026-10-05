@@ -30,6 +30,9 @@ class State {
 	 */
 	public static function get( $key, $default = null ) {
 		global $wpdb;
+		if ( ! securelite_table_ready( self::table() ) ) {
+			return $default;
+		}
 		$raw = $wpdb->get_var(
 			$wpdb->prepare( 'SELECT sval FROM %i WHERE skey = %s', self::table(), $key )
 		);
@@ -48,6 +51,9 @@ class State {
 	 */
 	public static function set( $key, $value ) {
 		global $wpdb;
+		if ( ! securelite_table_ready( self::table() ) ) {
+			return;
+		}
 		$wpdb->replace(
 			self::table(),
 			array(
@@ -66,6 +72,9 @@ class State {
 	 */
 	public static function delete( $key ) {
 		global $wpdb;
+		if ( ! securelite_table_ready( self::table() ) ) {
+			return;
+		}
 		$wpdb->delete( self::table(), array( 'skey' => $key ), array( '%s' ) );
 	}
 }

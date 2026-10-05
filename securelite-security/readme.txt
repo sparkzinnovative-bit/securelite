@@ -1,10 +1,10 @@
 === SecureLite Security ===
-Contributors: naveenkumartds
+Contributors: naveenfriendly
 Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.8
+Stable tag: 0.2.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Firewall, malware scanning, login hardening and 2FA, with a one-click simulation
 
 Most security plugins give you a list of switches and leave you hoping they work. SecureLite adds a button that finds out.
 
-**Run Attack Simulation** fires fourteen real but harmless checks at your own site over loopback — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, scanner signatures, a planted malware sample, PHP execution in your uploads folder, and whether your .git directory, readme.html or configuration backups can be downloaded by anyone — then reports, per protection, whether it actually blocked, is switched off, or failed. Anything short of a pass gets an Enable & re-test button. The result is a printable report you can hand to a client.
+**Run Attack Simulation** fires thirteen real but harmless checks at your own site over loopback — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, scanner signatures, a planted malware sample, PHP execution in your uploads folder, and whether your .git directory or readme.html can be downloaded by anyone — then reports, per protection, whether it actually blocked, is switched off, or failed. Anything short of a pass gets an Enable & re-test button. The result is a printable report you can hand to a client.
 
 Everything runs on your site. There is no reverse proxy in front of your domain, so your caching, your CDN and your visitors' real IP addresses all keep working exactly as they did.
 
@@ -130,13 +130,20 @@ None. SecureLite does not connect to any external service, does not send telemet
 
 == Screenshots ==
 
-1. Security Verification — fourteen real checks fired at your own site, with an honest pass, not-enabled or failed result for each, and a printable report.
+1. Security Verification — thirteen real checks fired at your own site, with an honest pass, not-enabled or failed result for each, and a printable report.
 2. Dashboard — posture score, recent firewall blocks, and current malware scan findings.
 3. Firewall — blocked requests with the rule that matched and the parameter it matched on.
 4. Login protection — lockout thresholds, two-factor, hidden login URL and trusted IPs.
 5. Recovery — log out all sessions, regenerate salts, reset passwords, rename the user 1 account.
 
 == Changelog ==
+
+= 0.2.10 =
+* Fixed: Regenerate keys and salts could write a key containing "$" followed by a digit in a way that broke wp-config.php with a syntax error, taking the site offline. Keys are now written literally, and every wp-config.php change is checked to be valid PHP before it is saved — an edit that would not parse is refused.
+* Security: SecureLite no longer copies wp-config.php anywhere. Edits to it (the file-editor switch, the trusted-IP line, Regenerate keys and salts) are written in place, read back and checked, and the original is restored from memory if the write did not land exactly. Every backup copy left by earlier versions — beside wp-config.php, under wp-content/securelite-backups or under uploads — is deleted on update.
+* Attack Simulation never writes a PHP file. The malware-scanner check tests the real signatures and scan coverage against samples held in memory; the uploads check confirms SecureLite's rule is present and proves the server obeys .htaccess in uploads using a plain-text file. The configuration-backup check is removed, as there are no backups to expose.
+* Rate-limiter and crawler-cache transients now use the plugin's full prefix.
+* The "recovery codes running low" notice appears only on the Dashboard, your profile and SecureLite's screens.
 
 = 0.2.8 =
 * Security: the per-address lockout did not hold. WordPress's own password check replaced SecureLite's refusal, so a locked address saw the "too many failed attempts" message but could still sign in with the right password, or keep guessing under a different username. A locked address is now refused for the whole lockout window, whatever the password or username. The per-username lock is unchanged: the right password from another address still gets in.
@@ -222,6 +229,9 @@ None. SecureLite does not connect to any external service, does not send telemet
 * Initial release: login hardening, TOTP two-factor, signal collection, file-integrity monitoring, posture scoring, heartbeat.
 
 == Upgrade Notice ==
+
+= 0.2.10 =
+Security: wp-config.php is no longer copied anywhere, and copies left by earlier versions are removed.
 
 = 0.2.8 =
 Security fixes: a locked-out address could still sign in, and forged proxy headers could bypass lockouts. Adds a Cloudflare preset, one-click wp-config.php escape hatch, and stops the firewall refusing editors' posts. Requires WordPress 6.2.

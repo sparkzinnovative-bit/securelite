@@ -31,11 +31,17 @@ class Hardening {
 	 */
 	const RULES_REV = 2;
 
-	/** Directory (under wp-content) where wp-config backups are kept. */
-	const BACKUP_DIR_NAME = 'securelite-backups';
+	/**
+	 * The plugin's own folder inside the uploads directory, used only for the
+	 * short-lived, non-executable Attack Simulation samples.
+	 */
+	const STORAGE_DIR_NAME = 'securelite-security';
 
-	/** How many wp-config backups to retain. */
-	const BACKUP_KEEP = 3;
+	/** Where 0.2.2–0.2.8 kept wp-config backups (directly under wp-content). */
+	const LEGACY_BACKUP_DIR_NAME = 'securelite-backups';
+
+	/** Where 0.2.9 kept wp-config backups (inside STORAGE_DIR_NAME). */
+	const LEGACY_UPLOADS_BACKUP_DIR = 'backups';
 
 	public function hooks() {
 		add_action( 'admin_post_securelite_apply_htaccess', array( $this, 'handle_apply' ) );
@@ -170,6 +176,7 @@ class Hardening {
 		if ( false === $content ) {
 			return new \WP_Error( 'noread', __( 'Could not read wp-config.php.', 'securelite-security' ) );
 		}
+		$original = $content;
 
 		if ( is_bool( $value ) ) {
 			$literal = $value ? 'true' : 'false';
@@ -241,18 +248,7 @@ class Hardening {
 			}
 		}
 
-		// Back up only once we know we are actually going to write — and refuse to
-		// write at all if the backup fails. Editing wp-config.php with no way back
-		// is how other security plugins have emptied people's config files.
-		$backup = $this->write_backup( $path );
-		if ( is_wp_error( $backup ) ) {
-			return $backup;
-		}
-
-		if ( false === file_put_contents( $path, $content ) ) { // phpcs:ignore
-			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-security' ) );
-		}
-		return true;
+		return self::write_config( $path, $original, $content );
 	}
 
 	/**
@@ -375,7 +371,7 @@ class Hardening {
 		if ( ! preg_match( '/define\(\s*([\'"])' . $name . '\1\s*,\s*([\'"])[^\'"]*(?<![0-9a-fA-F:.])' . preg_quote( $ip, '/' ) . '(?![0-9a-fA-F:.\/])[^\'"]*\2\s*\)\s*;/', $after ) ) {
 			return new \WP_Error(
 				'verify',
-				__( 'SecureLite wrote to wp-config.php, but the line was not there when it checked afterwards — something on the server may be restoring the file. Add the line below by hand. A backup of the original is in wp-content/securelite-backups.', 'securelite-security' ),
+				__( 'SecureLite wrote to wp-config.php, but the line was not there when it checked afterwards — something on the server may be restoring the file. Add the line below by hand.', 'securelite-security' ),
 				array( 'line' => $line )
 			);
 		}
@@ -466,129 +462,126 @@ class Hardening {
 			return new \WP_Error( 'noop', __( 'wp-config.php was left unchanged.', 'securelite-security' ) );
 		}
 
-		$backup = $this->write_backup( $path );
-		if ( is_wp_error( $backup ) ) {
-			return $backup;
-		}
-
-		if ( false === file_put_contents( $path, $updated ) ) { // phpcs:ignore
-			return new \WP_Error( 'putfail', __( 'Failed to write wp-config.php.', 'securelite-security' ) );
-		}
-		return true;
+		return self::write_config( $path, $content, $updated );
 	}
 
-	/* --------------------------------------------------------------- backups */
+	/* ------------------------------------------------ wp-config writing */
 
 	/**
-	 * Absolute path to the backup directory, created and sealed on first use.
+	 * Write wp-config.php and prove the result, without ever copying the file.
 	 *
-	 * Backups live under wp-content — NOT next to wp-config.php in the web root.
-	 * A file named `wp-config.php.bak` in the root is served as plain text by
-	 * every common server configuration, which publishes the database password
-	 * and every auth salt to anyone who guesses the name.
+	 * wp-config.php holds the database password and every authentication key
+	 * and salt, so SecureLite never writes a copy of it anywhere — not beside it,
+	 * not in uploads, not in the database. The safety net is transactional
+	 * instead: the original is held in memory only for the duration of this call,
+	 * the new contents are sanity-checked before writing, read back after
+	 * writing, and the original is put back if anything does not match.
 	 *
-	 * Three things protect this directory, because no single one is portable:
-	 * an .htaccess deny (Apache only), an index.php so a directory listing shows
-	 * nothing (all servers), and an unguessable random component in every
-	 * filename (the only protection that also works on nginx, where .htaccess is
-	 * ignored entirely).
-	 *
-	 * @return string|\WP_Error Directory path with no trailing slash.
+	 * @param string $path     Absolute path to wp-config.php.
+	 * @param string $original Contents read before the change.
+	 * @param string $updated  Contents to write.
+	 * @return true|\WP_Error
 	 */
-	public function backup_dir() {
-		$dir = trailingslashit( WP_CONTENT_DIR ) . self::BACKUP_DIR_NAME;
+	public static function write_config( $path, $original, $updated ) {
+		// Refuse anything that is no longer recognisably a wp-config.php.
+		$keeps_bootstrap = false === strpos( $original, 'wp-settings.php' ) || false !== strpos( $updated, 'wp-settings.php' );
+		if ( 0 !== strpos( ltrim( $updated ), '<?php' ) || ! $keeps_bootstrap || strlen( $updated ) < strlen( $original ) / 2 ) {
+			return new \WP_Error( 'unsafe', __( 'The change to wp-config.php did not pass a safety check, so nothing was written.', 'securelite-security' ) );
+		}
 
+		// Refuse anything PHP cannot parse. A syntax error in wp-config.php is a
+		// white screen on every request, including the admin needed to fix it.
+		if ( ! self::parses( $updated ) ) {
+			return new \WP_Error( 'unsafe', __( 'The change would have left wp-config.php with a PHP syntax error, so nothing was written.', 'securelite-security' ) );
+		}
+
+		$written = file_put_contents( $path, $updated, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- wp-config.php sits outside WP_Filesystem's reach on many hosts; written in place, never copied.
+		clearstatcache( true, $path );
+		$after = @file_get_contents( $path ); // phpcs:ignore
+
+		if ( strlen( $updated ) === $written && $after === $updated ) {
+			return true;
+		}
+
+		// Put the original back from memory.
+		file_put_contents( $path, $original, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- restoring the original after a failed write.
+		clearstatcache( true, $path );
+		if ( @file_get_contents( $path ) === $original ) { // phpcs:ignore
+			return new \WP_Error( 'putfail', __( 'Writing wp-config.php did not complete, so the original was restored. Nothing changed.', 'securelite-security' ) );
+		}
+		return new \WP_Error( 'putfail', __( 'Writing wp-config.php failed and the original could not be restored automatically. Check the file over FTP or your host\'s file manager now.', 'securelite-security' ) );
+	}
+
+	/**
+	 * Does this PHP source parse? Uses the tokenizer's full parse mode, which
+	 * throws on a syntax error without executing anything.
+	 *
+	 * @param string $code PHP source.
+	 * @return bool
+	 */
+	public static function parses( $code ) {
+		if ( ! function_exists( 'token_get_all' ) || ! defined( 'TOKEN_PARSE' ) ) {
+			return true; // No tokenizer: fall back to the structural checks above.
+		}
+		try {
+			token_get_all( $code, TOKEN_PARSE );
+			return true;
+		} catch ( \ParseError $e ) {
+			return false;
+		}
+	}
+
+	/* ----------------------------------------------------------- storage */
+
+	/**
+	 * The plugin's folder in uploads, resolved at runtime (never hard-coded), and
+	 * created with an empty index.html so the folder itself never lists.
+	 *
+	 * @param bool $create Create it if missing.
+	 * @return string|\WP_Error Absolute path with no trailing slash.
+	 */
+	public static function storage_dir( $create = true ) {
+		$up = wp_get_upload_dir();
+		if ( ! empty( $up['error'] ) || empty( $up['basedir'] ) ) {
+			return new \WP_Error( 'nouploads', __( 'Could not locate the uploads directory.', 'securelite-security' ) );
+		}
+		$dir = trailingslashit( $up['basedir'] ) . self::STORAGE_DIR_NAME;
+		if ( ! $create ) {
+			return $dir;
+		}
 		if ( ! is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) {
 			return new \WP_Error(
-				'nobackupdir',
+				'nostoragedir',
 				sprintf(
 					/* translators: %s: directory path */
-					__( 'Could not create the backup directory (%s). SecureLite will not edit wp-config.php without a backup — make wp-content writable, or add the define by hand.', 'securelite-security' ),
+					__( 'Could not create %s. Make the uploads directory writable.', 'securelite-security' ),
 					$dir
 				)
 			);
 		}
-
-		$index = $dir . '/index.php';
-		if ( ! file_exists( $index ) ) {
-			@file_put_contents( $index, "<?php\n// Silence is golden.\n" ); // phpcs:ignore
+		// An empty index.html (never a .php file) so the folder does not list.
+		if ( ! file_exists( $dir . '/index.html' ) ) {
+			@file_put_contents( $dir . '/index.html', '' ); // phpcs:ignore
 		}
-
-		$htaccess = $dir . '/.htaccess';
-		if ( ! file_exists( $htaccess ) ) {
-			$deny = "<IfModule mod_authz_core.c>\n"
-				. "    Require all denied\n"
-				. "</IfModule>\n"
-				. "<IfModule !mod_authz_core.c>\n"
-				. "    Order allow,deny\n"
-				. "    Deny from all\n"
-				. "</IfModule>\n";
-			@file_put_contents( $htaccess, $deny ); // phpcs:ignore
-		}
-
 		return $dir;
 	}
 
 	/**
-	 * Copy a file into the backup directory under an unguessable name.
+	 * Public URL of the plugin's uploads folder (used by Attack Simulation).
 	 *
-	 * @param string $source Absolute path to back up.
-	 * @return string|\WP_Error Path written.
+	 * @return string
 	 */
-	public function write_backup( $source ) {
-		$dir = $this->backup_dir();
-		if ( is_wp_error( $dir ) ) {
-			return $dir;
-		}
-
-		$name = sprintf(
-			'%s-%s-%s.bak',
-			sanitize_file_name( basename( $source ) ),
-			gmdate( 'Ymd-His' ),
-			bin2hex( random_bytes( 8 ) )
-		);
-		$dest = $dir . '/' . $name;
-
-		if ( ! @copy( $source, $dest ) ) { // phpcs:ignore
-			return new \WP_Error(
-				'backupfail',
-				__( 'Could not write a backup of wp-config.php. Nothing was changed.', 'securelite-security' )
-			);
-		}
-		@chmod( $dest, 0600 ); // phpcs:ignore
-
-		$this->prune_backups();
-		return $dest;
+	public static function storage_url() {
+		$up = wp_get_upload_dir();
+		return trailingslashit( (string) $up['baseurl'] ) . self::STORAGE_DIR_NAME;
 	}
 
 	/**
-	 * Keep only the newest BACKUP_KEEP backups. Unbounded backups are how other
-	 * plugins have filled their users' disks.
-	 */
-	public function prune_backups() {
-		$dir = trailingslashit( WP_CONTENT_DIR ) . self::BACKUP_DIR_NAME;
-		if ( ! is_dir( $dir ) ) {
-			return;
-		}
-		$files = glob( $dir . '/*.bak' );
-		if ( ! is_array( $files ) || count( $files ) <= self::BACKUP_KEEP ) {
-			return;
-		}
-		// Newest first, then drop everything past the keep count.
-		usort(
-			$files,
-			function ( $a, $b ) {
-				return filemtime( $b ) <=> filemtime( $a );
-			}
-		);
-		foreach ( array_slice( $files, self::BACKUP_KEEP ) as $old ) {
-			@unlink( $old ); // phpcs:ignore
-		}
-	}
-
-	/**
-	 * Delete wp-config backups that versions up to 0.2.1 wrote into the web root
-	 * as `wp-config.php.securelite-bak-<timestamp>`. Those are readable over HTTP
+	 * Delete wp-config backups that earlier versions wrote in unsafe places: the
+	 * web root as `wp-config.php.securelite-bak-<timestamp>` (up to 0.2.1),
+	 * plain copies under wp-content/securelite-backups (up to 0.2.8), and gzip
+	 * copies under uploads/securelite-security/backups (0.2.9). SecureLite no
+	 * longer copies wp-config.php at all. Those can be readable over HTTP
 	 * on a default server configuration, so removing them is a security fix and
 	 * runs on upgrade, not just on a fresh install.
 	 *
@@ -608,6 +601,29 @@ class Hardening {
 					$removed++;
 				}
 			}
+		}
+
+		// 0.2.2–0.2.8: plain copies under wp-content. 0.2.9: gzip copies in uploads.
+		$legacy_dirs = array( trailingslashit( WP_CONTENT_DIR ) . self::LEGACY_BACKUP_DIR_NAME );
+		$storage     = self::storage_dir( false );
+		if ( ! is_wp_error( $storage ) ) {
+			$legacy_dirs[] = $storage . '/' . self::LEGACY_UPLOADS_BACKUP_DIR;
+			// 0.2.9 also put an index.php in the plugin's uploads folder; it is
+			// now an empty index.html so no PHP file of ours sits in uploads.
+			if ( is_file( $storage . '/index.php' ) ) {
+				@unlink( $storage . '/index.php' ); // phpcs:ignore
+			}
+		}
+		foreach ( $legacy_dirs as $legacy_dir ) {
+			if ( ! is_dir( $legacy_dir ) ) {
+				continue;
+			}
+			foreach ( (array) glob( $legacy_dir . '/{,.}*', GLOB_BRACE ) as $file ) {
+				if ( is_file( $file ) && @unlink( $file ) ) { // phpcs:ignore
+					$removed++;
+				}
+			}
+			@rmdir( $legacy_dir ); // phpcs:ignore
 		}
 
 		if ( $removed > 0 ) {

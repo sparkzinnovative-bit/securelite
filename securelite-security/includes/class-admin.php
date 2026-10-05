@@ -83,7 +83,7 @@ class Admin {
 				$notice = array(
 					'type'    => 'success',
 					/* translators: %s: IP address */
-					'message' => sprintf( __( 'Done. %s is now trusted in wp-config.php, so a lockout can never block this address, even if you cannot reach this screen. A backup of the original file was saved first. If your IP changes, click the button again from the new address.', 'securelite-security' ), $ip ),
+					'message' => sprintf( __( 'Done. %s is now trusted in wp-config.php, so a lockout can never block this address, even if you cannot reach this screen. If your IP changes, click the button again from the new address.', 'securelite-security' ), $ip ),
 				);
 			}
 		}

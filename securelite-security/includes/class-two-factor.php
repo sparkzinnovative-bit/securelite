@@ -211,6 +211,14 @@ class Two_Factor {
 	 * Tell a user running low on recovery codes, before they run out.
 	 */
 	public function low_recovery_notice() {
+		// Only where it is relevant: the main Dashboard, the user's own profile
+		// (where new codes are generated) and SecureLite's own screens.
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		$id     = $screen ? (string) $screen->id : '';
+		if ( ! in_array( $id, array( 'dashboard', 'profile' ), true ) && false === strpos( $id, 'securelite' ) ) {
+			return;
+		}
+
 		$user_id = get_current_user_id();
 		if ( ! $user_id || ! get_user_meta( $user_id, self::META_ENABLED, true ) ) {
 			return;

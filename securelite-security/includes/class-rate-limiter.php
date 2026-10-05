@@ -175,7 +175,7 @@ class Rate_Limiter {
 	 * @return bool
 	 */
 	private function is_verified_crawler( $ip, $domains ) {
-		$key    = 'sl_bot_' . md5( $ip );
+		$key    = 'securelite_bot_' . md5( $ip );
 		$cached = get_transient( $key );
 		if ( false !== $cached ) {
 			return ( '1' === $cached );
@@ -324,7 +324,7 @@ class Rate_Limiter {
 	 */
 	private function hit( $ip, $window ) {
 		$bucket = (int) floor( time() / $window );
-		$key    = 'sl_rl_' . md5( $ip . '|' . $bucket );
+		$key    = 'securelite_rl_' . md5( $ip . '|' . $bucket );
 
 		// 1. APCu — in-memory, atomic, no DB.
 		if ( function_exists( 'apcu_enabled' ) && apcu_enabled() ) {

@@ -60,8 +60,10 @@ class Activator {
 		// Up to and including 0.2.1, wp-config backups were written next to
 		// wp-config.php in the web root, where a default server configuration
 		// serves them as plain text — exposing the database password and every
-		// auth salt. Remove any that exist. Safe to run repeatedly.
-		if ( '' === $from || version_compare( $from, '0.2.2', '<' ) ) {
+		// auth salt. Later versions kept copies under wp-content (to 0.2.8) and
+		// uploads (0.2.9). All are removed; wp-config.php is no longer copied.
+		// Safe to run repeatedly.
+		if ( '' === $from || version_compare( $from, '0.2.10', '<' ) ) {
 			Hardening::cleanup_legacy_backups();
 		}
 
@@ -112,6 +114,9 @@ class Activator {
 
 		dbDelta( $queue );
 		dbDelta( $state );
+
+		// The tables exist now; drop any "missing" answer cached earlier in this request.
+		securelite_table_ready( '', true );
 	}
 
 	/**

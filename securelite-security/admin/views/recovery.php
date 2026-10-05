@@ -101,7 +101,7 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 		</form>
 
 		<h3><?php esc_html_e( '2. Regenerate secret keys &amp; salts', 'securelite-security' ); ?></h3>
-		<p class="description"><?php esc_html_e( 'Rewrites the keys/salts in wp-config.php (a backup is made first). This invalidates EVERY login cookie site-wide — including yours — so everyone, including you, must log in again. Use this if you suspect cookies were stolen.', 'securelite-security' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Rewrites the keys/salts in wp-config.php. The file is changed in place and checked afterwards; no copy of it is ever saved. This invalidates EVERY login cookie site-wide — including yours — so everyone, including you, must log in again. Use this if you suspect cookies were stolen.', 'securelite-security' ); ?></p>
 		<form method="post" action="<?php echo esc_url( $post ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'This logs everyone out (including you) and you will need to sign in again. Continue?', 'securelite-security' ) ); ?>');" style="margin-bottom:22px;">
 			<input type="hidden" name="action" value="securelite_regen_salts" />
 			<?php wp_nonce_field( 'securelite_regen_salts' ); ?>
