@@ -42,6 +42,7 @@ namespace SecureLite {
 	class Queue { public static function add( $t, $d = array(), $s = 1 ) {} }
 }
 namespace {
+	require __DIR__ . '/wp-paths-stub.php';
 	require __DIR__ . '/../includes/helpers.php';
 	require __DIR__ . '/../includes/class-hardening.php';
 	require __DIR__ . '/../includes/class-reversal.php';

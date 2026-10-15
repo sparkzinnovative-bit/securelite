@@ -32,29 +32,29 @@ class File_Integrity {
 	 */
 	public function watch_paths() {
 		$paths = array(
-			ABSPATH . 'wp-config.php',
-			ABSPATH . '.htaccess',
+			Paths::wp_config(),
+			Paths::home() . '.htaccess',
 			get_template_directory() . '/functions.php',
 		);
 
 		// mu-plugins (loads silently — a favorite persistence spot).
-		if ( defined( 'WPMU_PLUGIN_DIR' ) && is_dir( WPMU_PLUGIN_DIR ) ) {
-			$paths = array_merge( $paths, glob( WPMU_PLUGIN_DIR . '/*.php' ) ?: array() );
-		}
+		$paths = array_merge( $paths, wp_get_mu_plugins() );
 
-		// Dropins.
-		foreach ( array( 'object-cache.php', 'advanced-cache.php', 'db.php' ) as $dropin ) {
-			$paths[] = WP_CONTENT_DIR . '/' . $dropin;
+		// Drop-ins.
+		$content = Paths::content();
+		if ( '' !== $content ) {
+			foreach ( array( 'object-cache.php', 'advanced-cache.php', 'db.php' ) as $dropin ) {
+				$paths[] = $content . $dropin;
+			}
 		}
 
 		// Any PHP that has appeared inside uploads (should never happen).
-		$uploads = wp_get_upload_dir();
-		if ( ! empty( $uploads['basedir'] ) ) {
-			$found = $this->find_php( $uploads['basedir'], 500 );
-			$paths = array_merge( $paths, $found );
+		$uploads = Paths::uploads();
+		if ( '' !== $uploads ) {
+			$paths = array_merge( $paths, $this->find_php( $uploads, 500 ) );
 		}
 
-		return array_values( array_unique( array_filter( $paths ) ) );
+		return array_values( array_unique( array_map( 'wp_normalize_path', array_filter( $paths ) ) ) );
 	}
 
 	/**
@@ -156,12 +156,12 @@ class File_Integrity {
 	}
 
 	/**
-	 * Path relative to ABSPATH for cleaner reporting.
+	 * Path relative to the WordPress folder for cleaner reporting.
 	 *
 	 * @param string $path Absolute path.
 	 * @return string
 	 */
 	private function relpath( $path ) {
-		return str_replace( ABSPATH, '', $path );
+		return Paths::relative( $path );
 	}
 }

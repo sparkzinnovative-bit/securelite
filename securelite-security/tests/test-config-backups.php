@@ -41,6 +41,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require __DIR__ . '/wp-paths-stub.php';
 	require __DIR__ . '/../includes/class-hardening.php';
 
 	$pass = 0; $fail = 0;
@@ -75,6 +76,7 @@ namespace {
 	ok( 0 === copies(), 'no copy of wp-config.php exists anywhere under the site' );
 	ok( ! is_dir( WP_CONTENT_DIR . '/uploads/securelite-security/backups' ), 'no backup folder is created' );
 	ok( ! is_dir( WP_CONTENT_DIR . '/securelite-backups' ), 'nothing under wp-content either' );
+	ok( ! is_dir( WP_CONTENT_DIR . '/uploads/securelite-security' ), 'and no folder in uploads' );
 
 	echo "\nwrite_config() safety\n";
 	$before = file_get_contents( $cfg );
@@ -88,26 +90,27 @@ namespace {
 	ok( true === SecureLite\Hardening::write_config( $cfg, $before, $before . "// ok\n" ), 'a sane change is written' );
 	file_put_contents( $cfg, $base );
 
-	echo "\nCopies left by earlier versions are removed\n";
-	$legacy = array(
-		ABSPATH . 'wp-config.php.securelite-bak-20260907120000',
-		ABSPATH . 'wp-config.php.securelite-bak-20260908130000',
-	);
-	foreach ( $legacy as $l ) { file_put_contents( $l, "<?php // hunter2\n" ); }
-	$old = WP_CONTENT_DIR . '/securelite-backups';
-	mkdir( $old );
-	file_put_contents( $old . '/wp-config.php-20260929-120000-0123456789abcdef.bak', "<?php define( 'DB_PASSWORD', 'hunter2' );\n" );
-	file_put_contents( $old . '/.htaccess', "Require all denied\n" );
-	$up = WP_CONTENT_DIR . '/uploads/securelite-security/backups';
-	mkdir( $up, 0777, true );
-	file_put_contents( $up . '/wp-config-php-20261005-090556-33479be112739cc8.bak.gz', gzencode( "<?php define( 'DB_PASSWORD', 'hunter2' );\n" ) );
-	file_put_contents( $up . '/index.php', "<?php\n" );
-	ok( 4 === copies(), 'setup: four legacy copies exist (got ' . copies() . ')' );
-	SecureLite\Hardening::cleanup_legacy_backups();
-	ok( 0 === copies(), 'all legacy copies are gone' );
-	ok( ! is_dir( $old ) && ! is_dir( $up ), 'both legacy backup folders are removed' );
-	ok( file_get_contents( $cfg ) === $base, 'wp-config.php itself is untouched by the cleanup' );
-	ok( 0 === SecureLite\Hardening::cleanup_legacy_backups(), 'cleanup is safe to run again' );
+	echo "\nThe uploads folder earlier versions kept is removed, and nothing else\n";
+	$store = WP_CONTENT_DIR . '/uploads/securelite-security';
+	mkdir( $store . '/backups', 0777, true );
+	mkdir( $store . '/selftest-abc12345', 0777, true );
+	file_put_contents( $store . '/backups/wp-config-php-20261005-090556-33479be112739cc8.bak.gz', gzencode( "<?php define( 'DB_PASSWORD', 'hunter2' );\n" ) );
+	file_put_contents( $store . '/selftest-abc12345/probe.txt', 'x' );
+	file_put_contents( $store . '/selftest-abc12345/.htaccess', "Require all denied\n" );
+	file_put_contents( $store . '/index.html', '' );
+	file_put_contents( $store . '/index.php', "<?php\n" );
+	$neighbour = WP_CONTENT_DIR . '/uploads/2026/10/photo.jpg';
+	mkdir( dirname( $neighbour ), 0777, true );
+	file_put_contents( $neighbour, 'jpg' );
+	$root_copy = ABSPATH . 'wp-config.php.securelite-bak-20260907120000';
+	file_put_contents( $root_copy, "<?php // owner's file now\n" );
+	ok( 1 === copies(), 'setup: one legacy copy in uploads (got ' . copies() . ')' );
+	ok( 5 === SecureLite\Hardening::remove_legacy_storage(), 'all five files in the old folder are removed' );
+	ok( ! is_dir( $store ), 'the old folder itself is gone' );
+	ok( is_file( $neighbour ), 'the site\'s own uploads are untouched' );
+	ok( is_file( $root_copy ), 'nothing outside uploads is touched' );
+	ok( file_get_contents( $cfg ) === $base, 'wp-config.php itself is untouched' );
+	ok( 0 === SecureLite\Hardening::remove_legacy_storage(), 'safe to run again' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

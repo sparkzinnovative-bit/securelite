@@ -66,14 +66,6 @@ $svg_allowed = array(
 		</form>
 	</p>
 
-	<?php
-	$sl_fix_error = get_transient( 'securelite_verify_fix_error_' . get_current_user_id() );
-	if ( $sl_fix_error ) :
-		delete_transient( 'securelite_verify_fix_error_' . get_current_user_id() );
-		?>
-		<div class="notice notice-error"><p><?php echo esc_html( __( 'That fix could not be applied:', 'securelite-security' ) . ' ' . $sl_fix_error ); ?></p></div>
-	<?php endif; ?>
-
 	<div id="sl-sim-live" hidden></div>
 
 	<div id="sl-sim-report">
@@ -135,6 +127,8 @@ $svg_allowed = array(
 									<?php wp_nonce_field( 'securelite_verify_fix' ); ?>
 									<button type="submit" class="button sl-enable"><?php esc_html_e( 'Enable & re-test', 'securelite-security' ); ?></button>
 								</form>
+							<?php elseif ( 'uploads_exec' === $r['key'] && 'failed' === $r['status'] ) : ?>
+								<a class="button sl-no-print" href="<?php echo esc_url( admin_url( 'admin.php?page=securelite#securelite-uploads-protection' ) ); ?>"><?php esc_html_e( 'Show the rule to add', 'securelite-security' ); ?></a>
 							<?php endif; ?>
 						</span>
 						<span class="sl-sim-chip"><?php echo esc_html( $st[1] ); ?></span>

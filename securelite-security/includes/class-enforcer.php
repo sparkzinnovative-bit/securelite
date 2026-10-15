@@ -523,6 +523,66 @@ class Enforcer {
 	}
 
 	/**
+	 * Run one login attempt through SecureLite's lockout without a request.
+	 *
+	 * Used by Attack Simulation when the host's own firewall refuses its test
+	 * logins before WordPress sees them. Same steps, same order as a real login:
+	 * the address gate at 5, a stand-in for core's credential check at 20, the
+	 * username gate at 25 and the final address gate at 100, then the failure is
+	 * counted the way wp_login_failed would count it.
+	 *
+	 * No action or filter is fired. Other plugins listening to wp_login_failed
+	 * would record the CURRENT request's address, which is the administrator
+	 * running the test, so this calls SecureLite's own methods and nothing else.
+	 * The caller sets securelite_simulated_ip() first.
+	 *
+	 * Core's credential check is stood in for, not called: a made-up username
+	 * gets core's invalid_username error, and $password_ok stands in for a
+	 * correct password. A correct password is never counted or cleared here;
+	 * the point of passing one is to check that a locked address stays locked.
+	 *
+	 * @param string $username    Username to try.
+	 * @param bool   $password_ok Pretend the password was right.
+	 * @return \WP_User|\WP_Error The result a real login would end with.
+	 */
+	public function simulate_attempt( $username, $password_ok = false ) {
+		// Every real login is a fresh request with core's checks registered.
+		// pre_auth_gate() may remove them for a locked address; note what was
+		// there so it can be put back when this "request" ends.
+		$core = array();
+		foreach ( array( 'wp_authenticate_username_password', 'wp_authenticate_email_password' ) as $cb ) {
+			$core[ $cb ] = has_filter( 'authenticate', $cb );
+		}
+
+		$result = $this->pre_auth_gate( null, $username, 'x' );
+
+		// Core's check at 20 runs only if it is still registered, and like the
+		// real one it replaces whatever came before it: that replacement is the
+		// 0.2.7 bug the final gate exists for, so it is modelled, not skipped.
+		// If something else had already taken core's check off this site, stand
+		// in for it all the same, or the test could never record a failure.
+		$refused  = is_wp_error( $result ) && in_array( 'securelite_locked', $result->get_error_codes(), true );
+		$core_now = false !== has_filter( 'authenticate', 'wp_authenticate_username_password' );
+		if ( $core_now || ( false === $core['wp_authenticate_username_password'] && ! $refused ) ) {
+			$result = $password_ok ? new \WP_User( 0 ) : new \WP_Error( 'invalid_username', '' );
+		}
+
+		$result = $this->post_auth_gate( $result, $username, 'x' );
+		$result = $this->ip_lock_final_gate( $result, $username, 'x' );
+
+		if ( is_wp_error( $result ) ) {
+			$this->register_failure( $username, $result );
+		}
+
+		foreach ( $core as $cb => $priority ) {
+			if ( false !== $priority && false === has_filter( 'authenticate', $cb ) ) {
+				add_filter( 'authenticate', $cb, $priority, 3 );
+			}
+		}
+		return $result;
+	}
+
+	/**
 	 * Clear counters after a successful login (IP + this user).
 	 *
 	 * @param string   $user_login Username.

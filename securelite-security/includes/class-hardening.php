@@ -1,13 +1,13 @@
 <?php
 /**
- * Hardening — server-level protections the plugin applies on the admin's
- * explicit approval. Writing to .htaccess can affect how the site is served,
- * so it is NEVER done automatically: the admin reviews the exact rules on the
- * dashboard and clicks "Apply". Every write is capability- and nonce-gated.
+ * Hardening — wp-config.php switches the admin turns on or off (the file
+ * editor, the trusted-IP escape hatch, salt rotation), and the read-only check
+ * for PHP being refused in the uploads folder.
  *
- * Current protection: the uploads directory .htaccess —
- *   - Options -Indexes           (no directory listing)
- *   - deny execution of PHP      (neutralizes malicious file drops)
+ * wp-config.php is the only file SecureLite writes outside the database, and
+ * only on an explicit admin action. It never writes .htaccess or any other
+ * server configuration: for uploads it shows the rules for the owner or host
+ * to add, and checks whether they are in place.
  *
  * @package SecureLite
  */
@@ -20,49 +20,18 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Hardening {
 
-	/** Marker used for the managed # BEGIN / # END block. */
+	/** Marker used in the suggested uploads .htaccess block. */
 	const MARKER = 'SecureLite Uploads Protection';
 
 	/**
-	 * Revision of rules(). Bump whenever the rule text changes, so sites that
-	 * already have the block get the new text on their next admin page load.
-	 * 2: dropped "Options -Indexes" (500s on hosts without AllowOverride
-	 * Options) and added Apache 2.2 syntax.
-	 */
-	const RULES_REV = 2;
-
-	/**
-	 * The plugin's own folder inside the uploads directory, used only for the
-	 * short-lived, non-executable Attack Simulation samples.
+	 * The folder versions up to 0.2.11 kept in uploads. Nothing is written
+	 * there any more; it is only removed (see remove_legacy_storage()).
 	 */
 	const STORAGE_DIR_NAME = 'securelite-security';
 
-	/** Where 0.2.2–0.2.8 kept wp-config backups (directly under wp-content). */
-	const LEGACY_BACKUP_DIR_NAME = 'securelite-backups';
-
-	/** Where 0.2.9 kept wp-config backups (inside STORAGE_DIR_NAME). */
-	const LEGACY_UPLOADS_BACKUP_DIR = 'backups';
-
 	public function hooks() {
-		add_action( 'admin_post_securelite_apply_htaccess', array( $this, 'handle_apply' ) );
-		add_action( 'admin_post_securelite_revert_htaccess', array( $this, 'handle_revert' ) );
 		add_action( 'admin_post_securelite_posture_fix', array( $this, 'handle_posture_fix' ) );
 		add_action( 'update_option_securelite_settings', array( $this, 'on_settings_update' ), 10, 2 );
-		add_action( 'admin_init', array( $this, 'refresh_outdated_rules' ) );
-	}
-
-	/**
-	 * Rewrite an existing uploads block written by an older rules() revision.
-	 * Only touches a site that already chose the protection; never adds it.
-	 */
-	public function refresh_outdated_rules() {
-		if ( null === State::get( 'uploads_hardened_at', null ) || self::RULES_REV === (int) State::get( 'uploads_rules_rev', 0 ) ) {
-			return;
-		}
-		if ( $this->is_protected() && ! is_wp_error( $this->apply() ) ) {
-			return; // apply() records the revision.
-		}
-		State::set( 'uploads_rules_rev', self::RULES_REV );
 	}
 
 	/**
@@ -149,9 +118,9 @@ class Hardening {
 		self::rescan();
 
 		if ( '' !== $msg ) {
-			set_transient( 'securelite_htaccess_msg', $msg, 60 );
+			set_transient( 'securelite_hardening_msg', $msg, 60 );
 		}
-		wp_safe_redirect( add_query_arg( array( 'page' => 'securelite', 'sl_htaccess' => $status ), admin_url( 'admin.php' ) ) );
+		wp_safe_redirect( add_query_arg( array( 'page' => 'securelite', 'sl_hardening' => $status ), admin_url( 'admin.php' ) ) );
 		exit;
 	}
 
@@ -163,12 +132,7 @@ class Hardening {
 	 * @return true|\WP_Error
 	 */
 	public function define_in_wp_config( $name, $value ) {
-		$path = '';
-		if ( file_exists( ABSPATH . 'wp-config.php' ) ) {
-			$path = ABSPATH . 'wp-config.php';
-		} elseif ( file_exists( dirname( ABSPATH ) . '/wp-config.php' ) && ! file_exists( dirname( ABSPATH ) . '/wp-settings.php' ) ) {
-			$path = dirname( ABSPATH ) . '/wp-config.php';
-		}
+		$path = $this->wp_config_path();
 		if ( '' === $path || ! wp_is_writable( $path ) ) {
 			return new \WP_Error( 'nowrite', __( 'wp-config.php was not found or is not writable — add the define manually.', 'securelite-security' ) );
 		}
@@ -277,7 +241,7 @@ class Hardening {
 				sprintf(
 					/* translators: %s: WordPress root folder */
 					__( 'SecureLite could not find wp-config.php in %s or the folder above it. Add the line below to your wp-config.php by hand.', 'securelite-security' ),
-					ABSPATH
+					Paths::wordpress()
 				),
 				array( 'line' => $line )
 			);
@@ -405,18 +369,12 @@ class Hardening {
 	}
 
 	/**
-	 * Locate wp-config.php, the same way define_in_wp_config() does.
+	 * Locate wp-config.php (see Paths::wp_config()).
 	 *
-	 * @return string Path, or '' when it cannot be found or written.
+	 * @return string Path, or '' when it cannot be found.
 	 */
 	public function wp_config_path() {
-		if ( file_exists( ABSPATH . 'wp-config.php' ) ) {
-			return ABSPATH . 'wp-config.php';
-		}
-		if ( file_exists( dirname( ABSPATH ) . '/wp-config.php' ) && ! file_exists( dirname( ABSPATH ) . '/wp-settings.php' ) ) {
-			return dirname( ABSPATH ) . '/wp-config.php';
-		}
-		return '';
+		return Paths::wp_config();
 	}
 
 	/**
@@ -534,99 +492,41 @@ class Hardening {
 	/* ----------------------------------------------------------- storage */
 
 	/**
-	 * The plugin's folder in uploads, resolved at runtime (never hard-coded), and
-	 * created with an empty index.html so the folder itself never lists.
-	 *
-	 * @param bool $create Create it if missing.
-	 * @return string|\WP_Error Absolute path with no trailing slash.
-	 */
-	public static function storage_dir( $create = true ) {
-		$up = wp_get_upload_dir();
-		if ( ! empty( $up['error'] ) || empty( $up['basedir'] ) ) {
-			return new \WP_Error( 'nouploads', __( 'Could not locate the uploads directory.', 'securelite-security' ) );
-		}
-		$dir = trailingslashit( $up['basedir'] ) . self::STORAGE_DIR_NAME;
-		if ( ! $create ) {
-			return $dir;
-		}
-		if ( ! is_dir( $dir ) && ! wp_mkdir_p( $dir ) ) {
-			return new \WP_Error(
-				'nostoragedir',
-				sprintf(
-					/* translators: %s: directory path */
-					__( 'Could not create %s. Make the uploads directory writable.', 'securelite-security' ),
-					$dir
-				)
-			);
-		}
-		// An empty index.html (never a .php file) so the folder does not list.
-		if ( ! file_exists( $dir . '/index.html' ) ) {
-			@file_put_contents( $dir . '/index.html', '' ); // phpcs:ignore
-		}
-		return $dir;
-	}
-
-	/**
-	 * Public URL of the plugin's uploads folder (used by Attack Simulation).
-	 *
-	 * @return string
-	 */
-	public static function storage_url() {
-		$up = wp_get_upload_dir();
-		return trailingslashit( (string) $up['baseurl'] ) . self::STORAGE_DIR_NAME;
-	}
-
-	/**
-	 * Delete wp-config backups that earlier versions wrote in unsafe places: the
-	 * web root as `wp-config.php.securelite-bak-<timestamp>` (up to 0.2.1),
-	 * plain copies under wp-content/securelite-backups (up to 0.2.8), and gzip
-	 * copies under uploads/securelite-security/backups (0.2.9). SecureLite no
-	 * longer copies wp-config.php at all. Those can be readable over HTTP
-	 * on a default server configuration, so removing them is a security fix and
-	 * runs on upgrade, not just on a fresh install.
+	 * Remove the folder that versions up to 0.2.11 kept in uploads
+	 * (uploads/securelite-security: Attack Simulation samples, and in 0.2.9 a
+	 * backups/ subfolder). SecureLite no longer writes any files outside the
+	 * database except wp-config.php, so the folder has no further use. Runs on
+	 * upgrade and on uninstall. Only that folder and the files directly inside
+	 * it and its immediate subfolders are touched.
 	 *
 	 * @return int Number of files removed.
 	 */
-	public static function cleanup_legacy_backups() {
+	public static function remove_legacy_storage() {
+		$uploads = Paths::uploads();
+		if ( '' === $uploads ) {
+			return 0;
+		}
+		$dir = $uploads . self::STORAGE_DIR_NAME;
+		if ( ! is_dir( $dir ) ) {
+			return 0;
+		}
+
 		$removed = 0;
-		$roots   = array( ABSPATH, dirname( ABSPATH ) . '/' );
-
-		foreach ( array_unique( $roots ) as $root ) {
-			$matches = glob( $root . 'wp-config.php.securelite-bak-*' );
-			if ( ! is_array( $matches ) ) {
-				continue;
-			}
-			foreach ( $matches as $file ) {
-				if ( is_file( $file ) && @unlink( $file ) ) { // phpcs:ignore
-					$removed++;
+		$subdirs = glob( $dir . '/*', GLOB_ONLYDIR );
+		foreach ( array_merge( is_array( $subdirs ) ? $subdirs : array(), array( $dir ) ) as $d ) {
+			$files = glob( $d . '/{,.}*', GLOB_BRACE );
+			foreach ( is_array( $files ) ? $files : array() as $file ) {
+				if ( is_file( $file ) ) {
+					wp_delete_file( $file );
+					if ( ! file_exists( $file ) ) {
+						$removed++;
+					}
 				}
 			}
+			@rmdir( $d ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- the plugin's own, now empty, uploads folder.
 		}
 
-		// 0.2.2–0.2.8: plain copies under wp-content. 0.2.9: gzip copies in uploads.
-		$legacy_dirs = array( trailingslashit( WP_CONTENT_DIR ) . self::LEGACY_BACKUP_DIR_NAME );
-		$storage     = self::storage_dir( false );
-		if ( ! is_wp_error( $storage ) ) {
-			$legacy_dirs[] = $storage . '/' . self::LEGACY_UPLOADS_BACKUP_DIR;
-			// 0.2.9 also put an index.php in the plugin's uploads folder; it is
-			// now an empty index.html so no PHP file of ours sits in uploads.
-			if ( is_file( $storage . '/index.php' ) ) {
-				@unlink( $storage . '/index.php' ); // phpcs:ignore
-			}
-		}
-		foreach ( $legacy_dirs as $legacy_dir ) {
-			if ( ! is_dir( $legacy_dir ) ) {
-				continue;
-			}
-			foreach ( (array) glob( $legacy_dir . '/{,.}*', GLOB_BRACE ) as $file ) {
-				if ( is_file( $file ) && @unlink( $file ) ) { // phpcs:ignore
-					$removed++;
-				}
-			}
-			@rmdir( $legacy_dir ); // phpcs:ignore
-		}
-
-		if ( $removed > 0 ) {
+		if ( $removed > 0 && class_exists( __NAMESPACE__ . '\\Queue' ) ) {
 			Queue::add( 'legacy_backup_removed', array( 'count' => $removed ), 2 );
 		}
 		return $removed;
@@ -663,7 +563,7 @@ class Hardening {
 		}
 
 		// Our own block is not foreign.
-		if ( false !== stripos( $label, self::MARKER ) || false !== stripos( $label, 'SecureLite' ) ) {
+		if ( false !== stripos( $label, 'SecureLite' ) ) {
 			return '';
 		}
 
@@ -674,37 +574,32 @@ class Hardening {
 		return '' === $label ? __( 'another plugin', 'securelite-security' ) : $label;
 	}
 
-	/* ------------------------------------------------------------------ paths */
-
-	private function uploads_basedir() {
-		$u = wp_get_upload_dir();
-		return ( ! empty( $u['basedir'] ) ) ? $u['basedir'] : '';
-	}
+	/* ------------------------------------------------- uploads protection */
 
 	/**
-	 * Full path to the uploads .htaccess.
+	 * The uploads folder's .htaccess path. Read only: SecureLite never writes
+	 * server configuration files.
 	 *
-	 * @return string Empty string if uploads dir can't be resolved.
+	 * @return string '' when the uploads folder cannot be resolved.
 	 */
 	public function htaccess_path() {
-		$base = $this->uploads_basedir();
-		return $base ? trailingslashit( $base ) . '.htaccess' : '';
+		$base = Paths::uploads();
+		return '' === $base ? '' : $base . '.htaccess';
 	}
 
 	/**
-	 * The exact lines we manage. Shown to the admin before they approve.
+	 * Rules for Apache and LiteSpeed that refuse PHP in the uploads folder, for
+	 * the site owner (or host) to add to the uploads .htaccess.
+	 *
+	 * Both Apache 2.4 (Require) and 2.2 (Order/Deny) syntaxes, each only where
+	 * its module exists. No "Options -Indexes": it needs AllowOverride Options,
+	 * and where a host does not grant that, every image in uploads returns 500.
 	 *
 	 * @return string[]
 	 */
 	public function rules() {
-		// Both Apache 2.4 (Require) and 2.2 (Order/Deny) syntaxes, each only where
-		// its module exists — an unknown directive in .htaccess is a 500 error for
-		// every upload on the site.
-		// No "Options -Indexes": it needs AllowOverride Options, and where a host
-		// does not grant that, the directive turns every image in uploads into a
-		// 500 error. Blocking PHP is the protection; hiding a listing is not
-		// worth risking the site's media for.
 		return array(
+			'# BEGIN ' . self::MARKER,
 			'<FilesMatch "\.(?i:php|phtml|php[0-9]|pht|phar)$">',
 			'    <IfModule mod_authz_core.c>',
 			'        Require all denied',
@@ -714,164 +609,58 @@ class Hardening {
 			'        Deny from all',
 			'    </IfModule>',
 			'</FilesMatch>',
+			'# END ' . self::MARKER,
+		);
+	}
+
+	/**
+	 * The same protection for nginx, for the site's server block.
+	 *
+	 * @return string[]
+	 */
+	public function nginx_rules() {
+		$path = (string) wp_parse_url( (string) wp_get_upload_dir()['baseurl'], PHP_URL_PATH );
+		$path = '' === $path ? '/' : trailingslashit( $path );
+		return array(
+			'location ~* ^' . str_replace( '\\-', '-', preg_quote( $path, '' ) ) . '.*\.(?:php|phtml|php[0-9]|pht|phar)$ {',
+			'    deny all;',
+			'}',
 		);
 	}
 
 	/* --------------------------------------------------------------- status */
 
 	/**
-	 * Is our rule actually in the uploads .htaccess?
-	 *
-	 * The markers alone prove nothing. WordPress's insert_with_markers() leaves
-	 * the BEGIN/END lines and its comment behind when a block is emptied, so a
-	 * reverted site used to read as "protected" with no rule in the file — the
-	 * dashboard said safe while PHP ran in uploads. Only the deny rule counts.
+	 * Does the uploads .htaccess contain a rule refusing PHP files? Read only.
+	 * Recognises SecureLite's suggested rule and the common equivalents a host
+	 * or another tool may have added. Whether the server obeys it is what the
+	 * Attack Simulation check measures.
 	 *
 	 * @return bool
 	 */
 	public function is_protected() {
 		$path = $this->htaccess_path();
-		if ( ! $path || ! file_exists( $path ) ) {
+		if ( '' === $path || ! is_readable( $path ) ) {
 			return false;
 		}
-		$content = (string) @file_get_contents( $path ); // phpcs:ignore
-		$pattern = '/# BEGIN ' . preg_quote( self::MARKER, '/' ) . '(.*?)# END ' . preg_quote( self::MARKER, '/' ) . '/s';
-		if ( ! preg_match( $pattern, $content, $m ) ) {
-			return false;
-		}
-		return false !== stripos( $m[1], '<FilesMatch' )
-			&& ( false !== stripos( $m[1], 'Require all denied' ) || false !== stripos( $m[1], 'Deny from all' ) );
+		return self::denies_php( (string) file_get_contents( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file, read only.
 	}
 
 	/**
-	 * Can we write to the uploads directory at all?
+	 * Does this .htaccess text refuse PHP files?
 	 *
+	 * @param string $content .htaccess contents.
 	 * @return bool
 	 */
-	public function is_writable() {
-		$base = $this->uploads_basedir();
-		return $base && wp_is_writable( $base );
-	}
-
-	/* ---------------------------------------------------------------- apply */
-
-	/**
-	 * Insert/refresh the managed block. Idempotent.
-	 *
-	 * @return true|\WP_Error
-	 */
-	public function apply() {
-		$path = $this->htaccess_path();
-		if ( ! $path ) {
-			return new \WP_Error( 'no_uploads', __( 'Could not locate the uploads directory.', 'securelite-security' ) );
-		}
-		if ( ! $this->is_writable() ) {
-			return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable by the web server. Apply the rules manually, or fix directory permissions.', 'securelite-security' ) );
-		}
-		if ( ! function_exists( 'insert_with_markers' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/misc.php';
-		}
-		$ok = insert_with_markers( $path, self::MARKER, $this->rules() );
-		if ( ! $ok ) {
-			return new \WP_Error( 'write_failed', __( 'Failed to write the uploads .htaccess file.', 'securelite-security' ) );
-		}
-		State::set( 'uploads_hardened_at', time() );
-		State::set( 'uploads_rules_rev', self::RULES_REV );
-		Queue::add( 'hardening_applied', array( 'target' => 'uploads_htaccess' ), 0 );
-		return true;
-	}
-
-	/**
-	 * Remove only our managed block (leaves any other rules untouched).
-	 *
-	 * @return true|\WP_Error
-	 */
-	public function revert() {
-		$path = $this->htaccess_path();
-		if ( $path && file_exists( $path ) ) {
-			if ( ! $this->is_writable() ) {
-				return new \WP_Error( 'not_writable', __( 'The uploads directory is not writable — cannot remove the rules.', 'securelite-security' ) );
+	public static function denies_php( $content ) {
+		$content = preg_replace( '/^\s*#.*$/m', '', (string) $content );
+		if ( preg_match_all( '/<Files(?:Match)?\b([^>]*)>(.*?)<\/Files(?:Match)?>/is', $content, $blocks, PREG_SET_ORDER ) ) {
+			foreach ( $blocks as $b ) {
+				if ( false !== stripos( $b[1], 'php' ) && preg_match( '/Require\s+all\s+denied|Deny\s+from\s+all/i', $b[2] ) ) {
+					return true;
+				}
 			}
-			if ( ! function_exists( 'insert_with_markers' ) ) {
-				require_once ABSPATH . 'wp-admin/includes/misc.php';
-			}
-			insert_with_markers( $path, self::MARKER, array() );
-			$this->strip_empty_block( $path );
 		}
-		State::delete( 'uploads_hardened_at' );
-		Queue::add( 'hardening_reverted', array( 'target' => 'uploads_htaccess' ), 0 );
-		return true;
-	}
-
-	/**
-	 * Remove the empty BEGIN/END shell insert_with_markers() leaves behind, so a
-	 * reverted site has nothing of ours in the file — and delete the file if we
-	 * were the only thing in it.
-	 *
-	 * @param string $path .htaccess path.
-	 */
-	private function strip_empty_block( $path ) {
-		$content = @file_get_contents( $path ); // phpcs:ignore
-		if ( false === $content ) {
-			return;
-		}
-		$pattern = '/\r?\n?# BEGIN ' . preg_quote( self::MARKER, '/' ) . '(?:\r?\n#[^\r\n]*)*\r?\n# END ' . preg_quote( self::MARKER, '/' ) . '\r?\n?/';
-		$updated = preg_replace( $pattern, "\n", $content, 1 );
-		if ( null === $updated || $updated === $content ) {
-			return;
-		}
-		if ( '' === trim( $updated ) ) {
-			@unlink( $path ); // phpcs:ignore
-			return;
-		}
-		@file_put_contents( $path, ltrim( $updated, "\r\n" ) ); // phpcs:ignore
-	}
-
-	/* ------------------------------------------------------------- handlers */
-
-	public function handle_apply() {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
-		}
-		check_admin_referer( 'securelite_htaccess_apply' );
-		$res = $this->apply();
-		$this->redirect_back(
-			is_wp_error( $res ) ? 'error' : 'applied',
-			is_wp_error( $res ) ? $res->get_error_message() : ''
-		);
-	}
-
-	public function handle_revert() {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
-		}
-		check_admin_referer( 'securelite_htaccess_revert' );
-		$res = $this->revert();
-		$this->redirect_back(
-			is_wp_error( $res ) ? 'error' : 'reverted',
-			is_wp_error( $res ) ? $res->get_error_message() : ''
-		);
-	}
-
-	/**
-	 * Redirect back to the dashboard with a status flag (+ optional message).
-	 *
-	 * @param string $status applied|reverted|error.
-	 * @param string $msg    Optional error message.
-	 */
-	private function redirect_back( $status, $msg = '' ) {
-		if ( '' !== $msg ) {
-			set_transient( 'securelite_htaccess_msg', $msg, 60 );
-		}
-		wp_safe_redirect(
-			add_query_arg(
-				array(
-					'page'         => 'securelite',
-					'sl_htaccess'  => $status,
-				),
-				admin_url( 'admin.php' )
-			)
-		);
-		exit;
+		return (bool) preg_match( '/^\s*php_flag\s+engine\s+off\b/mi', $content );
 	}
 }

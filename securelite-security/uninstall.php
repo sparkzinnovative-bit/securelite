@@ -18,13 +18,13 @@ global $wpdb;
  * back). Dropping the tables first would lose that distinction and leave us
  * guessing at someone else's wp-config.php.
  *
- * Only the four classes this needs are loaded; the plugin is not booted and no
+ * Only the classes this needs are loaded; the plugin is not booted and no
  * hooks are registered.
  */
 if ( ! defined( 'SECURELITE_DIR' ) ) {
 	define( 'SECURELITE_DIR', plugin_dir_path( __FILE__ ) );
 }
-foreach ( array( 'helpers.php', 'class-state.php', 'class-queue.php', 'class-hardening.php', 'class-reversal.php' ) as $securelite_dep ) {
+foreach ( array( 'helpers.php', 'class-state.php', 'class-queue.php', 'class-paths.php', 'class-hardening.php', 'class-reversal.php' ) as $securelite_dep ) {
 	$securelite_path = SECURELITE_DIR . 'includes/' . $securelite_dep;
 	if ( is_readable( $securelite_path ) ) {
 		require_once $securelite_path;
@@ -50,40 +50,9 @@ foreach ( array( 'securelite_totp_secret', 'securelite_totp_enabled', 'securelit
 	delete_metadata( 'user', 0, $securelite_meta, '', true );
 }
 
-// Remove the plugin's uploads folder (leftover Attack Simulation samples and
-// 0.2.9 backups) and the 0.2.2–0.2.8 backup folder under wp-content.
-$securelite_upload = wp_get_upload_dir();
-$securelite_dirs   = array( WP_CONTENT_DIR . '/securelite-backups' );
-if ( empty( $securelite_upload['error'] ) && ! empty( $securelite_upload['basedir'] ) ) {
-	$securelite_dirs[] = trailingslashit( $securelite_upload['basedir'] ) . 'securelite-security';
-}
-foreach ( $securelite_dirs as $securelite_dir ) {
-	if ( ! is_dir( $securelite_dir ) ) {
-		continue;
-	}
-	// Two levels at most: the folder, its backups/ and selftest-* subfolders.
-	$securelite_subdirs = glob( $securelite_dir . '/*', GLOB_ONLYDIR );
-	foreach ( array_merge( is_array( $securelite_subdirs ) ? $securelite_subdirs : array(), array( $securelite_dir ) ) as $securelite_d ) {
-		$securelite_files = glob( $securelite_d . '/{,.}*', GLOB_BRACE );
-		if ( is_array( $securelite_files ) ) {
-			foreach ( $securelite_files as $securelite_file ) {
-				if ( is_file( $securelite_file ) ) {
-					@unlink( $securelite_file ); // phpcs:ignore
-				}
-			}
-		}
-		@rmdir( $securelite_d ); // phpcs:ignore
-	}
-}
-
-// Remove any pre-0.2.2 backups that were written into the web root.
-foreach ( array( ABSPATH, dirname( ABSPATH ) . '/' ) as $securelite_root ) {
-	$securelite_legacy = glob( $securelite_root . 'wp-config.php.securelite-bak-*' );
-	if ( is_array( $securelite_legacy ) ) {
-		foreach ( $securelite_legacy as $securelite_file ) {
-			@unlink( $securelite_file ); // phpcs:ignore
-		}
-	}
+// Remove the folder versions up to 0.2.11 kept in uploads, if it is still there.
+if ( class_exists( 'SecureLite\\Hardening' ) ) {
+	SecureLite\Hardening::remove_legacy_storage();
 }
 
 // Clear scheduled events.

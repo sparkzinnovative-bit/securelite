@@ -31,8 +31,38 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @return string
  */
 function securelite_client_ip() {
+	$simulated = securelite_simulated_ip();
+	if ( null !== $simulated ) {
+		return $simulated;
+	}
 	$diag = securelite_ip_diagnostic();
 	return $diag['ip'];
+}
+
+/**
+ * The address Attack Simulation's in-process login test runs as.
+ *
+ * When a host firewall stops the simulation's test logins before WordPress
+ * sees them, the brute-force check runs SecureLite's lockout inside the
+ * current admin request instead. Every lockout counter, trusted-IP check and
+ * logged event keys on securelite_client_ip(), and in that request the client
+ * is the administrator. Running the test as the administrator would lock them
+ * out of their own site, so for the length of the test the client address is
+ * a reserved documentation address (192.0.2.0/24, RFC 5737) that no real
+ * visitor can have.
+ *
+ * Only PHP code in the same request can set this. Nothing in a request (no
+ * header, parameter or cookie) reaches it. Pass null to clear it.
+ *
+ * @param string|null|false $ip Address to run as, null to clear, false to read.
+ * @return string|null The address in force, or null when none.
+ */
+function securelite_simulated_ip( $ip = false ) {
+	static $simulated = null;
+	if ( false !== $ip ) {
+		$simulated = ( is_string( $ip ) && filter_var( $ip, FILTER_VALIDATE_IP ) ) ? $ip : null;
+	}
+	return $simulated;
 }
 
 /**
@@ -363,8 +393,8 @@ function securelite_recovery_instructions( $ip ) {
 	$folder = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-security';
 	return array(
 		'define'     => "define( 'SECURELITE_ALLOW_IP', '" . $ip . "' );",
-		'folder'     => 'wp-content/plugins/' . $folder,
-		'folder_off' => 'wp-content/plugins/' . $folder . '-off',
+		'folder'     => \SecureLite\Paths::relative( \SecureLite\Paths::plugins() . $folder ),
+		'folder_off' => \SecureLite\Paths::relative( \SecureLite\Paths::plugins() . $folder . '-off' ),
 		'cli'        => 'wp plugin deactivate ' . $folder,
 	);
 }

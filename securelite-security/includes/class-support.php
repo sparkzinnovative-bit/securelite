@@ -365,24 +365,21 @@ class Support {
 
 		$file = wp_normalize_path( $file );
 
-		if ( defined( 'WPMU_PLUGIN_DIR' ) && 0 === strpos( $file, wp_normalize_path( WPMU_PLUGIN_DIR ) ) ) {
+		if ( Paths::is_inside( $file, Paths::mu_plugins() ) ) {
 			return 'mu-plugin';
 		}
 
-		if ( defined( 'WP_PLUGIN_DIR' ) ) {
-			$plugins = trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) );
-			if ( 0 === strpos( $file, $plugins ) ) {
-				$slug = strtok( substr( $file, strlen( $plugins ) ), '/' );
-				return $slug ? $slug : 'plugin';
-			}
+		$plugins = Paths::plugins();
+		if ( Paths::is_inside( $file, $plugins ) ) {
+			$slug = strtok( substr( $file, strlen( $plugins ) ), '/' );
+			return $slug ? $slug : 'plugin';
 		}
 
-		$themes = wp_normalize_path( get_theme_root() );
-		if ( '' !== $themes && 0 === strpos( $file, $themes ) ) {
+		if ( Paths::is_inside( $file, get_theme_root() ) ) {
 			return 'theme';
 		}
 
-		if ( 0 === strpos( $file, wp_normalize_path( ABSPATH ) ) ) {
+		if ( Paths::is_inside( $file, Paths::wordpress() ) ) {
 			return 'wordpress';
 		}
 

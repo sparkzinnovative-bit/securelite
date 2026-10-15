@@ -2,10 +2,10 @@
 /**
  * Reversal — undo everything SecureLite changed outside its own database rows.
  *
- * Two things this plugin does survive its own removal unless something takes
- * them back: the managed block in the uploads .htaccess, and the
- * DISALLOW_FILE_EDIT define in wp-config.php. Both are invisible from the
- * Plugins screen, and neither is obviously SecureLite's doing six months later.
+ * The one change this plugin makes outside its own database rows — the
+ * defines it writes to wp-config.php (DISALLOW_FILE_EDIT, SECURELITE_ALLOW_IP)
+ * — survives its removal unless something takes it back. It is invisible from
+ * the Plugins screen, and not obviously SecureLite's doing six months later.
  * A site owner who removes a security plugin and finds their file editor still
  * missing has no way to connect the two, and the review data is full of exactly
  * that complaint aimed at other plugins.
@@ -52,17 +52,6 @@ class Reversal {
 		$hardening = new Hardening();
 		$reverted  = array();
 		$failed    = array();
-
-		/* ------------------------------------------------ uploads .htaccess */
-
-		if ( null !== State::get( 'uploads_hardened_at', null ) || $hardening->is_protected() ) {
-			$res = $hardening->revert();
-			if ( is_wp_error( $res ) ) {
-				$failed['uploads_htaccess'] = $res->get_error_message();
-			} else {
-				$reverted[] = 'uploads_htaccess';
-			}
-		}
 
 		/* -------------------------------------------- wp-config.php defines */
 
@@ -139,13 +128,6 @@ class Reversal {
 		$restored  = array();
 
 		foreach ( $pending as $item ) {
-			if ( 'uploads_htaccess' === $item ) {
-				if ( ! is_wp_error( $hardening->apply() ) ) {
-					$restored[] = $item;
-				}
-				continue;
-			}
-
 			if ( 'SECURELITE_ALLOW_IP' === $item ) {
 				$value = (string) State::get( 'wpconfig_allow_ip_value', '' );
 				if ( '' !== $value && ! is_wp_error( $hardening->define_in_wp_config( 'SECURELITE_ALLOW_IP', $value ) ) ) {
@@ -177,7 +159,6 @@ class Reversal {
 	 */
 	public static function labels() {
 		return array(
-			'uploads_htaccess'   => __( 'the rule that stops PHP running in your uploads folder', 'securelite-security' ),
 			'DISALLOW_FILE_EDIT' => __( 'the theme and plugin file editor setting', 'securelite-security' ),
 			'SECURELITE_ALLOW_IP' => __( 'your trusted IP line in wp-config.php', 'securelite-security' ),
 		);

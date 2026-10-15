@@ -300,7 +300,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 				<th scope="row"><?php esc_html_e( 'On deactivation', 'securelite-security' ); ?></th>
 				<td>
 					<label class="sl-toggle"><input type="checkbox" name="securelite_settings[revert_on_deactivate]" value="1" <?php checked( $g( 'revert_on_deactivate', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Hand back the changes made outside this plugin', 'securelite-security' ); ?></span></label>
-					<p class="description"><?php esc_html_e( 'Two of the protections on this page are not settings in a database — they are the uploads .htaccess rule and the DISALLOW_FILE_EDIT line in wp-config.php, and they keep working after the plugin stops. With this on, deactivating SecureLite takes them back out, and activating it again puts them back exactly as they were. Your settings, your trusted IPs and the security log are never touched by deactivation.', 'securelite-security' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Two protections are not settings in a database — the DISALLOW_FILE_EDIT line and your trusted IP line in wp-config.php — and they keep working after the plugin stops. With this on, deactivating SecureLite takes them back out, and activating it again puts them back exactly as they were. Your settings, your trusted IPs and the security log are never touched by deactivation.', 'securelite-security' ); ?></p>
 					<p class="description"><?php esc_html_e( 'SecureLite only ever removes what it added. A DISALLOW_FILE_EDIT line that was in wp-config.php before you installed this plugin is restored to its original text, and one that another plugin manages is left alone entirely.', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
@@ -331,6 +331,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 				<td>
 					<input id="sl_notify_email" type="email" class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>" />
 					<p class="description"><?php esc_html_e( 'Leave blank to use the site administrator address shown above.', 'securelite-security' ); ?></p>
+					<p>
+						<a class="button" href="<?php echo esc_url( Admin::test_email_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Send a test email to the saved address? Unsaved changes on this page will be lost.', 'securelite-security' ) ); ?>');"><?php esc_html_e( 'Send test email', 'securelite-security' ); ?></a>
+						<span class="description"><?php esc_html_e( 'Goes to the saved address. Save first if you just changed it.', 'securelite-security' ); ?></span>
+					</p>
 				</td>
 			</tr>
 			<tr>

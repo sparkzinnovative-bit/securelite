@@ -75,6 +75,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require __DIR__ . '/wp-paths-stub.php';
 	require __DIR__ . '/../includes/class-enforcer.php';
 	require __DIR__ . '/../includes/class-support.php';
 

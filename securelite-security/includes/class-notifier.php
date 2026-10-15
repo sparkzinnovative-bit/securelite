@@ -112,6 +112,58 @@ class Notifier {
 		);
 	}
 
+	/**
+	 * Send a test message to the configured recipient, so the owner can prove
+	 * delivery now instead of waiting a day for a summary that may not come.
+	 *
+	 * wp_mail() returning true only means the site's mailer accepted the
+	 * message, not that it reached the inbox, so the caller says so.
+	 *
+	 * @return string|\WP_Error The address it was sent to, or why it failed.
+	 */
+	public function send_test() {
+		$to = $this->recipient();
+		if ( '' === $to ) {
+			return new \WP_Error( 'norecipient', __( 'There is no valid address to send to. Enter one under Notifications, save, and try again.', 'securelite-security' ) );
+		}
+
+		$error   = '';
+		$capture = function ( $wp_error ) use ( &$error ) {
+			if ( is_wp_error( $wp_error ) ) {
+				$error = $wp_error->get_error_message();
+			}
+		};
+		add_action( 'wp_mail_failed', $capture );
+
+		$modes = array(
+			'digest'   => __( 'a daily summary when something happened, plus an immediate email if malware is found or a watched file changes', 'securelite-security' ),
+			'critical' => __( 'an immediate email if malware is found or a watched file changes (no daily summary)', 'securelite-security' ),
+			'off'      => __( 'nothing — notifications are turned off. This test was sent anyway because you asked for it', 'securelite-security' ),
+		);
+
+		$sent = $this->send(
+			__( 'Test email', 'securelite-security' ),
+			sprintf(
+				/* translators: %s: what the recipient will receive */
+				__( "This is a test from SecureLite. If you are reading it, your site can send its security emails to this address.\n\nWith your current settings you will receive: %s.", 'securelite-security' ),
+				$modes[ $this->mode() ]
+			)
+		);
+
+		remove_action( 'wp_mail_failed', $capture );
+
+		if ( ! $sent ) {
+			return new \WP_Error(
+				'mailfail',
+				'' !== $error
+					/* translators: %s: error message from the mailer */
+					? sprintf( __( 'Your site could not send the email: %s', 'securelite-security' ), $error )
+					: __( 'Your site could not send the email.', 'securelite-security' )
+			);
+		}
+		return $to;
+	}
+
 	/* ----------------------------------------------------------- immediate */
 
 	/**
@@ -284,8 +336,23 @@ class Notifier {
 		$counts = Queue::counts_since( 24 );
 		$labels = $this->labels();
 
-		$lines = array();
-		$total = 0;
+		// Traffic that was only logged — the firewall in Monitor mode, or rate
+		// limiting in Monitor mode — is listed apart from what was stopped. Telling
+		// someone "no action is needed" about requests that went through would be
+		// the plugin reporting a protection that was not switched on.
+		$rate_monitor = 'block' !== securelite_setting( 'rate_mode', 'monitor' );
+		if ( $rate_monitor ) {
+			$labels['rate_limited'] = __( 'clients over the rate limit (monitor mode, not limited)', 'securelite-security' );
+		}
+		$logged_only = array( 'firewall_alert' );
+		if ( $rate_monitor ) {
+			$logged_only[] = 'rate_limited';
+		}
+
+		$lines   = array();
+		$handled = array();
+		$logged  = array();
+		$total   = 0;
 		foreach ( $labels as $type => $label ) {
 			if ( empty( $counts[ $type ] ) ) {
 				continue;
@@ -306,6 +373,11 @@ class Notifier {
 				}
 			}
 			$lines[] = $line;
+			if ( in_array( $type, $logged_only, true ) ) {
+				$logged[ $type ] = $line;
+			} else {
+				$handled[] = $line;
+			}
 		}
 
 		$posture  = (int) State::get( 'posture_score', 0 );
@@ -321,10 +393,24 @@ class Notifier {
 
 		$body = __( 'A summary of the last 24 hours on your site.', 'securelite-security' ) . "\n\n";
 
-		if ( $lines ) {
-			$body .= implode( "\n", $lines ) . "\n\n";
-			$body .= __( 'These are counts of automated traffic that was handled. No action is needed — this is the plugin doing its job.', 'securelite-security' ) . "\n\n";
-		} else {
+		if ( $handled ) {
+			$body .= implode( "\n", $handled ) . "\n\n";
+			$body .= __( 'These are counts of automated traffic that was stopped. No action is needed — this is the plugin doing its job.', 'securelite-security' ) . "\n\n";
+		}
+
+		if ( $logged ) {
+			$body .= implode( "\n", $logged ) . "\n\n";
+			$body .= __( 'These were only logged, not stopped:', 'securelite-security' ) . "\n";
+			if ( isset( $logged['firewall_alert'] ) ) {
+				$body .= '  - ' . __( 'The firewall is in Monitor mode. Check the firewall log on the dashboard for anything legitimate; if it looks clean, switch the firewall to Block under Settings to stop these requests.', 'securelite-security' ) . "\n";
+			}
+			if ( isset( $logged['rate_limited'] ) ) {
+				$body .= '  - ' . __( 'Rate limiting is in Monitor mode. Switch it to Block under Settings to refuse clients over the limit.', 'securelite-security' ) . "\n";
+			}
+			$body .= "\n";
+		}
+
+		if ( ! $lines ) {
 			$body .= __( 'Nothing was blocked in the last 24 hours.', 'securelite-security' ) . "\n\n";
 		}
 

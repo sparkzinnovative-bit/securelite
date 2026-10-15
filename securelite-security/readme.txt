@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.10
+Stable tag: 0.2.13
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Firewall, malware scanning, login hardening and 2FA, with a one-click simulation
 
 Most security plugins give you a list of switches and leave you hoping they work. SecureLite adds a button that finds out.
 
-**Run Attack Simulation** fires thirteen real but harmless checks at your own site over loopback — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, scanner signatures, a planted malware sample, PHP execution in your uploads folder, and whether your .git directory or readme.html can be downloaded by anyone — then reports, per protection, whether it actually blocked, is switched off, or failed. Anything short of a pass gets an Enable & re-test button. The result is a printable report you can hand to a client.
+**Run Attack Simulation** fires thirteen real but harmless checks at your own site over loopback — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, scanner signatures, a planted malware sample, PHP execution in your uploads folder, and whether your .git directory or readme.html can be downloaded by anyone — then reports, per protection, whether it actually blocked, is switched off, or failed. Where a setting would fix it, an Enable & re-test button is right there. The result is a printable report you can hand to a client.
 
 Everything runs on your site. There is no reverse proxy in front of your domain, so your caching, your CDN and your visitors' real IP addresses all keep working exactly as they did.
 
@@ -25,16 +25,16 @@ Everything runs on your site. There is no reverse proxy in front of your domain,
 * **Brute-force lockout** — persistent per-IP and per-username, surviving cache flushes. Addresses that keep coming back are locked for longer each time, up to 24 hours. Guesses at "admin" count double. Login errors never disclose whether a username exists. A locked username still opens for the right password, so nobody can lock you out of your own account by knowing your login name.
 * **Two-factor authentication** — TOTP (RFC 6238), per-user enrollment, works with any authenticator app. You cannot switch it on until you have entered a code your app actually produced, and ten single-use recovery codes are issued at the same time.
 * **Hidden login URL** — serve wp-login.php at a secret slug and 404 the default. The new address is tested before it is kept, and emailed to you.
-* **Malware and injection scanning** — signature and heuristic scanning of PHP, JavaScript and HTML for backdoors, web shells and packed payloads, plus the database for injected fake-captcha and redirect scripts that a file scanner would never find.
+* **Malware and injection scanning** — every WordPress core file is compared with the official release, so a web shell dropped into wp-includes or the site root, or a changed core file, is reported as Critical with certainty. PHP, JavaScript and HTML elsewhere get signature and heuristic scanning for backdoors, web shells and packed payloads, and matches in wordpress.org plugins are checked against the official release so unmodified library code is not reported as malware. The database is scanned for injected fake-captcha and redirect scripts that a file scanner would never find.
 * **File-integrity monitoring** — event-driven, with a lightweight sweep over the paths attackers actually touch: wp-config.php, .htaccess, mu-plugins, dropins, theme functions.php, and any PHP appearing in uploads.
 * **Rate limiting** — caps requests per IP before the page renders, with a tighter budget for unauthenticated admin-ajax.
-* **Uploads hardening** — an admin-approved .htaccess rule that stops PHP executing in your uploads folder.
+* **Uploads PHP check** — the exact rule, for Apache/LiteSpeed (.htaccess) or nginx, that stops PHP executing in your uploads folder, and an Attack Simulation check that confirms your server enforces it. SecureLite never edits .htaccess or any other server configuration file itself.
 * **Posture scoring** — a local security score with prioritized findings and one-click fixes.
 * **Notifications** — a daily summary and two immediate alerts, sent by your own site. Never one email per blocked request.
 * **Post-hack recovery** — log everyone out, regenerate salts, reset passwords, rename the user 1 account.
 * **Trusted IPs** — exempt your own address or office range from the lockout and rate limiter, so you can't shut yourself out.
 * **Works behind Cloudflare and proxies** — a Cloudflare preset and a trusted-proxy list, so lockouts see each visitor's real address. Forwarded IP headers are only believed when the connection really comes from a trusted proxy, so they cannot be forged to dodge a lockout.
-* **Clean removal** — SecureLite changes two things outside its own database: a rule in your uploads .htaccess and a line in wp-config.php. Deactivating gives both back and reactivating restores them; uninstalling removes them, its tables and its settings entirely. Nothing of this plugin outlives it.
+* **Clean removal** — the only file SecureLite writes is wp-config.php, and only when you switch a setting that lives there (the file editor, your trusted-IP line, regenerating keys and salts). Deactivating gives those lines back and reactivating restores them; uninstalling removes them, its tables and its settings entirely. Nothing of this plugin outlives it.
 
 = What's coming next =
 
@@ -84,7 +84,7 @@ Lockouts are the remaining case, the same as with any plugin that limits login a
 
 `define( 'SECURELITE_ALLOW_IP', '203.0.113.45' );`
 
-You can also rename the `wp-content/plugins/securelite-security` folder over FTP, or run `wp plugin deactivate securelite-security`. Better still, set it up before you need it: under Settings > Login protection, **Add my IP to wp-config.php** writes that line for you (backing up the file first). If the file is locked by your host, it tells you why and gives you the exact line to paste. All three ways back in are also on the Support screen and emailed to you once, the first time you save with login protection on.
+You can also rename the `wp-content/plugins/securelite-security` folder over FTP, or run `wp plugin deactivate securelite-security`. Better still, set it up before you need it: under Settings > Login protection, **Add my IP to wp-config.php** writes that line for you, checking the result and putting the original back if anything goes wrong. If the file is locked by your host, it tells you why and gives you the exact line to paste. All three ways back in are also on the Support screen and emailed to you once, the first time you save with login protection on.
 
 = My site is behind Cloudflare. Do I need to change anything? =
 
@@ -96,9 +96,9 @@ One case is deliberately not a lockout at all. If someone attacks your account f
 
 = What happens if I deactivate or delete it? =
 
-Everything goes back. SecureLite changes exactly two things outside its own database — the rule in your uploads .htaccess and the DISALLOW_FILE_EDIT line in wp-config.php — and deactivating hands both back, while activating again restores them. Your settings, trusted IPs and security log survive deactivation untouched, because deactivating a plugin is how people troubleshoot.
+Everything goes back. Outside its own database SecureLite only adds lines to wp-config.php — DISALLOW_FILE_EDIT and, if you asked for it, your trusted-IP line — and deactivating hands them back, while activating again restores them. Your settings, trusted IPs and security log survive deactivation untouched, because deactivating a plugin is how people troubleshoot.
 
-Deleting the plugin removes all of it: the two changes above, both database tables, every setting, the two-factor secrets and recovery codes, and the scheduled jobs. It only ever removes its own work — a DISALLOW_FILE_EDIT line that was already in your wp-config.php is put back the way you had it, and one that another plugin manages is never touched.
+Deleting the plugin removes all of it: the wp-config.php lines above, both database tables, every setting, the two-factor secrets and recovery codes, and the scheduled jobs. It only ever removes its own work — a DISALLOW_FILE_EDIT line that was already in your wp-config.php is put back the way you had it, and one that another plugin manages is never touched.
 
 = Does it slow my site down? =
 
@@ -110,11 +110,17 @@ It ships in Monitor mode precisely so you can find out on your own site before e
 
 = Does it phone home? =
 
-No. SecureLite does not contact any server, and nothing leaves your site unless you deliberately set up a connection yourself. There is nothing to set up today — no account, no API key, no telemetry, no third-party service.
+No. Nothing about your site, your users or your security events ever leaves your server. There is no account, no API key, no telemetry and no third-party service.
+
+The one outbound request is to WordPress.org itself, the same servers WordPress uses for its own updates: the malware scan downloads the official checksums for your WordPress version and for any wordpress.org plugin it needs to verify, so it can tell an added or altered file from a genuine one. The request names only the WordPress version and locale, or the plugin's folder name and version — not your site address — and the answer is cached for a week. If WordPress.org cannot be reached, the scan still runs and says that core could not be compared.
 
 Two commitments come with that, and they are permanent. Nothing in this plugin will ever require an account or a key to keep working. And no protection will ever behave differently because you have not connected the plugin to anything — the firewall, the scanner, the lockout and two-factor do exactly the same job either way, forever.
 
 Every protection runs on your own server, which also means no outage anywhere else can affect your site, and nobody but you can see your security events.
+
+= Does it write files on my server? =
+
+Only wp-config.php, and only when you change a setting that lives there. It is edited in place — never copied — checked to be valid PHP before saving, read back afterwards, and restored from memory if the write did not land exactly. SecureLite never writes .htaccess or other server configuration, and keeps no files in your uploads folder: for blocking PHP in uploads it shows you the rule to add and checks that your server enforces it.
 
 = What does it store on my site? =
 
@@ -126,7 +132,9 @@ Yes. Logged-in administrators bypass request filtering, so builder and checkout 
 
 == External Services ==
 
-None. SecureLite does not connect to any external service, does not send telemetry, and does not require an account or an API key. All processing happens on your own server and all data stays in your own database.
+SecureLite does not send telemetry and does not require an account or an API key. All processing happens on your own server and all security data stays in your own database.
+
+**WordPress.org checksums.** During a malware scan, SecureLite requests the official file checksums for your WordPress release from `https://api.wordpress.org/core/checksums/1.0/` (sending the WordPress version and locale), and for wordpress.org plugins that matched a scanner pattern from `https://downloads.wordpress.org/plugin-checksums/` (sending the plugin's folder name and version). When core files do not match the installed release, it also asks `https://api.wordpress.org/core/version-check/1.7/` for the newest WordPress version (nothing is sent) so it can recognise files from a half-finished update. No site address, user data or file content is sent. Responses are cached for seven days, the newest-version answer for twelve hours. These are WordPress.org services: [Terms of Service](https://wordpress.org/about/terms-of-service/), [Privacy Policy](https://wordpress.org/about/privacy/).
 
 == Screenshots ==
 
@@ -137,6 +145,29 @@ None. SecureLite does not connect to any external service, does not send telemet
 5. Recovery — log out all sessions, regenerate salts, reset passwords, rename the user 1 account.
 
 == Changelog ==
+
+= 0.2.13 =
+* Settings > Notifications has a "Send test email" button, so you can confirm your site delivers SecureLite's email now instead of waiting for the first summary. If sending fails, it shows the mailer's error.
+* The daily summary now separates what was stopped from what was only logged. Requests seen while the firewall or rate limiting is in Monitor mode are no longer reported under "no action is needed"; the email says they were not blocked and where to switch to Block.
+* Fixed: in WordPress Playground (and setups that pass your login cookie to the site's own requests), Attack Simulation reported the firewall, user-enumeration and upload checks as failed, because each test arrived logged in as you and administrators are never filtered. Test requests are now always treated as an anonymous visitor. The bot and user-enumeration checks also work where requests go through a browser, which cannot send a custom User-Agent and follows redirects itself.
+* Attack Simulation's uploads check now recognises a hosting firewall that refuses PHP in uploads with a code other than 403 (such as LiteSpeed's 444): a harmless control request in the same folder tells a real PHP block apart from the host briefly blocking the test.
+
+= 0.2.12 =
+* SecureLite no longer writes .htaccess files. The uploads protection now shows the exact rule for Apache/LiteSpeed and for nginx to add yourself (or hand to your host), and recognises it — or an equivalent your host added — once it is there. Rules applied by an earlier version are left in place.
+* Attack Simulation's "PHP execution blocked in uploads" check writes nothing: it requests a .php address in uploads that does not exist and reports whether the server refused it before WordPress ran.
+* Every file and folder location is now resolved from WordPress functions (get_home_path(), plugin_dir_path(), wp_upload_dir(), content_url() and others) instead of internal constants, so sites with WordPress in its own subdirectory or a moved content folder are scanned and reported correctly. The site root's .htaccess and index.php are watched in the home folder, where WordPress keeps them.
+* The folder earlier versions kept in uploads (Attack Simulation samples) is removed on update.
+
+= 0.2.11 =
+* Malware scan now compares every WordPress core file with the official checksums from WordPress.org. Any PHP file added to wp-admin or wp-includes, and any changed core file, is reported as Critical; an unknown PHP file in the site root is reported, and Critical if it also matches a malware pattern. Found on a real hacked site: nine web shells in the site root and in wp-includes/js that the previous scan never looked at.
+* Scanner hits in wordpress.org plugins are checked against that plugin's official release. Files identical to the release are cleared (stock elFinder, phpunit and similar library code was being reported as a backdoor); changed or added files are raised to Critical. Premium and custom plugins are marked as not verifiable.
+* Genuine WordPress files from another release are no longer reported as malware. When new WordPress files were copied over an old install, an update stopped half way, or PHP's OPcache is still running the old version, core files are compared with the version written on disk, then with the newest release and the releases this site ran before; matching files are grouped into one plain finding ("an update did not finish", "left over from WordPress X") instead of one Critical per file. A file at a genuine WordPress path with altered content is still Critical.
+* PHP files with unusual extensions (.php56, .php8, .PhP7 …) are now scanned.
+* Packed payloads wrapped in another call before the decoder, such as eval(implode(…, gzinflate(base64_decode(…)))), are now Critical instead of Suspicious.
+* The dashboard says when a scan stopped at its time or file limit, so a partial scan is never read as an all-clear.
+* Attack Simulation on hosts with their own firewall (LiteSpeed, Imunify360, ModSecurity): WordPress now tags its answers to the simulation's probes, so an answer from the host is recognised. A probe the host refused (for example HTTP 444) is reported as blocked by your hosting server instead of failed; a dropped connection or a page-cache answer is reported as could not be tested, with the reason, and no longer shows an Enable & re-test button that could not change anything. Previously these hosts showed three failures on first run.
+* Attack Simulation's brute-force check now still tests the lockout when the host refuses its test logins, cuts them off early, or this site's own address is a trusted IP. It runs SecureLite's lockout inside WordPress instead, from a reserved documentation address (192.0.2.0/24) so your own address is never locked, and confirms the lock trips at your limit and holds against a different username and against a correct password. Previously this check was skipped on those hosts, and its message suggested the host was already blocking bots, which a host filter only partly does.
+* A failed brute-force check no longer offers Enable & re-test when login protection is already on.
 
 = 0.2.10 =
 * Fixed: Regenerate keys and salts could write a key containing "$" followed by a digit in a way that broke wp-config.php with a syntax error, taking the site offline. Keys are now written literally, and every wp-config.php change is checked to be valid PHP before it is saved — an edit that would not parse is refused.
@@ -229,6 +260,15 @@ None. SecureLite does not connect to any external service, does not send telemet
 * Initial release: login hardening, TOTP two-factor, signal collection, file-integrity monitoring, posture scoring, heartbeat.
 
 == Upgrade Notice ==
+
+= 0.2.13 =
+Adds a Send test email button and a clearer daily summary, and makes Attack Simulation reliable on hosting firewalls and in WordPress Playground.
+
+= 0.2.12 =
+SecureLite no longer edits .htaccess: the uploads protection shows the rule to add, and the simulation checks it is enforced.
+
+= 0.2.11 =
+The malware scan checks WordPress core against the official release; Attack Simulation no longer reports a host firewall's blocks as failures.
 
 = 0.2.10 =
 Security: wp-config.php is no longer copied anywhere, and copies left by earlier versions are removed.

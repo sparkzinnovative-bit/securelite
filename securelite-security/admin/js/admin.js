@@ -334,6 +334,45 @@
 		}
 	}
 
+	/**
+	 * "Scan now" is a plain form post that returns when the scan is finished,
+	 * which can take tens of seconds. Show that something is happening, with a
+	 * running clock, and stop a second click from starting a second scan.
+	 */
+	document.addEventListener( 'submit', function ( event ) {
+		var form = event.target;
+		if ( ! form || ! form.hasAttribute || ! form.hasAttribute( 'data-sl-scan' ) ) {
+			return;
+		}
+		if ( form.getAttribute( 'data-sl-running' ) ) {
+			event.preventDefault();
+			return;
+		}
+		form.setAttribute( 'data-sl-running', '1' );
+
+		var button  = form.querySelector( 'button[type="submit"]' );
+		var status  = form.parentNode ? form.parentNode.querySelector( '.sl-scan-status' ) : null;
+		var started = Date.now();
+		var elapsed = form.getAttribute( 'data-sl-elapsed' ) || '%d s';
+
+		if ( button ) {
+			button.textContent = form.getAttribute( 'data-sl-busy' ) || button.textContent;
+			button.setAttribute( 'aria-disabled', 'true' );
+			button.classList.add( 'disabled' );
+			var spinner = document.createElement( 'span' );
+			spinner.className = 'spinner is-active';
+			spinner.style.cssText = 'float:none;margin:0 4px 0 8px;vertical-align:middle;';
+			button.parentNode.insertBefore( spinner, button.nextSibling );
+		}
+		if ( status ) {
+			var base = form.getAttribute( 'data-sl-status' ) || '';
+			status.textContent = base;
+			window.setInterval( function () {
+				status.textContent = base + ' ' + elapsed.replace( '%d', String( Math.round( ( Date.now() - started ) / 1000 ) ) );
+			}, 1000 );
+		}
+	} );
+
 	document.addEventListener( 'click', function ( event ) {
 		var target = event.target;
 

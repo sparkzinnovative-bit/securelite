@@ -155,8 +155,23 @@ class Post_Hack {
 		$changed = 0;
 		$count   = 0;
 
-		$roots = array( ABSPATH, WP_CONTENT_DIR );
-		foreach ( array_unique( $roots ) as $root ) {
+		// The WordPress folder, the home folder when WordPress has its own
+		// subdirectory, and any content folder kept outside both. A folder inside
+		// one already listed is not walked twice.
+		$roots = array();
+		foreach ( array_merge( array( Paths::wordpress(), Paths::home() ), Paths::content_roots() ) as $candidate ) {
+			$covered = false;
+			foreach ( $roots as $r ) {
+				if ( Paths::is_inside( $candidate, $r ) || $candidate === $r ) {
+					$covered = true;
+					break;
+				}
+			}
+			if ( ! $covered ) {
+				$roots[] = $candidate;
+			}
+		}
+		foreach ( $roots as $root ) {
 			if ( ! is_dir( $root ) ) {
 				continue;
 			}
@@ -210,7 +225,7 @@ class Post_Hack {
 						++$changed;
 						$g['newest'] = max( $g['newest'], $m );
 						$g['oldest'] = min( $g['oldest'], $m );
-						$g['samples'][ str_replace( ABSPATH, '', $path ) ] = $m;
+						$g['samples'][ Paths::relative( $path ) ] = $m;
 					}
 					unset( $g );
 				}
@@ -263,12 +278,15 @@ class Post_Hack {
 	 * @return array{key:string,label:string}
 	 */
 	private function owner_of( $path ) {
-		$content = wp_normalize_path( rtrim( WP_CONTENT_DIR, '/\\' ) );
-		$abs     = wp_normalize_path( rtrim( ABSPATH, '/\\' ) );
+		$content = Paths::content();
+		$core    = Paths::wordpress();
+		$bases   = array(
+			'plugins' => Paths::plugins(),
+			'themes'  => trailingslashit( wp_normalize_path( get_theme_root() ) ),
+		);
 
-		foreach ( array( 'plugins', 'themes' ) as $kind ) {
-			$base = $content . '/' . $kind . '/';
-			if ( 0 === strpos( $path, $base ) ) {
+		foreach ( $bases as $kind => $base ) {
+			if ( Paths::is_inside( $path, $base ) ) {
 				$rest = substr( $path, strlen( $base ) );
 				$slug = strtok( $rest, '/' );
 				if ( false !== $slug && '' !== $slug ) {
@@ -284,22 +302,22 @@ class Post_Hack {
 			}
 		}
 
-		if ( 0 === strpos( $path, $content . '/mu-plugins/' ) ) {
+		if ( Paths::is_inside( $path, Paths::mu_plugins() ) ) {
 			return array(
 				'key'   => 'mu-plugins',
 				'label' => __( 'Must-use plugins', 'securelite-security' ),
 			);
 		}
-		if ( 0 === strpos( $path, $abs . '/wp-admin/' ) || 0 === strpos( $path, $abs . '/wp-includes/' ) ) {
+		if ( Paths::is_inside( $path, $core . 'wp-admin' ) || Paths::is_inside( $path, $core . 'wp-includes' ) ) {
 			return array(
 				'key'   => 'core',
 				'label' => __( 'WordPress core', 'securelite-security' ),
 			);
 		}
-		if ( 0 === strpos( $path, $content . '/' ) ) {
+		if ( Paths::is_inside( $path, $content ) ) {
 			return array(
 				'key'   => 'wp-content',
-				'label' => __( 'wp-content (drop-ins and loose files)', 'securelite-security' ),
+				'label' => __( 'Content folder (drop-ins and loose files)', 'securelite-security' ),
 			);
 		}
 
@@ -487,19 +505,12 @@ class Post_Hack {
 	}
 
 	/**
-	 * Locate wp-config.php (site root, or one level up).
+	 * Locate wp-config.php (see Paths::wp_config()).
 	 *
 	 * @return string
 	 */
 	private function wp_config_path() {
-		if ( file_exists( ABSPATH . 'wp-config.php' ) ) {
-			return ABSPATH . 'wp-config.php';
-		}
-		$up = dirname( ABSPATH ) . '/wp-config.php';
-		if ( file_exists( $up ) && ! file_exists( dirname( ABSPATH ) . '/wp-settings.php' ) ) {
-			return $up;
-		}
-		return '';
+		return Paths::wp_config();
 	}
 
 	private function back( $status, $detail = '' ) {

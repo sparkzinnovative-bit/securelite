@@ -57,14 +57,19 @@ class Activator {
 	 * @param string $from Previously stored version ('' on first run).
 	 */
 	private static function run_migrations( $from ) {
-		// Up to and including 0.2.1, wp-config backups were written next to
-		// wp-config.php in the web root, where a default server configuration
-		// serves them as plain text — exposing the database password and every
-		// auth salt. Later versions kept copies under wp-content (to 0.2.8) and
-		// uploads (0.2.9). All are removed; wp-config.php is no longer copied.
-		// Safe to run repeatedly.
-		if ( '' === $from || version_compare( $from, '0.2.10', '<' ) ) {
-			Hardening::cleanup_legacy_backups();
+		// Up to 0.2.11 SecureLite kept a folder in uploads (Attack Simulation
+		// samples, and 0.2.9's wp-config backups). It writes no files there any
+		// more, so the folder is removed. An uploads .htaccess rule written by an
+		// earlier version is left as it is: it protects the site, and it belongs
+		// to the site owner now. Safe to run repeatedly.
+		if ( '' === $from || version_compare( $from, '0.2.12', '<' ) ) {
+			Hardening::remove_legacy_storage();
+			State::delete( 'uploads_hardened_at' );
+			State::delete( 'uploads_rules_rev' );
+			// File paths are now resolved through Paths and normalized, so the
+			// integrity baseline is re-captured under the new spelling rather than
+			// reporting every watched file as new.
+			update_option( 'securelite_needs_baseline', 1, false );
 		}
 
 		// 0.2.8 stopped trusting forwarded IP headers from any connection. An

@@ -27,14 +27,60 @@ class Admin {
 		add_action( 'update_option_securelite_settings', array( 'SecureLite\\Login_Url', 'verify_after_save' ), 20, 2 );
 		add_action( 'admin_notices', array( 'SecureLite\\Login_Url', 'save_notice' ) );
 
-		// Deactivation hands back the uploads rule and the file-editor define, and
-		// reactivation puts them back. Neither moment can show a notice at the time
+		// Deactivation hands back the wp-config.php defines, and reactivation puts
+		// them back. Neither moment can show a notice at the time
 		// it happens — the plugin is not running — so it is said here, once.
 		add_action( 'admin_notices', array( $this, 'restored_notice' ) );
 
 		// One click to put the lockout escape hatch into wp-config.php.
 		add_action( 'admin_post_securelite_trust_ip_config', array( $this, 'handle_trust_ip_config' ) );
 		add_action( 'admin_notices', array( $this, 'trust_ip_notice' ) );
+
+		// Prove email delivery now rather than waiting for the first summary.
+		add_action( 'admin_post_securelite_test_email', array( $this, 'handle_test_email' ) );
+	}
+
+	/**
+	 * Nonce-protected URL for the "Send test email" button.
+	 *
+	 * @return string
+	 */
+	public static function test_email_url() {
+		return wp_nonce_url( admin_url( 'admin-post.php?action=securelite_test_email' ), 'securelite_test_email' );
+	}
+
+	/**
+	 * Send the test email and come back with the result.
+	 */
+	public function handle_test_email() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
+		}
+		check_admin_referer( 'securelite_test_email' );
+
+		$res = ( new Notifier() )->send_test();
+		if ( is_wp_error( $res ) ) {
+			$notice = array(
+				'type'    => 'error',
+				'message' => $res->get_error_message() . ' ' . __( 'Many hosts block or limit the basic PHP mailer WordPress uses. An SMTP plugin that sends through a real mailbox or email service usually fixes this.', 'securelite-security' ),
+			);
+		} else {
+			$notice = array(
+				'type'    => 'success',
+				'message' => sprintf(
+					/* translators: %s: email address */
+					__( 'Test email handed to your site\'s mailer for %s. If it has not arrived within a few minutes, check the spam folder. If it is not there either, your host is not delivering WordPress email — an SMTP plugin that sends through a real mailbox or email service usually fixes this.', 'securelite-security' ),
+					$res
+				),
+			);
+		}
+
+		// Shown by trust_ip_notice(), which renders any one-time notice for this user.
+		set_transient( 'securelite_trust_ip_notice_' . get_current_user_id(), $notice, 5 * MINUTE_IN_SECONDS );
+
+		$back = wp_get_referer();
+		wp_safe_redirect( $back ? $back : admin_url( 'admin.php?page=securelite-settings' ) );
+		exit;
 	}
 
 	/**

@@ -68,6 +68,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require __DIR__ . '/wp-paths-stub.php';
 	require __DIR__ . '/../includes/class-hardening.php';
 	require __DIR__ . '/../includes/class-reversal.php';
 
@@ -162,43 +163,46 @@ namespace {
 
 	/* ------------------------------------------------------------ uploads */
 
-	echo "\nThe uploads .htaccess\n";
+	echo "\nThe uploads .htaccess is read, never written\n";
 	reset_all();
-	file_put_contents( uploads_htaccess(), "# a rule the host put here\nSetEnv X 1\n" );
-	ok( true === $h->apply(), 'the block is applied' );
-	ok( $h->is_protected(), 'and reads back as protected' );
-
+	$owner_rules = "# a rule the host put here\nSetEnv X 1\n" . implode( "\n", $h->rules() ) . "\n";
+	file_put_contents( uploads_htaccess(), $owner_rules );
+	ok( $h->is_protected(), 'a pasted SecureLite rule reads as protected' );
 	SecureLite\Reversal::revert_all( 'deactivate' );
-	ok( ! $h->is_protected(), 'reversal removes our block' );
-	ok( false !== strpos( file_get_contents( uploads_htaccess() ), 'SetEnv X 1' ), "and leaves the host's own rule alone" );
-	ok( false === strpos( file_get_contents( uploads_htaccess() ), 'SecureLite' ), 'and leaves no empty BEGIN/END shell behind' );
+	ok( file_get_contents( uploads_htaccess() ) === $owner_rules, 'deactivation leaves the file byte for byte as it was' );
+	SecureLite\Reversal::revert_all( 'uninstall' );
+	ok( file_get_contents( uploads_htaccess() ) === $owner_rules, 'and so does uninstall' );
+	ok( ! method_exists( $h, 'apply' ) && ! method_exists( $h, 'revert' ), 'Hardening has no way to write it' );
 
-	echo "\nAn empty marker shell is not protection\n";
-	reset_all();
-	file_put_contents( uploads_htaccess(), "\n# BEGIN SecureLite Uploads Protection\n# The directives (lines) between \"BEGIN SecureLite Uploads Protection\" and \"END SecureLite Uploads Protection\" are\n# dynamically generated, and should only be modified via WordPress filters.\n# Any changes to the directives between these markers will be overwritten.\n# END SecureLite Uploads Protection" );
-	ok( ! $h->is_protected(), 'markers with no rule inside read as NOT protected' );
-	ok( true === $h->apply() && $h->is_protected(), 'applying fills the block and then it reads as protected' );
-	$h->revert();
-	ok( ! file_exists( uploads_htaccess() ), 'reverting a file that only held our block removes the file' );
+	echo "\nWhat counts as a rule refusing PHP\n";
+	ok( ! SecureLite\Hardening::denies_php( "\n# BEGIN SecureLite Uploads Protection\n# Any changes to the directives between these markers will be overwritten.\n# END SecureLite Uploads Protection" ), 'markers with no rule inside are not protection' );
+	ok( ! SecureLite\Hardening::denies_php( "# <FilesMatch \"\\.php$\">\n# Require all denied\n# </FilesMatch>\n" ), 'a commented-out rule is not protection' );
+	ok( SecureLite\Hardening::denies_php( "<Files *.php>\ndeny from all\n</Files>\n" ), 'a host\'s <Files *.php> deny counts' );
+	ok( SecureLite\Hardening::denies_php( "<FilesMatch \"\\.(php|phtml)$\">\n  Require all denied\n</FilesMatch>" ), 'a FilesMatch with Require all denied counts' );
+	ok( SecureLite\Hardening::denies_php( "php_flag engine off\n" ), 'php_flag engine off counts' );
+	ok( ! SecureLite\Hardening::denies_php( "<FilesMatch \"\\.(jpg|png)$\">\n  Require all denied\n</FilesMatch>" ), 'a deny for other file types does not' );
 
 	/* ------------------------------------------------ deactivate/reactivate */
 
 	echo "\nDeactivate, then activate again\n";
 	reset_all();
-	$h->apply();
 	$h->define_in_wp_config( 'DISALLOW_FILE_EDIT', true );
 
 	SecureLite\Reversal::revert_all( 'deactivate' );
-	ok( ! $h->is_protected(), 'deactivation hands back the uploads rule' );
-	ok( false === strpos( config(), 'DISALLOW_FILE_EDIT' ), 'and the define' );
-	ok( 2 === count( (array) $GLOBALS['state'][ SecureLite\Reversal::PENDING ] ), 'both are queued to come back' );
-	ok( 2 === count( (array) get_option( SecureLite\Reversal::NOTICE_OPTION, array() ) ), 'and the notice knows what to say' );
+	ok( false === strpos( config(), 'DISALLOW_FILE_EDIT' ), 'deactivation hands back the define' );
+	ok( 1 === count( (array) $GLOBALS['state'][ SecureLite\Reversal::PENDING ] ), 'it is queued to come back' );
+	ok( 1 === count( (array) get_option( SecureLite\Reversal::NOTICE_OPTION, array() ) ), 'and the notice knows what to say' );
 
 	$restored = SecureLite\Reversal::reapply_pending();
-	ok( 2 === count( $restored ), 'activation restores both' );
-	ok( $h->is_protected(), 'the uploads rule is back' );
+	ok( array( 'DISALLOW_FILE_EDIT' ) === $restored, 'activation restores it' );
 	ok( false !== strpos( config(), "define( 'DISALLOW_FILE_EDIT', true );" ), 'the define is back, matching the saved setting' );
 	ok( ! isset( $GLOBALS['state'][ SecureLite\Reversal::PENDING ] ), 'and the queue is cleared, so it does not run again' );
+
+	echo "\nA restore queued by 0.2.11 for the uploads rule is ignored\n";
+	reset_all();
+	$GLOBALS['state'][ SecureLite\Reversal::PENDING ] = array( 'uploads_htaccess' );
+	ok( array() === SecureLite\Reversal::reapply_pending(), 'nothing is restored' );
+	ok( ! file_exists( uploads_htaccess() ), 'and no .htaccess is written' );
 
 	echo "\nThe restored define follows the setting, not a stale memory\n";
 	reset_all();
@@ -210,9 +214,9 @@ namespace {
 
 	echo "\nUninstall does not leave a restore queued\n";
 	reset_all();
-	$h->apply();
+	$h->define_in_wp_config( 'DISALLOW_FILE_EDIT', true );
 	SecureLite\Reversal::revert_all( 'uninstall' );
-	ok( ! $h->is_protected(), 'uninstall reverts' );
+	ok( false === strpos( config(), 'DISALLOW_FILE_EDIT' ), 'uninstall reverts' );
 	ok( ! isset( $GLOBALS['state'][ SecureLite\Reversal::PENDING ] ), 'and queues nothing, because nothing is coming back' );
 
 

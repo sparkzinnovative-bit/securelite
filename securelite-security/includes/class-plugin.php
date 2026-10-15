@@ -35,6 +35,11 @@ class Plugin {
 	 * Wire up modules.
 	 */
 	private function boot() {
+		// Before anything can refuse the request: tag WordPress's answers to
+		// Attack Simulation probes, so the simulation can tell them apart from
+		// answers sent by the host's firewall or a page cache.
+		Verification::mark_selftest_response();
+
 		if ( empty( $this->settings['enabled'] ) ) {
 			return;
 		}
@@ -46,7 +51,7 @@ class Plugin {
 		}
 
 		// Local security event log. Everything stays in this site's own
-		// database — the plugin makes no outbound connections of any kind.
+		// database — nothing is sent anywhere.
 		( new Signal_Collector() )->hooks();
 
 		// Hardening modules (toggleable).

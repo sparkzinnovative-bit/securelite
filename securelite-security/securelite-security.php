@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       SecureLite Security
  * Description:       Firewall, malware scanning, login hardening and 2FA — with a one-click simulation that proves each protection actually blocks a real attack. Runs entirely on your site; makes no outbound connections.
- * Version:           0.2.10
+ * Version:           0.2.13
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            SecureLite
@@ -50,7 +50,7 @@ function securelite_requirements_notice() {
 	echo '</p></div>';
 }
 
-define( 'SECURELITE_VERSION', '0.2.10' );
+define( 'SECURELITE_VERSION', '0.2.13' );
 define( 'SECURELITE_FILE', __FILE__ );
 define( 'SECURELITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECURELITE_URL', plugin_dir_url( __FILE__ ) );
@@ -74,6 +74,10 @@ spl_autoload_register(
 );
 
 require_once SECURELITE_DIR . 'includes/helpers.php';
+// Loaded up front, not on demand: hooks that run while WordPress is replacing
+// this plugin's files (upgrader_process_complete) must not depend on a file
+// that may be mid-copy.
+require_once SECURELITE_DIR . 'includes/class-paths.php';
 
 /**
  * Register the custom 5-minute cron interval at load time so it is available

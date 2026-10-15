@@ -39,6 +39,15 @@ $mal_on       = securelite_setting( 'malware_scan', 1 );
 $mal_findings = State::get( 'malware_findings', array() );
 $mal_at       = State::get( 'malware_scanned_at', null );
 $mal_files    = State::get( 'malware_scanned_files', null );
+$mal_partial  = (bool) State::get( 'malware_scan_partial', false );
+$mal_core     = State::get( 'malware_core', array() );
+$mal_verified = State::get( 'malware_verified', array() );
+if ( ! is_array( $mal_core ) ) {
+	$mal_core = array();
+}
+if ( ! is_array( $mal_verified ) ) {
+	$mal_verified = array();
+}
 if ( ! is_array( $mal_findings ) ) {
 	$mal_findings = array();
 }
@@ -46,11 +55,11 @@ $scan_done    = isset( $_GET['sl_scan'] ) && 'done' === $_GET['sl_scan']; // php
 
 $hardening    = new Hardening();
 $uploads_safe = $hardening->is_protected();
-$uploads_wr   = $hardening->is_writable();
-$hard_status  = isset( $_GET['sl_htaccess'] ) ? sanitize_key( wp_unslash( $_GET['sl_htaccess'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-$hard_msg     = get_transient( 'securelite_htaccess_msg' );
+$uploads_rel  = Paths::relative( Paths::uploads() );
+$hard_status  = isset( $_GET['sl_hardening'] ) ? sanitize_key( wp_unslash( $_GET['sl_hardening'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+$hard_msg     = get_transient( 'securelite_hardening_msg' );
 if ( $hard_msg ) {
-	delete_transient( 'securelite_htaccess_msg' );
+	delete_transient( 'securelite_hardening_msg' );
 }
 
 $score_class = 'good';
@@ -198,6 +207,53 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			<?php endif; ?>
 		</p>
 
+		<?php if ( $mal_at && ! empty( $mal_core['status'] ) ) : ?>
+			<p>
+				<strong><?php esc_html_e( 'WordPress core:', 'securelite-security' ); ?></strong>
+				<?php
+				if ( 'ok' !== $mal_core['status'] ) {
+					esc_html_e( 'could not be compared with the official release (WordPress.org unreachable, or a development version). Core folders were not checked.', 'securelite-security' );
+				} elseif ( empty( $mal_core['problems'] ) ) {
+					echo esc_html(
+						sprintf(
+							/* translators: 1: number of files, 2: WordPress version */
+							__( 'all %1$d files match the official WordPress %2$s release, and no files were added to core folders.', 'securelite-security' ),
+							(int) $mal_core['checked'],
+							$mal_core['version']
+						)
+					);
+				} else {
+					echo esc_html(
+						sprintf(
+							/* translators: 1: number of findings, 2: WordPress version */
+							_n( '%1$d finding when compared with the official WordPress %2$s release — listed below.', '%1$d findings when compared with the official WordPress %2$s release — listed below.', (int) $mal_core['problems'], 'securelite-security' ),
+							(int) $mal_core['problems'],
+							$mal_core['version']
+						)
+					);
+				}
+				?>
+			</p>
+		<?php endif; ?>
+
+		<?php if ( ! empty( $mal_verified['cleared'] ) ) : ?>
+			<p class="description">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %d: number of files */
+						_n( '%d plugin file matched a pattern but is identical to the official WordPress.org release, so it is not listed.', '%d plugin files matched a pattern but are identical to the official WordPress.org release, so they are not listed.', (int) $mal_verified['cleared'], 'securelite-security' ),
+						(int) $mal_verified['cleared']
+					)
+				);
+				?>
+			</p>
+		<?php endif; ?>
+
+		<?php if ( $mal_partial ) : ?>
+			<div class="notice notice-warning inline"><p><?php esc_html_e( 'The last scan stopped at its time or file limit before reaching every file. Run it again; results are not a full all-clear.', 'securelite-security' ); ?></p></div>
+		<?php endif; ?>
+
 		<?php if ( empty( $mal_findings ) ) : ?>
 			<p class="securelite-ok"><?php echo $mal_at ? esc_html__( 'No malware signatures detected.', 'securelite-security' ) : esc_html__( 'Run a scan to check your files.', 'securelite-security' ); ?></p>
 		<?php else : ?>
@@ -222,12 +278,15 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 
 		<?php if ( $mal_on ) : ?>
 			<p>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" data-sl-scan
+					data-sl-busy="<?php esc_attr_e( 'Scanning…', 'securelite-security' ); ?>"
+					data-sl-status="<?php esc_attr_e( 'Checking WordPress core against the official release, then plugins, themes and the database. This can take up to a minute — keep this page open.', 'securelite-security' ); ?>"
+					data-sl-elapsed="<?php /* translators: %d: seconds */ esc_attr_e( '%d s elapsed', 'securelite-security' ); ?>">
 					<input type="hidden" name="action" value="securelite_scan_now" />
 					<?php wp_nonce_field( 'securelite_scan_now' ); ?>
 					<button type="submit" class="button button-primary"><?php esc_html_e( 'Scan now', 'securelite-security' ); ?></button>
 				</form>
-				<span class="description" style="margin-left:8px;"><?php esc_html_e( 'A full scan may take a few seconds.', 'securelite-security' ); ?></span>
+				<span class="description sl-scan-status" role="status" aria-live="polite" style="margin-left:8px;"><?php esc_html_e( 'A full scan usually takes a few seconds.', 'securelite-security' ); ?></span>
 			</p>
 		<?php else : ?>
 			<p class="description"><?php esc_html_e( 'Malware scanning is disabled. Enable it in Settings > Hardening.', 'securelite-security' ); ?></p>
@@ -316,48 +375,46 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 		<?php endif; ?>
 	</div>
 
-	<div class="securelite-card">
+	<div class="securelite-card" id="securelite-uploads-protection">
 		<h2><?php esc_html_e( 'File protection', 'securelite-security' ); ?></h2>
 
-		<?php if ( 'applied' === $hard_status ) : ?>
-			<div class="notice notice-success inline"><p><?php esc_html_e( 'Uploads directory protection applied.', 'securelite-security' ); ?></p></div>
-		<?php elseif ( 'reverted' === $hard_status ) : ?>
-			<div class="notice notice-warning inline"><p><?php esc_html_e( 'Uploads directory protection removed.', 'securelite-security' ); ?></p></div>
+		<?php if ( 'fixed' === $hard_status ) : ?>
+			<div class="notice notice-success inline"><p><?php esc_html_e( 'Fixed.', 'securelite-security' ); ?></p></div>
 		<?php elseif ( 'error' === $hard_status ) : ?>
-			<div class="notice notice-error inline"><p><?php echo esc_html( $hard_msg ? $hard_msg : __( 'Could not update the uploads .htaccess.', 'securelite-security' ) ); ?></p></div>
+			<div class="notice notice-error inline"><p><?php echo esc_html( $hard_msg ? $hard_msg : __( 'The change could not be made.', 'securelite-security' ) ); ?></p></div>
 		<?php endif; ?>
 
 		<p>
-			<strong><?php esc_html_e( 'Uploads directory (.htaccess):', 'securelite-security' ); ?></strong>
+			<strong><?php esc_html_e( 'PHP in the uploads folder:', 'securelite-security' ); ?></strong>
 			<?php if ( $uploads_safe ) : ?>
-				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Protected', 'securelite-security' ); ?></span>
+				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Rule found', 'securelite-security' ); ?></span>
 			<?php else : ?>
-				<span class="securelite-sev sev-2"><?php esc_html_e( 'Not protected', 'securelite-security' ); ?></span>
+				<span class="securelite-sev sev-2"><?php esc_html_e( 'No rule found', 'securelite-security' ); ?></span>
 			<?php endif; ?>
 		</p>
 		<p class="description">
-			<?php esc_html_e( 'Applies these rules to wp-content/uploads/ so the directory can\'t be listed and no PHP can execute there (blocks malicious file drops):', 'securelite-security' ); ?>
+			<?php
+			printf(
+				/* translators: %s: the uploads folder, relative to the WordPress folder */
+				esc_html__( 'Almost every break-in ends with a PHP file dropped into %s. Refusing PHP there stops it running. This is server configuration, so SecureLite does not change it for you: add one of the rules below (or ask your host to), then run the Attack Simulation to confirm the server enforces it.', 'securelite-security' ),
+				'<code>' . esc_html( $uploads_rel ) . '</code>'
+			);
+			?>
 		</p>
-		<pre style="background:#f6f7fa;border:1px solid #dde1e8;padding:10px 12px;border-radius:6px;overflow:auto;"><?php echo esc_html( implode( "\n", $hardening->rules() ) ); ?></pre>
-
-		<?php if ( ! $uploads_wr && ! $uploads_safe ) : ?>
-			<p class="description" style="color:#a8620a;"><?php esc_html_e( 'Heads up: the uploads directory does not appear writable by the web server, so applying may fail. If it does, add the rules above to wp-content/uploads/.htaccess manually.', 'securelite-security' ); ?></p>
-		<?php endif; ?>
-
+		<p><strong><?php esc_html_e( 'Apache or LiteSpeed', 'securelite-security' ); ?></strong> —
+			<?php
+			printf(
+				/* translators: %s: path of the uploads .htaccess file */
+				esc_html__( 'add to %s:', 'securelite-security' ),
+				'<code>' . esc_html( $uploads_rel . '.htaccess' ) . '</code>'
+			);
+			?>
+		</p>
+		<textarea readonly rows="11" class="large-text code" onclick="this.select();"><?php echo esc_textarea( implode( "\n", $hardening->rules() ) ); ?></textarea>
+		<p><strong><?php esc_html_e( 'nginx', 'securelite-security' ); ?></strong> — <?php esc_html_e( 'add to the site\'s server block, above the PHP location, then reload nginx:', 'securelite-security' ); ?></p>
+		<textarea readonly rows="3" class="large-text code" onclick="this.select();"><?php echo esc_textarea( implode( "\n", $hardening->nginx_rules() ) ); ?></textarea>
 		<p>
-			<?php if ( ! $uploads_safe ) : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
-					<input type="hidden" name="action" value="securelite_apply_htaccess" />
-					<?php wp_nonce_field( 'securelite_htaccess_apply' ); ?>
-					<button type="submit" class="button button-primary"><?php esc_html_e( 'Apply uploads protection', 'securelite-security' ); ?></button>
-				</form>
-			<?php else : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" onsubmit="return confirm('<?php echo esc_js( __( 'Remove SecureLite\'s uploads protection rules?', 'securelite-security' ) ); ?>');">
-					<input type="hidden" name="action" value="securelite_revert_htaccess" />
-					<?php wp_nonce_field( 'securelite_htaccess_revert' ); ?>
-					<button type="submit" class="button"><?php esc_html_e( 'Remove protection', 'securelite-security' ); ?></button>
-				</form>
-			<?php endif; ?>
+			<a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=securelite-verify' ) ); ?>"><?php esc_html_e( 'Check with Attack Simulation', 'securelite-security' ); ?></a>
 		</p>
 	</div>
 

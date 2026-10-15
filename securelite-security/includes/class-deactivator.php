@@ -1,9 +1,8 @@
 <?php
 /**
- * Deactivation: clear scheduled events, and hand back the two changes SecureLite
- * makes outside its own tables — the uploads .htaccess block and the
- * DISALLOW_FILE_EDIT define. See Reversal for why, and for how reactivating
- * puts them back.
+ * Deactivation: clear scheduled events, and hand back the change SecureLite
+ * makes outside its own tables — its defines in wp-config.php. See Reversal for
+ * why, and for how reactivating puts them back.
  *
  * Tables, settings and the local security log are kept; those go on uninstall.
  * Deactivating a plugin is how people troubleshoot, and it should not throw away
