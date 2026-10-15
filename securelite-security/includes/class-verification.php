@@ -201,6 +201,8 @@ class Verification {
 				'ajax'    => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( 'securelite_sim' ),
 				'fixNonce' => wp_create_nonce( 'securelite_verify_fix' ),
+				'ruleUrl'  => admin_url( 'admin.php?page=securelite#securelite-uploads-protection' ),
+				'help'     => wp_kses( Support::help_line( 'server' ), Support::HELP_KSES ),
 				'post'    => admin_url( 'admin-post.php' ),
 				'report'  => add_query_arg( array( 'page' => 'securelite-verify', 'sl_verified' => '1' ), admin_url( 'admin.php' ) ),
 				'autorun' => isset( $_GET['sl_autorun'] ) ? 1 : 0, // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display flag only; the run itself is nonce-checked.
@@ -221,6 +223,7 @@ class Verification {
 					'subAll'   => __( 'Every protection blocked its attack. Everything the test created has been removed.', 'securelite-security' ),
 					'subFix'   => __( 'Use the buttons below to fix anything that did not hold, then re-test.', 'securelite-security' ),
 					'fix'      => __( 'Enable & re-test', 'securelite-security' ),
+					'rule'     => __( 'Show the rule to add', 'securelite-security' ),
 					'print'    => __( 'Print / save report', 'securelite-security' ),
 					'again'    => __( 'Run again', 'securelite-security' ),
 					'start'    => __( 'Could not start the simulation:', 'securelite-security' ),

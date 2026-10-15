@@ -292,6 +292,12 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			<p class="description"><?php esc_html_e( 'Malware scanning is disabled. Enable it in Settings > Hardening.', 'securelite-security' ); ?></p>
 		<?php endif; ?>
 	</div>
+	<?php if ( ! empty( $mal_findings ) ) : ?>
+		<?php $sl_help = Support::help_line( 'malware' ); ?>
+		<?php if ( '' !== $sl_help ) : ?>
+			<p class="sl-help-line sl-help-below"><?php echo wp_kses( $sl_help, Support::HELP_KSES ); ?></p>
+		<?php endif; ?>
+	<?php endif; ?>
 
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Rate limiting', 'securelite-security' ); ?></h2>

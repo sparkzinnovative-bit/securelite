@@ -161,6 +161,11 @@ $sl_report  = $sl_support->system_report();
 			</a>
 		</p>
 
+		<?php $sl_help = Support::help_line( 'support' ); ?>
+		<?php if ( '' !== $sl_help ) : ?>
+			<p class="description sl-help-line" style="max-width:74ch;"><?php echo wp_kses( $sl_help, Support::HELP_KSES ); ?></p>
+		<?php endif; ?>
+
 		<?php if ( ! $sl_contact ) : ?>
 			<p class="description" style="margin-top:16px;max-width:74ch;">
 				<em><?php esc_html_e( 'Managing this site for someone else? Add your details under Settings → Support contact and they will appear here instead, so the person using the site knows who to call.', 'securelite-security' ); ?></em>

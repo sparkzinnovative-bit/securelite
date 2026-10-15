@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.13
+Stable tag: 0.2.14
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,7 +23,7 @@ Everything runs on your site. There is no reverse proxy in front of your domain,
 * **Firewall** — inspects query strings, POST bodies, cookies, URLs and user agents for SQL injection, XSS, directory traversal and known scanner tools. Monitor mode first, then block when you're confident. Editors and authors can save a post that explains `javascript:` links or quotes an `onclick=` attribute without the firewall refusing it.
 * **Malicious upload blocking** — a virtual patch for the executable-upload vulnerability class, including PHP disguised with an image extension.
 * **Brute-force lockout** — persistent per-IP and per-username, surviving cache flushes. Addresses that keep coming back are locked for longer each time, up to 24 hours. Guesses at "admin" count double. Login errors never disclose whether a username exists. A locked username still opens for the right password, so nobody can lock you out of your own account by knowing your login name.
-* **Two-factor authentication** — TOTP (RFC 6238), per-user enrollment, works with any authenticator app. You cannot switch it on until you have entered a code your app actually produced, and ten single-use recovery codes are issued at the same time.
+* **Two-factor authentication** — scan a QR code with any authenticator app (TOTP, RFC 6238). The QR code is drawn on your own server, so your key never leaves it. You cannot switch it on until you have entered a code your app actually produced, each code signs you in only once, and ten single-use recovery codes are issued at the same time.
 * **Hidden login URL** — serve wp-login.php at a secret slug and 404 the default. The new address is tested before it is kept, and emailed to you.
 * **Malware and injection scanning** — every WordPress core file is compared with the official release, so a web shell dropped into wp-includes or the site root, or a changed core file, is reported as Critical with certainty. PHP, JavaScript and HTML elsewhere get signature and heuristic scanning for backdoors, web shells and packed payloads, and matches in wordpress.org plugins are checked against the official release so unmodified library code is not reported as malware. The database is scanned for injected fake-captcha and redirect scripts that a file scanner would never find.
 * **File-integrity monitoring** — event-driven, with a lightweight sweep over the paths attackers actually touch: wp-config.php, .htaccess, mu-plugins, dropins, theme functions.php, and any PHP appearing in uploads.
@@ -50,6 +50,15 @@ Tell us what you'd like next in the support forum.
 
 A PHP plugin cannot stop a volumetric DDoS, and SecureLite does not claim to. For that you want Cloudflare or server-level rate limiting in front of the site. SecureLite owns the depth on the site itself.
 
+= Need help? =
+
+**Free support** is on the WordPress.org support forum, answered by the people who build SecureLite. Every feature is free, so you never need to buy anything to get help.
+
+**Need hands-on help?** SecureLite is made by PixelGravitas, a website maintenance and security team.
+
+* Site already hacked? We remove the malware and close the way in, for a fixed fee agreed before work starts: [WordPress malware removal](https://pixelgravitas.com/website-maintenance/malware-removal/)
+* A check needs server-level changes, or you would rather someone looked after the site: [WordPress maintenance and support](https://pixelgravitas.com/website-maintenance/wordpress/)
+
 == Installation ==
 
 1. Upload the `securelite-security` folder to `/wp-content/plugins/`, or install the zip through Plugins > Add New > Upload.
@@ -70,11 +79,25 @@ Any one of these works without logging in:
 3. **Switch SecureLite off.** Rename the `wp-content/plugins/securelite-security` folder to `securelite-security-off` using FTP or your host's file manager. The normal login page returns immediately.
 4. **With SSH access**, run `wp plugin deactivate securelite-security`.
 
+To be ready before it happens, use **Add my IP to wp-config.php** under Settings > Login protection. Your own address is then never locked out.
+
 Forgot your hidden login address? It was emailed to the site administrator when you set it. Otherwise, option 3 restores the normal login page.
 
-Lost your two-factor phone? Sign in with one of the ten recovery codes you saved when you turned two-factor on.
+Lost the phone with your authenticator app? See the next question.
 
-To be ready before it happens, use **Add my IP to wp-config.php** under Settings > Login protection.
+= How do I set up two-factor, and what if I lose my phone? =
+
+Go to **Users > Profile** and scroll to **SecureLite Two-Factor**. Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy, 2FAS) by pointing your phone at the screen, type the 6-digit code it shows, tick the box and click **Update Profile**. If you cannot scan, open "Can't scan?" and type the key into the app instead. The QR code is drawn by the plugin on your own server; your key is never sent anywhere.
+
+SecureLite does not send codes by SMS or email. Your app makes a new code every 30 seconds, even offline, and each code signs you in once.
+
+When two-factor turns on you get ten recovery codes, shown only once. Copy, download or print them and keep them somewhere other than your phone. If you lose your phone, type any one of them in the **Authentication code** box on the login page. Each works once, and you can make a new set from your profile at any time.
+
+Lost your phone and your recovery codes? Any of these gets you back in:
+
+1. **Another administrator** opens Users, edits your account and ticks "Turn off two-factor authentication for this account".
+2. **Switch SecureLite off** by renaming the `wp-content/plugins/securelite-security` folder over FTP or your host's file manager. Sign in with your password, rename it back, and set up two-factor again.
+3. **With SSH access**, run `wp user meta delete <your-username> securelite_totp_enabled`.
 
 = Will this lock me out of my own site? =
 
@@ -145,6 +168,15 @@ SecureLite does not send telemetry and does not require an account or an API key
 5. Recovery — log out all sessions, regenerate salts, reset passwords, rename the user 1 account.
 
 == Changelog ==
+
+= 0.2.14 =
+* Two-factor setup shows a QR code: point your authenticator app at the screen instead of typing a 32-character key. The code is drawn by the plugin on your server; your key is never sent to an outside QR service. Typing the key by hand is still there under "Can't scan?", with a Copy button, plus a Copy setup link button for password managers.
+* Recovery codes can be copied, downloaded as a .txt file or printed. The browser asks before you leave the page until you tick "I have saved these codes", and a notice at the top of your profile points to them.
+* Security: an authenticator code now signs you in only once. Before, the same six digits could be used again for about a minute and a half.
+* On the login page, after you enter your password, your username stays filled in on the code step. WordPress cleared it, so you had to type everything again.
+* New FAQ: how to set up two-factor and how to get back in if you lose your phone.
+* Where you are already looking at a problem — malware the scan found, or a check that needs a server change — one line now says where to get hands-on help. If you have set a Support contact (for example the agency that looks after the site), it names them instead. Nothing is sent anywhere; these are ordinary links.
+* Readme: a Need help? section — free support on the forum, and where to get hands-on help.
 
 = 0.2.13 =
 * Settings > Notifications has a "Send test email" button, so you can confirm your site delivers SecureLite's email now instead of waiting for the first summary. If sending fails, it shows the mailer's error.
@@ -260,6 +292,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 * Initial release: login hardening, TOTP two-factor, signal collection, file-integrity monitoring, posture scoring, heartbeat.
 
 == Upgrade Notice ==
+
+= 0.2.14 =
+Two-factor setup by QR code, recovery codes you can download, and each authenticator code now works only once.
 
 = 0.2.13 =
 Adds a Send test email button and a clearer daily summary, and makes Attack Simulation reliable on hosting firewalls and in WordPress Playground.

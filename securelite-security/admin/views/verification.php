@@ -129,6 +129,10 @@ $svg_allowed = array(
 								</form>
 							<?php elseif ( 'uploads_exec' === $r['key'] && 'failed' === $r['status'] ) : ?>
 								<a class="button sl-no-print" href="<?php echo esc_url( admin_url( 'admin.php?page=securelite#securelite-uploads-protection' ) ); ?>"><?php esc_html_e( 'Show the rule to add', 'securelite-security' ); ?></a>
+								<?php $sl_help = Support::help_line( 'server' ); ?>
+								<?php if ( '' !== $sl_help ) : ?>
+									<span class="sl-help-line sl-no-print"><?php echo wp_kses( $sl_help, Support::HELP_KSES ); ?></span>
+								<?php endif; ?>
 							<?php endif; ?>
 						</span>
 						<span class="sl-sim-chip"><?php echo esc_html( $st[1] ); ?></span>

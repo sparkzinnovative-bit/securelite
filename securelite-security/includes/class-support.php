@@ -94,6 +94,92 @@ class Support {
 		);
 	}
 
+	/* ---------------------------------------------------------- help lines */
+
+	/** Tags allowed in a help line. */
+	const HELP_KSES = array( 'a' => array( 'href' => true, 'target' => true, 'rel' => true ) );
+
+	/** PixelGravitas pages, one per kind of problem. */
+	const HELP_PAGES = array(
+		'malware' => 'https://pixelgravitas.com/website-maintenance/malware-removal/',
+		'server'  => 'https://pixelgravitas.com/website-security/',
+	);
+
+	/**
+	 * One or two plain lines offering hands-on help, shown only where the
+	 * person is already looking at a problem: malware findings, a failed check
+	 * the plugin cannot fix itself, and the Support screen.
+	 *
+	 * When the site has a support contact (an agency looking after it), the
+	 * line points to them instead, never to PixelGravitas. Nothing is sent
+	 * anywhere; it is an ordinary link the person may choose to open.
+	 *
+	 * @param string $context 'malware', 'server' or 'support'.
+	 * @return string Safe HTML, or '' when there is nothing to add.
+	 */
+	public static function help_line( $context ) {
+		$self    = new self();
+		$contact = $self->contact();
+
+		if ( $contact ) {
+			if ( 'support' === $context ) {
+				return ''; // The Support screen already leads with the contact.
+			}
+			$href = $self->contact_href( $contact['link'] );
+			$name = '' !== $contact['name'] ? $contact['name'] : __( 'the person who looks after this site', 'securelite-security' );
+			$who  = '' !== $href ? self::help_anchor( $href, $name ) : esc_html( $name );
+			/* translators: %s: name of the person or agency who looks after the site, linked */
+			return sprintf( esc_html__( 'If you are unsure what to do next, contact %s.', 'securelite-security' ), $who );
+		}
+
+		$malware = self::help_anchor( self::help_url( 'malware', $context ), __( 'malware removal service', 'securelite-security' ) );
+		$server  = self::help_anchor( self::help_url( 'server', $context ), __( 'server hardening', 'securelite-security' ) );
+
+		switch ( $context ) {
+			case 'malware':
+				/* translators: %s: linked words "malware removal service" */
+				return sprintf( esc_html__( 'If you are unsure how to identify or remove malware, you can book a %s with the PixelGravitas security team.', 'securelite-security' ), $malware );
+			case 'server':
+				/* translators: %s: linked words "server hardening" */
+				return sprintf( esc_html__( 'This needs a change on the web server. If you would rather not make it yourself, you can book %s with the PixelGravitas security team.', 'securelite-security' ), $server );
+			case 'support':
+				/* translators: 1: linked words "malware removal service", 2: linked words "server hardening" */
+				return sprintf( esc_html__( 'Need hands-on help? SecureLite is made by PixelGravitas. You can book a %1$s or %2$s with our security team.', 'securelite-security' ), $malware, $server );
+		}
+		return '';
+	}
+
+	/**
+	 * PixelGravitas page for a kind of problem, tagged with where the link was
+	 * shown so we can tell which help line is useful. The tag names the screen
+	 * only — nothing about the site.
+	 *
+	 * @param string $page    Key of HELP_PAGES.
+	 * @param string $context Where the link appears.
+	 * @return string
+	 */
+	private static function help_url( $page, $context ) {
+		return add_query_arg(
+			array(
+				'utm_source'   => 'securelite',
+				'utm_medium'   => 'plugin',
+				'utm_campaign' => sanitize_key( $context ),
+			),
+			self::HELP_PAGES[ $page ]
+		);
+	}
+
+	/**
+	 * An outbound link that opens in a new tab.
+	 *
+	 * @param string $href URL.
+	 * @param string $text Link text.
+	 * @return string
+	 */
+	private static function help_anchor( $href, $text ) {
+		return '<a href="' . esc_url( $href ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $text ) . '</a>';
+	}
+
 	/**
 	 * Turn a configured contact link into something clickable, whether it was
 	 * entered as a URL or an email address.

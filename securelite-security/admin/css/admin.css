@@ -478,3 +478,8 @@
 .securelite-wrap .sl-empty-note { padding: 12px 14px; border-radius: 10px; background: #f3f6fb; border: 1px solid #dfe6f1; max-width: 78ch; font-size: 13px; line-height: 1.55; }
 .securelite-wrap .sl-empty-note strong { display: block; margin-bottom: 2px; }
 .securelite-wrap .sl-empty-note .button { margin-top: 10px; }
+
+/* One plain line offering hands-on help (malware findings, a check the plugin cannot fix, Support). */
+.securelite-wrap .sl-help-line { display: block; margin-top: 8px; font-size: 13px; color: var(--sl-muted, #50575e); max-width: 74ch; }
+.securelite-wrap .sl-help-line a { white-space: nowrap; }
+.securelite-wrap .sl-help-line.sl-help-below { max-width: none; margin: -6px 2px 22px; }

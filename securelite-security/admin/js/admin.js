@@ -283,6 +283,23 @@
 						row.appendChild( f );
 					} );
 
+					// A failed check the plugin cannot fix itself: point to the rule
+					// and, in one line, to someone who can make the change.
+					var up = live.querySelector( '.sl-sim-row.is-failed[data-key="uploads_exec"] .sl-sim-text' );
+					if ( up ) {
+						var rule = document.createElement( 'a' );
+						rule.className = 'button sl-no-print';
+						rule.href = Sim.ruleUrl;
+						rule.textContent = t.rule;
+						up.appendChild( rule );
+						if ( Sim.help ) {
+							var help = document.createElement( 'span' );
+							help.className = 'sl-help-line sl-no-print';
+							help.innerHTML = Sim.help; // Built and escaped by the plugin (wp_kses, links only).
+							up.appendChild( help );
+						}
+					}
+
 					var actions = document.createElement( 'div' );
 					actions.className = 'sl-sim-actions sl-no-print';
 					actions.innerHTML = '<button type="button" class="button">' + esc( t.print ) + '</button>';

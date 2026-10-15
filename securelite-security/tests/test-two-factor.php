@@ -150,8 +150,21 @@ namespace {
 	$_POST = array( 'securelite_totp' => valid_code( $tf, $code_at, $secret ) );
 	ok( $tf->verify( $user, 'naveen', 'pw' ) === $user, 'the current code is accepted' );
 
+	$_POST = array( 'securelite_totp' => valid_code( $tf, $code_at, $secret ) );
+	$r = $tf->verify( $user, 'naveen', 'pw' );
+	ok( is_wp_error( $r ) && 'securelite_totp_bad' === $r->code(), 'the same code cannot be used twice (replay)' );
+
+	$_POST = array( 'securelite_totp' => valid_code( $tf, $code_at, $secret, -1 ) );
+	$r = $tf->verify( $user, 'naveen', 'pw' );
+	ok( is_wp_error( $r ), 'nor an older code once a newer one has been used' );
+
+	$_POST = array( 'securelite_totp' => valid_code( $tf, $code_at, $secret, 1 ) );
+	ok( $tf->verify( $user, 'naveen', 'pw' ) === $user, 'the next code (phone clock ahead) is accepted' );
+
+	delete_user_meta( 7, SecureLite\Two_Factor::META_LAST );
 	$_POST = array( 'securelite_totp' => valid_code( $tf, $code_at, $secret, -1 ) );
 	ok( $tf->verify( $user, 'naveen', 'pw' ) === $user, 'the previous step is accepted (clock drift)' );
+	delete_user_meta( 7, SecureLite\Two_Factor::META_LAST );
 
 	$_POST = array( 'securelite_totp' => valid_code( $tf, $code_at, $secret, 3 ) );
 	$r = $tf->verify( $user, 'naveen', 'pw' );
@@ -199,6 +212,8 @@ namespace {
 	ok( (bool) get_user_meta( 9, SecureLite\Two_Factor::META_ENABLED, true ), 'a valid code enables 2FA' );
 	ok( $pending === get_user_meta( 9, SecureLite\Two_Factor::META_SECRET, true ), 'the pending secret is promoted' );
 	ok( '' === get_user_meta( 9, SecureLite\Two_Factor::META_PENDING, true ), 'the pending secret is cleared' );
+	$_POST = array( 'securelite_totp' => valid_code( $tf, $code_at, $pending ) );
+	ok( is_wp_error( $tf->verify( new WP_User( 9 ), 'naveen', 'pw' ) ), 'the code used to turn 2FA on cannot be reused to sign in' );
 	ok( 10 === $tf->recovery_remaining( 9 ), 'ten recovery codes are issued on enable' );
 	ok( is_array( get_transient( 'securelite_rc_9' ) ), 'the plaintext codes are staged for one-time display' );
 
@@ -211,6 +226,7 @@ namespace {
 	ok( ! get_user_meta( 9, SecureLite\Two_Factor::META_ENABLED, true ), 'disable clears the enabled flag' );
 	ok( '' === get_user_meta( 9, SecureLite\Two_Factor::META_SECRET, true ), 'disable clears the secret' );
 	ok( 0 === $tf->recovery_remaining( 9 ), 'disable clears the recovery codes' );
+	ok( '' === get_user_meta( 9, SecureLite\Two_Factor::META_LAST, true ), 'disable clears the last-used code marker' );
 
 	echo "\nGuards\n";
 	reset_all();
