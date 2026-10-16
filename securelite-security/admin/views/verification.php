@@ -110,6 +110,25 @@ $svg_allowed = array(
 				<div class="sl-sim-count"><?php echo esc_html( $passed . ' / ' . $total ); ?></div>
 			</div>
 			<div class="sl-sim-bar"><span style="width:100%"></span></div>
+			<?php if ( count( $fixable ) > 1 ) : ?>
+				<form method="post" action="<?php echo esc_url( $post ); ?>" class="sl-sim-fixall sl-no-print">
+					<input type="hidden" name="action" value="securelite_verify_fix" />
+					<input type="hidden" name="check" value="all" />
+					<?php wp_nonce_field( 'securelite_verify_fix' ); ?>
+					<span>
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: %1$d: number of protections that can be turned on */
+								__( '%1$d protections can be turned on with one click.', 'securelite-security' ),
+								count( $fixable )
+							)
+						);
+						?>
+					</span>
+					<button type="submit" class="button button-primary"><?php esc_html_e( 'Enable all & re-test', 'securelite-security' ); ?></button>
+				</form>
+			<?php endif; ?>
 			<ol class="sl-sim-list">
 				<?php
 				foreach ( $results as $r ) :

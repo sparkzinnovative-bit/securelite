@@ -171,6 +171,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 = 0.2.15 =
 * Fixed: in WordPress Playground, including the Live Preview on WordPress.org, Attack Simulation reported the brute-force check as failed. Playground signs in every request automatically, so the test's deliberately wrong logins were accepted. The test now opts out of that, and the check works there as it does on a real site.
+* Attack Simulation: "Enable & re-test" now re-tests only the checks the change affects (for example the six firewall checks), in a few seconds, instead of running every attack again. The other results stay as they were, and re-tested rows are marked. When more than one protection can be turned on, an "Enable all & re-test" button does them together. "Run again" is still the full test.
 * When Attack Simulation's live view cannot start because something answers in its place (a firewall or another security plugin blocking admin-ajax.php, a hosting time limit, a PHP error), it now says so, with the HTTP status and page title, instead of "Unexpected token '<'". A button runs the simulation without the live view, which does not need admin-ajax.php.
 * The firewall checks now follow a redirect that keeps the test attack in the address (for example http to https, or another plugin's redirect) and judge where it lands, as a real attacker's request would. Previously such a redirect was reported as "Not blocked (HTTP 301)". A redirect that drops the attack is reported as "could not test", with where it went.
 * The firewall checks in Attack Simulation now use a fresh test address on every run, so a page cache or CDN can no longer answer with a response stored on an earlier run (results that flipped between Passed and Failed).
@@ -301,7 +302,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 == Upgrade Notice ==
 
 = 0.2.15 =
-Attack Simulation works in WordPress Playground and the Live Preview, and explains clearly when a firewall blocks its live view.
+Faster Enable & re-test, an Enable all button, and more reliable Attack Simulation results on cached, redirected and LiteSpeed sites and in WordPress Playground.
 
 = 0.2.14 =
 Two-factor setup by QR code, recovery codes you can download, and each authenticator code now works only once.

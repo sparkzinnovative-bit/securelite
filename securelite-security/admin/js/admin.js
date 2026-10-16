@@ -212,7 +212,7 @@
 		return window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
 	}
 
-	function runSimulation( form ) {
+	function runSimulation( form, only ) {
 		var live   = document.getElementById( 'sl-sim-live' );
 		var report = document.getElementById( 'sl-sim-report' );
 		var button = form.querySelector( 'button[type="submit"]' );
@@ -226,13 +226,30 @@
 			button.disabled = true;
 		}
 
-		return post( 'securelite_sim_start' ).then( function ( data ) {
-			var checks = data.checks;
+		return post( 'securelite_sim_start', only ? { only: only } : {} ).then( function ( data ) {
+			var checks  = data.checks;
+			var partial = data.only && data.only.length ? data.only : null;
+			var earlier = data.earlier || {};
+			var queue   = partial ? checks.filter( function ( c ) { return partial.indexOf( c.key ) !== -1; } ) : checks;
 			var done   = 0;
 			var held   = 0;
 			var counted = 0;
 
 			buildPanel( live, checks );
+			if ( partial ) {
+				// Re-test after "Enable & re-test": show the earlier result for every
+				// check that is not affected, and run only the ones that are.
+				live.querySelector( '.sl-sim-title' ).textContent = t.retestTitle;
+				live.querySelector( '.sl-sim-sub' ).textContent = t.retestSub;
+				live.querySelector( '.sl-sim-count' ).textContent = fmt( t.progress, 0, queue.length );
+				Object.keys( earlier ).forEach( function ( key ) {
+					var r = live.querySelector( '.sl-sim-row[data-key="' + key + '"]' );
+					if ( r ) {
+						var st = statusClass( earlier[ key ].status );
+						setRow( r, st, t[ st ] || t.error, earlier[ key ].detail );
+					}
+				} );
+			}
 			live.hidden = false;
 			if ( report ) {
 				report.hidden = true;
@@ -242,7 +259,7 @@
 			var count = live.querySelector( '.sl-sim-count' );
 			panel.classList.add( 'is-running' );
 
-			return checks.reduce( function ( chain, c ) {
+			return queue.reduce( function ( chain, c ) {
 				return chain.then( function () {
 					var row = live.querySelector( '.sl-sim-row[data-key="' + c.key + '"]' );
 					setRow( row, 'running', '', c.doing );
@@ -264,8 +281,8 @@
 						if ( 'passed' === res.status ) {
 							held++;
 						}
-						bar.style.width = Math.round( ( done / checks.length ) * 100 ) + '%';
-						count.textContent = fmt( t.progress, done, checks.length );
+						bar.style.width = Math.round( ( done / queue.length ) * 100 ) + '%';
+						count.textContent = fmt( t.progress, done, queue.length );
 					} );
 				} );
 			}, Promise.resolve() ).then( function () {
@@ -312,6 +329,34 @@
 							help.innerHTML = Sim.help; // Built and escaped by the plugin (wp_kses, links only).
 							up.appendChild( help );
 						}
+					}
+
+					if ( partial ) {
+						queue.forEach( function ( c ) {
+							var txt = live.querySelector( '.sl-sim-row[data-key="' + c.key + '"] .sl-sim-text' );
+							if ( txt ) {
+								var tag = document.createElement( 'span' );
+								tag.className = 'sl-sim-retested';
+								tag.textContent = t.retested;
+								txt.querySelector( '.sl-sim-label' ).appendChild( tag );
+							}
+						} );
+					}
+
+					// More than one thing to turn on: one button for all of them.
+					if ( ( sum.fixable || [] ).length > 1 ) {
+						var all = document.createElement( 'form' );
+						all.method = 'post';
+						all.action = Sim.post;
+						all.className = 'sl-sim-fixall sl-no-print';
+						all.innerHTML =
+							'<input type="hidden" name="action" value="securelite_verify_fix" />' +
+							'<input type="hidden" name="check" value="all" />' +
+							'<input type="hidden" name="_wpnonce" value="' + esc( Sim.fixNonce ) + '" />' +
+							'<span>' + esc( fmt( t.fixAllNote, sum.fixable.length ) ) + '</span> ' +
+							'<button type="submit" class="button button-primary">' + esc( t.fixAll ) + '</button>';
+						var barEl = panel.querySelector( '.sl-sim-bar' );
+						barEl.parentNode.insertBefore( all, barEl.nextSibling );
 					}
 
 					var actions = document.createElement( 'div' );
@@ -373,9 +418,9 @@
 			if ( auto ) {
 				// Drop the flag from the address so a reload does not re-run.
 				if ( window.history && window.history.replaceState ) {
-					window.history.replaceState( null, '', window.location.href.replace( /([?&])sl_autorun=1(&?)/, function ( m, a, b ) { return b ? a : ''; } ) );
+					window.history.replaceState( null, '', window.location.href.replace( /([?&])sl_autorun=1(&?)/, function ( m, a, b ) { return b ? a : ''; } ).replace( /([?&])sl_retest=[^&#]*(&?)/, function ( m, a, b ) { return b ? a : ''; } ) );
 				}
-				runSimulation( auto );
+				runSimulation( auto, Sim.only ? String( Sim.only ) : '' );
 			}
 		}
 	}

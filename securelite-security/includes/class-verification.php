@@ -206,6 +206,7 @@ class Verification {
 				'post'    => admin_url( 'admin-post.php' ),
 				'report'  => add_query_arg( array( 'page' => 'securelite-verify', 'sl_verified' => '1' ), admin_url( 'admin.php' ) ),
 				'autorun' => isset( $_GET['sl_autorun'] ) ? 1 : 0, // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display flag only; the run itself is nonce-checked.
+				'only'    => implode( ',', self::requested_retest() ),
 				'i18n'    => array(
 					'title'    => __( 'Attacking your site', 'securelite-security' ),
 					'sub'      => __( 'Real attacks, harmless payloads. Nothing is saved and everything is cleaned up.', 'securelite-security' ),
@@ -230,6 +231,12 @@ class Verification {
 					/* translators: 1: HTTP status code, 2: the returned page's title, prefixed with a dash, or empty */
 					'notJson'  => __( 'the server answered with a web page instead of a result (HTTP %1$s%2$s). This is usually a firewall or another security plugin blocking admin-ajax.php, a hosting time limit, or a PHP error — the PHP error log would show which.', 'securelite-security' ),
 					'classic'  => __( 'Run it without live progress', 'securelite-security' ),
+					'retestTitle' => __( 'Re-testing what you just turned on', 'securelite-security' ),
+					'retestSub'   => __( 'Only the affected checks run. The others keep their earlier result. Use Run again for a full test.', 'securelite-security' ),
+					'retested'    => __( 'Re-tested just now', 'securelite-security' ),
+					'fixAll'      => __( 'Enable all & re-test', 'securelite-security' ),
+					/* translators: %1$d: number of protections that can be turned on */
+					'fixAllNote'  => __( '%1$d protections can be turned on with one click.', 'securelite-security' ),
 					'retry'    => __( 'Run it again', 'securelite-security' ),
 					'lost'     => __( 'This check could not run — the request did not complete.', 'securelite-security' ),
 				),
@@ -266,12 +273,23 @@ class Verification {
 			wp_send_json_error( array( 'message' => $msg ) );
 		}
 
+		// A re-test after "Enable & re-test" runs only the affected checks; the
+		// rest of the saved report is kept.
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_ajax_referer() in ajax_guard().
+		$raw  = isset( $_POST['only'] ) ? sanitize_text_field( wp_unslash( $_POST['only'] ) ) : '';
+		$only = '' === $raw ? array() : array_values( array_intersect( array_map( 'sanitize_key', explode( ',', $raw ) ), array_keys( $this->checks() ) ) );
+		$prev = State::get( 'verification_results', array() );
+		if ( $only && ( ! is_array( $prev ) || ! $prev ) ) {
+			$only = array(); // Nothing saved to merge into: run everything.
+		}
+
 		set_transient(
 			self::RUN_KEY,
 			array(
 				'token'   => $token,
 				'base'    => $base,
 				'host'    => $this->host_header,
+				'only'    => $only,
 				'results' => array(),
 			),
 			self::RUN_TTL
@@ -281,7 +299,26 @@ class Verification {
 		foreach ( $this->checks() as $key => $c ) {
 			$list[] = array( 'key' => $key, 'label' => $c[0], 'doing' => $c[1] );
 		}
-		wp_send_json_success( array( 'checks' => $list ) );
+		// For a partial re-test, hand back the earlier results so the screen can
+		// show them while only the affected checks run.
+		$earlier = array();
+		if ( $only ) {
+			foreach ( (array) $prev as $r ) {
+				if ( isset( $r['key'] ) && ! in_array( $r['key'], $only, true ) ) {
+					$earlier[ $r['key'] ] = array(
+						'status' => (string) $r['status'],
+						'detail' => self::display_detail( $r ),
+					);
+				}
+			}
+		}
+		wp_send_json_success(
+			array(
+				'checks'  => $list,
+				'only'    => $only,
+				'earlier' => (object) $earlier,
+			)
+		);
 	}
 
 	/**
@@ -319,13 +356,27 @@ class Verification {
 			wp_send_json_error( array( 'message' => __( 'The simulation expired. Run it again.', 'securelite-security' ) ) );
 		}
 
+		// A partial re-test keeps the saved result for every check it did not run.
+		$earlier = array();
+		if ( ! empty( $run['only'] ) ) {
+			foreach ( (array) State::get( 'verification_results', array() ) as $r ) {
+				if ( isset( $r['key'] ) ) {
+					$earlier[ $r['key'] ] = $r;
+				}
+			}
+		}
+
 		// Checks the browser never got to (closed tab, lost connection) are
 		// recorded as skipped rather than silently missing from the report.
 		$results = array();
 		foreach ( $this->checks() as $key => $c ) {
-			$results[] = isset( $run['results'][ $key ] )
-				? $run['results'][ $key ]
-				: $this->result( $key, $c[0], 'error', __( 'Did not run — the simulation was interrupted.', 'securelite-security' ) );
+			if ( isset( $run['results'][ $key ] ) ) {
+				$results[] = $run['results'][ $key ];
+			} elseif ( ! empty( $run['only'] ) && ! in_array( $key, $run['only'], true ) && isset( $earlier[ $key ] ) ) {
+				$results[] = $earlier[ $key ];
+			} else {
+				$results[] = $this->result( $key, $c[0], 'error', __( 'Did not run — the simulation was interrupted.', 'securelite-security' ) );
+			}
 		}
 
 		$this->cleanup( $run['token'] );
@@ -529,11 +580,67 @@ class Verification {
 		}
 		check_admin_referer( 'securelite_verify_fix' );
 		$key = isset( $_POST['check'] ) ? sanitize_key( wp_unslash( $_POST['check'] ) ) : '';
-		$this->apply_fix( $key );
-		// Re-test on the live screen so the fix is seen turning green check by
-		// check. Without JavaScript the page offers the Run button as usual.
-		wp_safe_redirect( add_query_arg( array( 'page' => 'securelite-verify', 'sl_autorun' => '1' ), admin_url( 'admin.php' ) ) );
+
+		if ( 'all' === $key ) {
+			$saved = State::get( 'verification_results', array() );
+			$keys  = self::fixable_now( is_array( $saved ) ? $saved : array() );
+		} else {
+			$keys = isset( self::FIXABLE[ $key ] ) ? array( $key ) : array();
+		}
+		foreach ( $keys as $k ) {
+			$this->apply_fix( $k );
+		}
+
+		// Re-test on the live screen, but only the checks the change can affect
+		// — not all thirteen attacks again. "Run again" is the full run.
+		$args = array( 'page' => 'securelite-verify', 'sl_autorun' => '1' );
+		$only = self::retest_keys( $keys );
+		if ( $only ) {
+			$args['sl_retest'] = implode( ',', $only );
+		}
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
 		exit;
+	}
+
+	/**
+	 * The checks whose result can change when the given checks are fixed: the
+	 * same feature, plus everything behind login protection when a fix turns
+	 * login protection on (user enumeration and XML-RPC need it too).
+	 *
+	 * @param string[] $keys Checks being fixed.
+	 * @return string[] Check keys, in the simulation's order.
+	 */
+	public static function retest_keys( $keys ) {
+		$types = array();
+		foreach ( (array) $keys as $k ) {
+			if ( isset( self::FIXABLE[ $k ] ) ) {
+				$types[] = self::FIXABLE[ $k ];
+			}
+		}
+		if ( array_intersect( $types, array( 'login', 'user_enum', 'xmlrpc' ) ) ) {
+			$types = array_merge( $types, array( 'login', 'user_enum', 'xmlrpc' ) );
+		}
+		$out = array();
+		foreach ( self::FIXABLE as $k => $type ) {
+			if ( in_array( $type, $types, true ) ) {
+				$out[] = $k;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Re-test list from the address, limited to real checks. Empty = full run.
+	 *
+	 * @return string[]
+	 */
+	public static function requested_retest() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display hint only; every run is nonce-checked.
+		$raw = isset( $_GET['sl_retest'] ) ? sanitize_text_field( wp_unslash( $_GET['sl_retest'] ) ) : '';
+		if ( '' === $raw ) {
+			return array();
+		}
+		return array_values( array_intersect( array_map( 'sanitize_key', explode( ',', $raw ) ), array_keys( self::FIXABLE ) ) );
 	}
 
 	/**

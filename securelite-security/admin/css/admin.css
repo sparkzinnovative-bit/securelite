@@ -483,3 +483,8 @@
 .securelite-wrap .sl-help-line { display: block; margin-top: 8px; font-size: 13px; color: var(--sl-muted, #50575e); max-width: 74ch; }
 .securelite-wrap .sl-help-line a { white-space: nowrap; }
 .securelite-wrap .sl-help-line.sl-help-below { max-width: none; margin: -6px 2px 22px; }
+
+/* Partial re-test after "Enable & re-test", and the one-click "Enable all". */
+.securelite-wrap .sl-sim-retested { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; color: var(--sl-muted); background: var(--sl-surface-2, #f0f0f1); vertical-align: middle; }
+.securelite-wrap .sl-sim-fixall { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; padding: 10px 14px; border: 1px solid var(--sl-border, #dcdcde); border-radius: 8px; }
+.securelite-wrap .sl-sim-fixall span { color: var(--sl-ink, #1d2327); }
