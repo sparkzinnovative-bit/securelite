@@ -141,7 +141,21 @@
 		body.append( 'nonce', Sim.nonce );
 		Object.keys( extra || {} ).forEach( function ( k ) { body.append( k, extra[ k ] ); } );
 		return fetch( Sim.ajax, { method: 'POST', credentials: 'same-origin', body: body } )
-			.then( function ( r ) { return r.json(); } )
+			.then( function ( r ) {
+				return r.text().then( function ( text ) {
+					try {
+						return JSON.parse( text );
+					} catch ( e ) {
+						// Not our answer: a firewall or host block page, a PHP error page,
+						// a gateway timeout or a login screen. Say what came back.
+						var m     = /<title[^>]*>([^<]*)<\/title>/i.exec( text );
+						var title = m ? m[ 1 ].replace( /\s+/g, ' ' ).trim() : '';
+						var err   = new Error( fmt( Sim.i18n.notJson, String( r.status ), title ? ' — ' + title : '' ) );
+						err.notJson = true;
+						throw err;
+					}
+				} );
+			} )
 			.then( function ( json ) {
 				if ( ! json || ! json.success ) {
 					throw new Error( json && json.data && json.data.message ? json.data.message : 'Request failed' );
@@ -323,6 +337,21 @@
 			}
 			live.hidden = false;
 			live.innerHTML = '<div class="notice notice-error inline"><p>' + esc( t.start ) + ' ' + esc( err.message ) + '</p></div>';
+			if ( err.notJson ) {
+				// The live view needs admin-ajax.php. The classic run posts the form
+				// and reloads the page, so it still works when that is blocked.
+				var p = document.createElement( 'p' );
+				var b = document.createElement( 'button' );
+				b.type = 'button';
+				b.className = 'button';
+				b.textContent = t.classic;
+				b.addEventListener( 'click', function () {
+					b.disabled = true;
+					form.submit(); // Does not fire the submit event, so the live view is skipped.
+				} );
+				p.appendChild( b );
+				live.querySelector( '.notice' ).appendChild( p );
+			}
 			if ( report ) {
 				report.hidden = false;
 			}

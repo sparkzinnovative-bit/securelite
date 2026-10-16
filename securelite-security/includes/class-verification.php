@@ -227,6 +227,9 @@ class Verification {
 					'print'    => __( 'Print / save report', 'securelite-security' ),
 					'again'    => __( 'Run again', 'securelite-security' ),
 					'start'    => __( 'Could not start the simulation:', 'securelite-security' ),
+					/* translators: 1: HTTP status code, 2: the returned page's title, prefixed with a dash, or empty */
+					'notJson'  => __( 'the server answered with a web page instead of a result (HTTP %1$s%2$s). This is usually a firewall or another security plugin blocking admin-ajax.php, a hosting time limit, or a PHP error — the PHP error log would show which.', 'securelite-security' ),
+					'classic'  => __( 'Run it without live progress', 'securelite-security' ),
 					'retry'    => __( 'Run it again', 'securelite-security' ),
 					'lost'     => __( 'This check could not run — the request did not complete.', 'securelite-security' ),
 				),
