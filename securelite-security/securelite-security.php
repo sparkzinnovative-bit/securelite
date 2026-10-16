@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       SecureLite Security
  * Description:       Firewall, malware scanning, login hardening and 2FA — with a one-click simulation that proves each protection actually blocks a real attack. Runs entirely on your site; makes no outbound connections.
- * Version:           0.2.14
+ * Version:           0.2.15
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            SecureLite
@@ -50,7 +50,7 @@ function securelite_requirements_notice() {
 	echo '</p></div>';
 }
 
-define( 'SECURELITE_VERSION', '0.2.14' );
+define( 'SECURELITE_VERSION', '0.2.15' );
 define( 'SECURELITE_FILE', __FILE__ );
 define( 'SECURELITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECURELITE_URL', plugin_dir_url( __FILE__ ) );

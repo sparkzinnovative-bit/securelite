@@ -1302,6 +1302,14 @@ class Verification {
 		);
 		$args                                     = wp_parse_args( $args, $defaults );
 		$args['headers']['X-SecureLite-Selftest'] = $token;
+		// WordPress Playground (including the Live Preview on WordPress.org)
+		// signs in every request that lacks this cookie, so a deliberately
+		// wrong login would be accepted and the brute-force test could never
+		// see a failure. The cookie means nothing anywhere else.
+		$args['cookies'] = array_merge(
+			isset( $args['cookies'] ) && is_array( $args['cookies'] ) ? $args['cookies'] : array(),
+			array( 'playground_auto_login_already_happened' => '1' )
+		);
 		if ( '' !== $this->host_header ) {
 			$args['headers']['Host'] = $this->host_header;
 		}
