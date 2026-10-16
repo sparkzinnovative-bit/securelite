@@ -46,7 +46,7 @@ foreach ( array( 'securelite_settings', 'securelite_secret', 'securelite_install
 }
 
 // Remove user meta (2FA secrets, recovery codes, last-login stamp).
-foreach ( array( 'securelite_totp_secret', 'securelite_totp_enabled', 'securelite_totp_pending', 'securelite_totp_recovery', 'securelite_totp_last', 'securelite_last_login' ) as $securelite_meta ) {
+foreach ( array( 'securelite_totp_secret', 'securelite_totp_enabled', 'securelite_totp_pending', 'securelite_totp_recovery', 'securelite_totp_last', 'securelite_last_login', 'securelite_review_asked' ) as $securelite_meta ) {
 	delete_metadata( 'user', 0, $securelite_meta, '', true );
 }
 

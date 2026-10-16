@@ -162,6 +162,14 @@ $svg_allowed = array(
 				<button type="button" class="button" onclick="window.print()"><?php esc_html_e( 'Print / save report', 'securelite-security' ); ?></button>
 			</div>
 		</div>
+		<?php if ( $all_pass && Verification::review_should_ask() ) : ?>
+			<p class="sl-help-line sl-review-ask sl-no-print">
+				<?php esc_html_e( 'Glad SecureLite is working for you? A short review on WordPress.org helps other site owners find it.', 'securelite-security' ); ?>
+				<a href="<?php echo esc_url( Verification::review_url( 'leave' ) ); ?>" target="_blank" rel="noopener noreferrer" data-sl-review-answer><?php esc_html_e( 'Leave a review', 'securelite-security' ); ?></a>
+				&middot;
+				<a href="<?php echo esc_url( Verification::review_url( 'dismiss' ) ); ?>"><?php esc_html_e( 'Not now', 'securelite-security' ); ?></a>
+			</p>
+		<?php endif; ?>
 		<p class="description" style="max-width:900px;">
 			<?php esc_html_e( 'This verifies known attack patterns against your current settings. It is not a guarantee against zero-day or novel attacks, a stolen password, or a vulnerability in another plugin.', 'securelite-security' ); ?>
 		</p>

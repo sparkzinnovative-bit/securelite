@@ -488,3 +488,4 @@
 .securelite-wrap .sl-sim-retested { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; color: var(--sl-muted); background: var(--sl-surface-2, #f0f0f1); vertical-align: middle; }
 .securelite-wrap .sl-sim-fixall { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; padding: 10px 14px; border: 1px solid var(--sl-border, #dcdcde); border-radius: 8px; }
 .securelite-wrap .sl-sim-fixall span { color: var(--sl-ink, #1d2327); }
+.securelite-wrap .sl-help-line.sl-review-ask { max-width: none; margin-top: 14px; }

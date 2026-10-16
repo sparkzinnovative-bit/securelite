@@ -59,6 +59,7 @@ class Verification {
 		add_action( 'admin_menu', array( $this, 'menu' ), 21 );
 		add_action( 'admin_post_securelite_run_simulation', array( $this, 'run_simulation' ) );
 		add_action( 'admin_post_securelite_verify_fix', array( $this, 'fix' ) );
+		add_action( 'admin_post_securelite_review', array( $this, 'review_action' ) );
 
 		// The live, one-check-at-a-time run the Verification screen drives. The
 		// form post above stays as the no-JavaScript path to the same results.
@@ -207,6 +208,10 @@ class Verification {
 				'report'  => add_query_arg( array( 'page' => 'securelite-verify', 'sl_verified' => '1' ), admin_url( 'admin.php' ) ),
 				'autorun' => isset( $_GET['sl_autorun'] ) ? 1 : 0, // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display flag only; the run itself is nonce-checked.
 				'only'    => implode( ',', self::requested_retest() ),
+				'review'  => self::review_should_ask() ? array(
+					'leave'   => self::review_url( 'leave' ),
+					'dismiss' => self::review_url( 'dismiss' ),
+				) : false,
 				'i18n'    => array(
 					'title'    => __( 'Attacking your site', 'securelite-security' ),
 					'sub'      => __( 'Real attacks, harmless payloads. Nothing is saved and everything is cleaned up.', 'securelite-security' ),
@@ -235,6 +240,9 @@ class Verification {
 					'retestSub'   => __( 'Only the affected checks run. The others keep their earlier result. Use Run again for a full test.', 'securelite-security' ),
 					'retested'    => __( 'Re-tested just now', 'securelite-security' ),
 					'fixAll'      => __( 'Enable all & re-test', 'securelite-security' ),
+					'reviewAsk'   => __( 'Glad SecureLite is working for you? A short review on WordPress.org helps other site owners find it.', 'securelite-security' ),
+					'reviewLeave' => __( 'Leave a review', 'securelite-security' ),
+					'reviewLater' => __( 'Not now', 'securelite-security' ),
 					/* translators: %1$d: number of protections that can be turned on */
 					'fixAllNote'  => __( '%1$d protections can be turned on with one click.', 'securelite-security' ),
 					'retry'    => __( 'Run it again', 'securelite-security' ),
@@ -641,6 +649,55 @@ class Verification {
 			return array();
 		}
 		return array_values( array_intersect( array_map( 'sanitize_key', explode( ',', $raw ) ), array_keys( self::FIXABLE ) ) );
+	}
+
+	/** User meta: this person has answered the review request (either way). */
+	const REVIEW_META = 'securelite_review_asked';
+
+	/** Where a review is written. */
+	const REVIEW_URL = 'https://wordpress.org/support/plugin/securelite-security/reviews/#new-post';
+
+	/**
+	 * Ask this person for a review? Once per person, never on a site an agency
+	 * looks after (its client did not choose the plugin), and only shown by the
+	 * screen after a run in which every attack was blocked.
+	 *
+	 * @return bool
+	 */
+	public static function review_should_ask() {
+		if ( get_user_meta( get_current_user_id(), self::REVIEW_META, true ) ) {
+			return false;
+		}
+		return null === ( new Support() )->contact();
+	}
+
+	/**
+	 * Address for "Leave a review" or "Not now". Both are answers: either one
+	 * stops the line from ever showing again for this person.
+	 *
+	 * @param string $answer 'leave' or 'dismiss'.
+	 * @return string
+	 */
+	public static function review_url( $answer ) {
+		return wp_nonce_url( add_query_arg( array( 'action' => 'securelite_review', 'answer' => $answer ), admin_url( 'admin-post.php' ) ), 'securelite_review' );
+	}
+
+	/**
+	 * Record the answer; "Leave a review" then goes on to WordPress.org.
+	 */
+	public function review_action() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
+		}
+		check_admin_referer( 'securelite_review' );
+		$answer = isset( $_GET['answer'] ) ? sanitize_key( wp_unslash( $_GET['answer'] ) ) : '';
+		update_user_meta( get_current_user_id(), self::REVIEW_META, 'leave' === $answer ? 'left' : 'dismissed' );
+		if ( 'leave' === $answer ) {
+			wp_redirect( self::REVIEW_URL ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- fixed wordpress.org address.
+			exit;
+		}
+		wp_safe_redirect( add_query_arg( array( 'page' => 'securelite-verify' ), admin_url( 'admin.php' ) ) );
+		exit;
 	}
 
 	/**

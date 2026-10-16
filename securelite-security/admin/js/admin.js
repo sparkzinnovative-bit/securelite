@@ -345,18 +345,29 @@
 
 					// More than one thing to turn on: one button for all of them.
 					if ( ( sum.fixable || [] ).length > 1 ) {
-						var all = document.createElement( 'form' );
-						all.method = 'post';
-						all.action = Sim.post;
-						all.className = 'sl-sim-fixall sl-no-print';
-						all.innerHTML =
+						var fixAllForm = document.createElement( 'form' );
+						fixAllForm.method = 'post';
+						fixAllForm.action = Sim.post;
+						fixAllForm.className = 'sl-sim-fixall sl-no-print';
+						fixAllForm.innerHTML =
 							'<input type="hidden" name="action" value="securelite_verify_fix" />' +
 							'<input type="hidden" name="check" value="all" />' +
 							'<input type="hidden" name="_wpnonce" value="' + esc( Sim.fixNonce ) + '" />' +
 							'<span>' + esc( fmt( t.fixAllNote, sum.fixable.length ) ) + '</span> ' +
 							'<button type="submit" class="button button-primary">' + esc( t.fixAll ) + '</button>';
 						var barEl = panel.querySelector( '.sl-sim-bar' );
-						barEl.parentNode.insertBefore( all, barEl.nextSibling );
+						barEl.parentNode.insertBefore( fixAllForm, barEl.nextSibling );
+					}
+
+					// One quiet review request, only after a run where every attack was
+					// blocked, and only if this person has not answered it before.
+					if ( Sim.review && all ) {
+						var ask = document.createElement( 'p' );
+						ask.className = 'sl-help-line sl-review-ask sl-no-print';
+						ask.innerHTML = esc( t.reviewAsk ) + ' ' +
+							'<a href="' + esc( Sim.review.leave ) + '" target="_blank" rel="noopener noreferrer" data-sl-review-answer>' + esc( t.reviewLeave ) + '</a> &middot; ' +
+							'<a href="' + esc( Sim.review.dismiss ) + '">' + esc( t.reviewLater ) + '</a>';
+						live.appendChild( ask );
 					}
 
 					var actions = document.createElement( 'div' );
@@ -402,6 +413,16 @@
 			}
 		} );
 	}
+
+	document.addEventListener( 'click', function ( event ) {
+		var a = event.target && event.target.closest ? event.target.closest( '[data-sl-review-answer]' ) : null;
+		if ( a ) {
+			var line = a.closest( '.sl-review-ask' );
+			if ( line ) {
+				setTimeout( function () { line.hidden = true; }, 0 );
+			}
+		}
+	} );
 
 	if ( Sim && window.fetch && window.Promise ) {
 		document.addEventListener( 'submit', function ( event ) {
