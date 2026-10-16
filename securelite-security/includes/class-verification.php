@@ -643,9 +643,27 @@ class Verification {
 	private function fw_probe( $key, $label, $url, $token, $method = 'GET', $args = array() ) {
 		// A fresh address every run, so no page cache or CDN can answer with a
 		// response it stored on an earlier run (results that flip between runs).
-		$url            = add_query_arg( 'sl_nc', strtolower( wp_generate_password( 10, false ) ), $url );
+		$nc             = strtolower( wp_generate_password( 10, false ) );
+		$url            = add_query_arg( 'sl_nc', $nc, $url );
 		$args['method'] = $method;
 		$res            = $this->probe( $url, $token, $args );
+
+		// Some sites redirect the request first (http to https, www to bare
+		// domain, or another plugin's redirect) before the firewall sees it. An
+		// attacker's request would follow that redirect with the attack still in
+		// it, so follow it the same way (twice at most) and judge where it lands.
+		$hops = 0;
+		while ( $hops < 2 && ! is_wp_error( $res ) && in_array( (int) wp_remote_retrieve_response_code( $res ), array( 301, 302, 303, 307, 308 ), true ) ) {
+			$loc = (string) wp_remote_retrieve_header( $res, 'location' );
+			if ( '' === $loc || false === strpos( $loc, $nc ) ) {
+				break; // Redirected somewhere that dropped the attack.
+			}
+			if ( 0 === strpos( $loc, '/' ) ) {
+				$loc = home_url( $loc );
+			}
+			$res = $this->probe( $loc, $token, $args );
+			++$hops;
+		}
 		$upstream       = self::upstream_outcome( $res );
 		if ( $upstream ) {
 			return $this->upstream_result( $key, $label, $upstream );
@@ -659,6 +677,19 @@ class Verification {
 		}
 		if ( 'monitor' === securelite_setting( 'firewall_mode', 'monitor' ) ) {
 			return $this->result( $key, $label, 'not_enabled', __( 'Firewall is in Monitor mode (logs only). Switch to Block to enforce.', 'securelite-security' ) );
+		}
+		if ( $code >= 300 && $code < 400 ) {
+			return $this->result(
+				$key,
+				$label,
+				'error',
+				sprintf(
+					/* translators: 1: HTTP status code, 2: where it redirected to */
+					__( 'Could not test: the site redirected the test request (HTTP %1$d to %2$s) and dropped the attack from the address, so SecureLite\'s firewall never saw it. Usually another plugin or a redirect rule on the site. Run again; if it repeats, that redirect is answering first.', 'securelite-security' ),
+					$code,
+					esc_url_raw( (string) wp_remote_retrieve_header( $res, 'location' ) )
+				)
+			);
 		}
 		return $this->result( $key, $label, 'failed', sprintf( /* translators: %d: HTTP code */ __( 'Not blocked (HTTP %d).', 'securelite-security' ), $code ) );
 	}
