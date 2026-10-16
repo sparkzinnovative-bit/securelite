@@ -641,6 +641,9 @@ class Verification {
 	 * Firewall-style test: expects a 403.
 	 */
 	private function fw_probe( $key, $label, $url, $token, $method = 'GET', $args = array() ) {
+		// A fresh address every run, so no page cache or CDN can answer with a
+		// response it stored on an earlier run (results that flip between runs).
+		$url            = add_query_arg( 'sl_nc', strtolower( wp_generate_password( 10, false ) ), $url );
 		$args['method'] = $method;
 		$res            = $this->probe( $url, $token, $args );
 		$upstream       = self::upstream_outcome( $res );
@@ -1168,6 +1171,26 @@ class Verification {
 					$code
 				)
 			);
+		}
+
+		if ( $rule && $wordpress ) {
+			// The rule is in the file, but the request for the missing test file
+			// was handed to WordPress. LiteSpeed (Hostinger and many other hosts)
+			// sends requests for missing files to WordPress before it applies the
+			// uploads rule, so this read-only test cannot tell whether the rule
+			// would stop a real file. Say so, and how to check by hand.
+			$r = $this->result(
+				$key,
+				$label,
+				'error',
+				sprintf(
+					/* translators: %s: uploads folder */
+					__( 'Could not confirm. The rule refusing PHP is in %s, but the test request there was answered by WordPress, and this test never creates a PHP file, so it cannot tell whether the rule would stop a real one. Some servers, LiteSpeed in particular, pass requests for missing files to WordPress before applying the rule. To check by hand: upload a file named test.php containing <?php echo "RAN"; to that folder and open it in your browser. "RAN" means PHP runs there; "403 Forbidden" means the rule works. Delete the file afterwards.', 'securelite-security' ),
+					$where
+				)
+			);
+			$r['rule_present'] = true;
+			return $r;
 		}
 
 		if ( $rule ) {
