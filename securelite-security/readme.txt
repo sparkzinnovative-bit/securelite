@@ -1,4 +1,4 @@
-=== SecureLite Security ===
+=== SecureLite Security – Firewall, Malware Scanner & Attack Simulation ===
 Contributors: naveenfriendly
 Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
@@ -8,9 +8,11 @@ Stable tag: 0.2.17
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Firewall, malware scanning, login hardening and 2FA, with a one-click simulation that proves each protection actually blocks a real attack.
+Free firewall, malware scanner, limit login attempts, 2FA and hide login, plus an attack simulation that proves each protection works.
 
 == Description ==
+
+SecureLite Security is a free WordPress security plugin: a firewall, a malware scanner, brute force protection that limits login attempts, two-factor authentication (2FA) and hide login. It also does one thing other security plugins don't: it attacks your own site to prove each of those protections works.
 
 Most security plugins give you a list of switches and leave you hoping they work. SecureLite adds a button that finds out.
 
@@ -20,18 +22,29 @@ It is built to run on a live site. The attacks run inside WordPress, not over th
 
 Everything runs on your site. There is no reverse proxy in front of your domain, so your caching, your CDN and your visitors' real IP addresses all keep working exactly as they did.
 
+= Why you can trust it =
+
+SecureLite is new, so it has no years of reputation to point to. Here is what you can check for yourself instead:
+
+* **Proof, not promises.** Attack Simulation shows you what each protection actually blocks on your own site, and says so plainly when one doesn't. Nothing is hidden to sell you a fix, and it never tells you your site is "secure", only which checks passed.
+* **Built not to lock you out.** Two-factor can't switch on until a code from your app has worked, and comes with recovery codes. A new login URL is tested before it is kept. Knowing your username isn't enough to lock you out of your own account. Three ways back in are written down before you ever need them.
+* **Nothing about your site leaves your server.** No account, no licence key, no telemetry. The one outbound request, to WordPress.org for official file checksums, is listed under External Services.
+* **Every feature is free, for good.** No upgrade nags in your dashboard, and nothing in the plugin will ever move behind a paywall.
+* **Clean to remove.** Deactivate it and the lines it added to wp-config.php are given back; delete it and every table and setting goes with it.
+* **People you can reach.** Built by PixelGravitas. Support questions are answered in the forum by the people who write the code, and every changelog entry says exactly what changed and why.
+
 = Protection =
 
 * **Firewall** — inspects query strings, POST bodies, cookies, URLs and user agents for SQL injection, XSS, directory traversal and known scanner tools. Monitor mode first, then block when you're confident. Editors and authors can save a post that explains `javascript:` links or quotes an `onclick=` attribute without the firewall refusing it.
 * **Malicious upload blocking** — a virtual patch for the executable-upload vulnerability class, including PHP disguised with an image extension.
-* **Brute-force lockout** — persistent per-IP and per-username, surviving cache flushes. Addresses that keep coming back are locked for longer each time, up to 24 hours. Guesses at "admin" count double. Login errors never disclose whether a username exists. A locked username still opens for the right password, so nobody can lock you out of your own account by knowing your login name.
-* **Two-factor authentication** — scan a QR code with any authenticator app (TOTP, RFC 6238). The QR code is drawn on your own server, so your key never leaves it. You cannot switch it on until you have entered a code your app actually produced, each code signs you in only once, and ten single-use recovery codes are issued at the same time.
-* **Hidden login URL** — serve wp-login.php at a secret slug and 404 the default. The new address is tested before it is kept, and emailed to you.
-* **Malware and injection scanning** — every WordPress core file is compared with the official release, so a web shell dropped into wp-includes or the site root, or a changed core file, is reported as Critical with certainty. PHP, JavaScript and HTML elsewhere get signature and heuristic scanning for backdoors, web shells and packed payloads, and matches in wordpress.org plugins are checked against the official release so unmodified library code is not reported as malware. The database is scanned for injected fake-captcha and redirect scripts that a file scanner would never find.
+* **Brute force protection (limit login attempts)** — persistent per-IP and per-username lockout, surviving cache flushes. Addresses that keep coming back are locked for longer each time, up to 24 hours. Guesses at "admin" count double. Login errors never disclose whether a username exists. A locked username still opens for the right password, so nobody can lock you out of your own account by knowing your login name.
+* **Two-factor authentication (2FA)** — scan a QR code with any authenticator app (TOTP, RFC 6238). The QR code is drawn on your own server, so your key never leaves it. You cannot switch it on until you have entered a code your app actually produced, each code signs you in only once, and ten single-use recovery codes are issued at the same time.
+* **Hide login (change the login URL)** — move wp-login.php to a secret address and return 404 at the old one. The new address is tested before it is kept, and emailed to you.
+* **Malware scanner** — every WordPress core file is compared with the official release, so a web shell dropped into wp-includes or the site root, or a changed core file, is reported as Critical with certainty. PHP, JavaScript and HTML elsewhere get signature and heuristic scanning for backdoors, web shells and packed payloads, and matches in wordpress.org plugins are checked against the official release so unmodified library code is not reported as malware. The database is scanned for injected fake-captcha and redirect scripts that a file scanner would never find.
 * **File-integrity monitoring** — event-driven, with a lightweight sweep over the paths attackers actually touch: wp-config.php, .htaccess, mu-plugins, dropins, theme functions.php, and any PHP appearing in uploads.
 * **Rate limiting** — caps requests per IP before the page renders, with a tighter budget for unauthenticated admin-ajax.
 * **Uploads PHP check** — the exact rule, for Apache/LiteSpeed (.htaccess) or nginx, that stops PHP executing in your uploads folder, and an Attack Simulation check that confirms your server enforces it. SecureLite never edits .htaccess or any other server configuration file itself.
-* **Posture scoring** — a local security score with prioritized findings and one-click fixes.
+* **Security score** — a local security scanner for your settings, with prioritized findings and one-click fixes.
 * **Notifications** — a daily summary and two immediate alerts, sent by your own site. Never one email per blocked request.
 * **Post-hack recovery** — log everyone out, regenerate salts, reset passwords, rename the user 1 account.
 * **Trusted IPs** — exempt your own address or office range from the lockout and rate limiter, so you can't shut yourself out.
@@ -71,6 +84,16 @@ A PHP plugin cannot stop a volumetric DDoS, and SecureLite does not claim to. Fo
 The firewall starts in Monitor mode so you can watch what it would have blocked before enforcing.
 
 == Frequently Asked Questions ==
+
+= How is SecureLite different from other WordPress security plugins? =
+
+The core protection is what you would expect from a good free security plugin: a firewall, a malware scanner, brute force protection, two-factor authentication and hide login.
+
+What is different is how you know it works. Attack Simulation runs thirteen real attacks against your own site and shows, check by check, what was blocked, what is switched off and what failed, with one-click fixes. It runs inside WordPress, so it is safe on a live site and leaves nothing behind.
+
+It is also deliberately quiet and private: no account or licence key, no upgrade nags, nothing about your site sent anywhere, and safeguards so you can't lock yourself out.
+
+What it does not do: there is no live threat-intelligence feed (its signatures are updated with each release), and a PHP plugin cannot stop a large DDoS attack. For that, put Cloudflare or your host's firewall in front of the site. SecureLite works alongside both.
 
 = I'm locked out of my own site. How do I get back in? =
 
@@ -169,10 +192,10 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Screenshots ==
 
-1. Security Verification — thirteen real attacks run against SecureLite's protections, with an honest pass, not-enabled or failed result for each, and a printable report.
-2. Dashboard — posture score, recent firewall blocks, and current malware scan findings.
+1. Attack Simulation — thirteen real attacks run against SecureLite's protections, with an honest pass, not-enabled or failed result for each, and a printable report.
+2. Dashboard — security score, recent firewall blocks, and current malware scanner findings.
 3. Firewall — blocked requests with the rule that matched and the parameter it matched on.
-4. Login protection — lockout thresholds, two-factor, hidden login URL and trusted IPs.
+4. Login protection — limit login attempts, two-factor (2FA), hide login URL and trusted IPs.
 5. Recovery — log out all sessions, regenerate salts, reset passwords, rename the user 1 account.
 
 == Changelog ==
