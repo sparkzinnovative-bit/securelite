@@ -19,3 +19,7 @@ wp-config.php
 # NOTE: securelite-test.php is deliberately NOT ignored. It is the black-box
 # test harness and belongs in history — exclude it when building the release
 # zip instead, not from version control.
+
+# Local build output, snapshots and patches. Release zips live here; none of it
+# belongs in history. Built by securelite-security/build.php.
+securelite-security/dist/
