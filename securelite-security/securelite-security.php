@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name:       SecureLite Security
- * Description:       Firewall, malware scanning, login hardening and 2FA — with a one-click simulation that proves each protection actually blocks a real attack. Runs entirely on your site; makes no outbound connections.
- * Version:           0.2.17
+ * Plugin Name:       SecureLite Security – Firewall, Malware Scanner & Attack Simulation
+ * Description:       Free firewall, malware scanner, limit login attempts, 2FA and hide login, plus an attack simulation that proves each protection works. Runs on your own site; nothing about your site is sent anywhere.
+ * Version:           0.2.18
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            SecureLite
@@ -50,7 +50,7 @@ function securelite_requirements_notice() {
 	echo '</p></div>';
 }
 
-define( 'SECURELITE_VERSION', '0.2.17' );
+define( 'SECURELITE_VERSION', '0.2.18' );
 define( 'SECURELITE_FILE', __FILE__ );
 define( 'SECURELITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECURELITE_URL', plugin_dir_url( __FILE__ ) );
