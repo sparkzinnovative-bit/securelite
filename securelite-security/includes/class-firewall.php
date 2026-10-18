@@ -166,42 +166,107 @@ class Firewall {
 			return false;
 		}
 
+		$files = $_FILES;
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+		foreach ( $this->collect_files( $files ) as $f ) {
+			// Content sniff reads only a real upload's first 4 KB.
+			$head = '';
+			$tmp  = isset( $f['tmp_name'] ) ? (string) $f['tmp_name'] : '';
+			if ( '' !== $tmp && is_uploaded_file( $tmp ) && is_readable( $tmp ) ) {
+				$read = @file_get_contents( $tmp, false, null, 0, 4096 );
+				$head = false === $read ? '' : $read;
+			}
+			$hit = $this->check_file( (string) $f['name'], $head );
+			if ( $hit ) {
+				return $hit;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Judge one uploaded file by its name and first bytes. The same rule for a
+	 * real upload and for Attack Simulation, which hands it a name and content
+	 * held in memory — no file is ever written.
+	 *
+	 * @param string $filename Client-supplied file name.
+	 * @param string $head     First bytes of the file (up to 4 KB).
+	 * @return array|false
+	 */
+	public function check_file( $filename, $head = '' ) {
 		$danger = array(
 			'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'pht', 'phps',
 			'phar', 'shtml', 'cgi', 'pl', 'asp', 'aspx', 'jsp', 'jspx', 'htaccess',
 			'exe', 'sh',
 		);
 
-		$files = $_FILES;
-		// phpcs:enable WordPress.Security.NonceVerification.Missing
-		foreach ( $this->collect_files( $files ) as $f ) {
-			$name = strtolower( (string) $f['name'] );
-			if ( '' === $name ) {
-				continue;
-			}
+		$name = strtolower( (string) $filename );
+		if ( '' === $name ) {
+			return false;
+		}
 
-			// Any dotted segment matching a dangerous type (catches shell.php,
-			// shell.php.jpg, shell.pHp, etc.).
-			$parts = explode( '.', $name );
-			array_shift( $parts );
-			foreach ( $parts as $ext ) {
-				if ( in_array( $ext, $danger, true ) ) {
-					return $this->hit( 'upload_executable', 'upload:' . $f['name'], $f['name'] );
-				}
-			}
-
-			// Content sniff: a PHP opening tag in the uploaded bytes, whatever
-			// the extension claims to be.
-			$tmp = isset( $f['tmp_name'] ) ? (string) $f['tmp_name'] : '';
-			if ( '' !== $tmp && is_uploaded_file( $tmp ) && is_readable( $tmp ) ) {
-				$head = @file_get_contents( $tmp, false, null, 0, 4096 );
-				if ( false !== $head && preg_match( '/<\?php|<\?=|<\?\s|<script\s+language\s*=\s*[\'"]?php/i', $head ) ) {
-					return $this->hit( 'upload_php_content', 'upload:' . $f['name'], $f['name'] );
-				}
+		// Any dotted segment matching a dangerous type (catches shell.php,
+		// shell.php.jpg, shell.pHp, etc.).
+		$parts = explode( '.', $name );
+		array_shift( $parts );
+		foreach ( $parts as $ext ) {
+			if ( in_array( $ext, $danger, true ) ) {
+				return $this->hit( 'upload_executable', 'upload:' . $filename, $filename );
 			}
 		}
 
+		// Content sniff: a PHP opening tag in the uploaded bytes, whatever the
+		// extension claims to be.
+		$head = substr( (string) $head, 0, 4096 );
+		if ( '' !== $head && preg_match( '/<\?php|<\?=|<\?\s|<script\s+language\s*=\s*[\'"]?php/i', $head ) ) {
+			return $this->hit( 'upload_php_content', 'upload:' . $filename, $filename );
+		}
 		return false;
+	}
+
+	/**
+	 * Attack Simulation: what this firewall would do with a request, worked out
+	 * without the request ever being sent.
+	 *
+	 * Runs the same signature matching and upload rule as inspect(), on values
+	 * passed in rather than read from this request, and judges them as an
+	 * anonymous visitor (inspect() exempts administrators, and the simulation
+	 * runs inside an administrator's request). Records nothing, logs nothing,
+	 * sends nothing, and never exits.
+	 *
+	 * @param array $req {
+	 *     @type string $ua     User-Agent.
+	 *     @type string $uri    Request URI.
+	 *     @type array  $query  Query-string values.
+	 *     @type array  $body   POST values.
+	 *     @type array  $cookie Cookies.
+	 *     @type array  $files  List of [ name, head ] pairs.
+	 * }
+	 * @return array{action:string,hit:array|false} action is block | log | allow.
+	 */
+	public function evaluate( array $req ) {
+		foreach ( (array) ( isset( $req['files'] ) ? $req['files'] : array() ) as $f ) {
+			$hit = $this->check_file( isset( $f[0] ) ? (string) $f[0] : '', isset( $f[1] ) ? (string) $f[1] : '' );
+			if ( $hit ) {
+				return array( 'action' => 'block', 'hit' => $hit ); // The upload patch blocks in every mode.
+			}
+		}
+
+		$hit = $this->match_request(
+			isset( $req['ua'] ) ? (string) $req['ua'] : '',
+			isset( $req['uri'] ) ? (string) $req['uri'] : '/',
+			array(
+				'query'  => isset( $req['query'] ) ? (array) $req['query'] : array(),
+				'body'   => isset( $req['body'] ) ? (array) $req['body'] : array(),
+				'cookie' => isset( $req['cookie'] ) ? (array) $req['cookie'] : array(),
+			)
+		);
+		if ( ! $hit ) {
+			return array( 'action' => 'allow', 'hit' => false );
+		}
+		$blocking = ( 'block' === securelite_setting( 'firewall_mode', 'monitor' ) );
+		return array( 'action' => $blocking ? 'block' : 'log', 'hit' => $hit );
 	}
 
 	/**
@@ -299,21 +364,45 @@ class Firewall {
 	 * @return array|false
 	 */
 	private function scan() {
-		$sigs = $this->signatures();
-
-		// 1. User-agent against the bad-tool list.
 		// Raw on purpose: the WAF must see exactly what an attacker sent. Values
 		// are only matched here; anything recorded goes through hit(), which
 		// sanitizes before storage.
 		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+		$ua  = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		// A firewall inspects every request before any handler runs, so there is
+		// no nonce to verify here — this code only reads, it never acts on the input.
+		$sources = array(
+			'query'  => isset( $_GET ) ? $_GET : array(),      // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			'body'   => isset( $_POST ) ? $_POST : array(),     // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			'cookie' => isset( $_COOKIE ) ? $_COOKIE : array(),
+		);
+		if ( $this->is_content_editor_request() ) {
+			unset( $sources['body'] );
+		}
+		return $this->match_request( $ua, $uri, $sources );
+	}
+
+	/**
+	 * Match a request's parts against the signature sets; return the first hit.
+	 * Shared by inspect() and Attack Simulation's evaluate().
+	 *
+	 * @param string $ua      User-Agent.
+	 * @param string $uri     Request URI.
+	 * @param array  $sources where => values (query, body, cookie).
+	 * @return array|false
+	 */
+	private function match_request( $ua, $uri, $sources ) {
+		$sigs = $this->signatures();
+
+		// 1. User-agent against the bad-tool list.
 		if ( '' !== $ua && preg_match( $this->bad_ua_pattern(), $ua ) ) {
 			return $this->hit( 'bad_bot', 'user-agent', $ua );
 		}
 
 		// 2. The request URI (raw + decoded).
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
-		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		foreach ( $this->candidates( $uri ) as $cand ) {
 			foreach ( $sigs as $cat => $patterns ) {
 				foreach ( $patterns as $rx ) {
@@ -324,17 +413,7 @@ class Firewall {
 			}
 		}
 
-		// 3. GET / POST / COOKIE values (flattened). A firewall inspects every
-		// request before any handler runs, so there is no nonce to verify here —
-		// this code only reads, it never acts on the input.
-		$sources = array(
-			'query'  => isset( $_GET ) ? $_GET : array(),      // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			'body'   => isset( $_POST ) ? $_POST : array(),     // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			'cookie' => isset( $_COOKIE ) ? $_COOKIE : array(),
-		);
-		if ( $this->is_content_editor_request() ) {
-			unset( $sources['body'] );
-		}
+		// 3. GET / POST / COOKIE values (flattened).
 		foreach ( $sources as $where => $bag ) {
 			foreach ( $this->flatten( $bag ) as $param => $value ) {
 				foreach ( $this->candidates( $value ) as $cand ) {

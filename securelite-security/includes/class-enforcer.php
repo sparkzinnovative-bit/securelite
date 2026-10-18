@@ -452,18 +452,6 @@ class Enforcer {
 			return;
 		}
 
-		// Attack Simulation's own brute-force probe: remember which address it
-		// came from, so the cleanup can lift exactly that lock. Loopback requests
-		// can arrive from the server's public address, not only 127.0.0.1.
-		if ( class_exists( 'SecureLite\\Verification' ) && Verification::is_selftest_request() ) {
-			$seen = State::get( 'selftest_ips', array() );
-			$seen = is_array( $seen ) ? $seen : array();
-			if ( ! in_array( $ip, $seen, true ) ) {
-				$seen[] = $ip;
-				State::set( 'selftest_ips', array_slice( $seen, -5 ) );
-			}
-		}
-
 		// "admin"/"administrator" guesses count double — classic bot behavior.
 		$weight = in_array( strtolower( (string) $username ), array( 'admin', 'administrator' ), true ) ? 2 : 1;
 
@@ -720,11 +708,23 @@ class Enforcer {
 		if ( is_admin() ) {
 			return;
 		}
-		if ( isset( $_REQUEST['author'] ) && is_numeric( sanitize_text_field( wp_unslash( $_REQUEST['author'] ) ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only check on a public query var.
+		if ( self::is_enum_query( $_REQUEST ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only check on a public query var.
 			Queue::add( 'user_enum_blocked', array(), 1 );
 			wp_safe_redirect( home_url(), 302 );
 			exit;
 		}
+	}
+
+	/**
+	 * Is this request asking for an author archive by number (?author=N), the
+	 * classic way to read usernames off a site? Shared by the front-end check
+	 * and by Attack Simulation, which asks it about a request it never sends.
+	 *
+	 * @param array $request Request values ($_REQUEST, or a simulated set).
+	 * @return bool
+	 */
+	public static function is_enum_query( $request ) {
+		return isset( $request['author'] ) && is_numeric( sanitize_text_field( wp_unslash( $request['author'] ) ) );
 	}
 
 	/**

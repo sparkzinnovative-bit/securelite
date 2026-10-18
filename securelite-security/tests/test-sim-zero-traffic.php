@@ -1,0 +1,356 @@
+<?php
+/**
+ * Attack Simulation on a live site: no attack traffic, no residue (0.2.17).
+ *
+ * The simulation used to fire its attacks at the site over loopback HTTP, so a
+ * host firewall (Imunify360, ModSecurity, LiteSpeed) or another security plugin
+ * could see them and react — ban the server's own address, email the owner,
+ * flag the account. It now runs every attack against SecureLite's real code
+ * inside WordPress. These tests hold the promises that make it safe to run on a
+ * production site, which docs/attack-simulation-safety.md publishes:
+ *
+ *  1. A full run sends no attack and no login over the network. The only
+ *     requests left are plain GETs for files, and every one of them is a
+ *     request SecureLite's own firewall, in Block mode, would let through.
+ *  2. Each attack check still gives an honest verdict from the real rules:
+ *     passed when it would be refused, not enabled when off or monitoring,
+ *     failed when it is on but not attached to the site's requests.
+ *  3. The brute-force step leaves nothing behind — even when it dies halfway —
+ *     and logs nothing. The leftover sweep can never lift a real lockout.
+ *
+ * Loads the real Verification, Firewall, Enforcer, Queue and helpers.
+ * Plain PHP, no WordPress. Run: php tests/test-sim-zero-traffic.php
+ */
+namespace {
+	$root = sys_get_temp_dir() . '/sl-sim-' . getmypid() . '/';
+	@mkdir( $root, 0777, true );
+	define( 'ABSPATH', $root );
+	define( 'MINUTE_IN_SECONDS', 60 );
+	define( 'HOUR_IN_SECONDS', 3600 );
+	define( 'DAY_IN_SECONDS', 86400 );
+	define( 'SECURELITE_DIR', __DIR__ . '/../' );
+
+	$GLOBALS['opts']      = array();
+	$GLOBALS['state']     = array();
+	$GLOBALS['wp_filter'] = array();
+	$GLOBALS['requests']  = array();
+	$GLOBALS['transient'] = array();
+	$GLOBALS['caps']      = array( 'manage_options' ); // the run happens inside an admin's request
+	$_SERVER['REMOTE_ADDR'] = '203.0.113.7';            // the administrator running it
+
+	function get_option( $k, $d = false ) { return 'securelite_settings' === $k ? $GLOBALS['opts'] : $d; }
+	function wp_unslash( $v ) { return $v; }
+	function sanitize_text_field( $s ) { return trim( (string) $s ); }
+	function sanitize_key( $s ) { return strtolower( preg_replace( '/[^a-z0-9_\-]/i', '', (string) $s ) ); }
+	function sanitize_user( $u ) { return (string) $u; }
+	function __( $s, $d = null ) { return $s; }
+	function _n( $s, $p, $n, $d = null ) { return 1 === (int) $n ? $s : $p; }
+	function esc_html__( $s, $d = null ) { return $s; }
+	function esc_url( $u ) { return (string) $u; }
+	function esc_url_raw( $u ) { return (string) $u; }
+	function is_wp_error( $t ) { return $t instanceof WP_Error; }
+	function current_user_can( $c ) { return in_array( $c, $GLOBALS['caps'], true ); }
+	function is_admin() { return true; }
+	function wp_get_current_user() { return (object) array( 'ID' => 1, 'roles' => array( 'administrator' ) ); }
+	function trailingslashit( $s ) { return rtrim( (string) $s, '/\\' ) . '/'; }
+	function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
+	function home_url( $p = '' ) { return 'https://example.com' . ( '' === $p ? '' : '/' . ltrim( $p, '/' ) ); }
+	function site_url( $p = '' ) { return home_url( $p ); }
+	function admin_url( $p = '' ) { return 'https://example.com/wp-admin/' . $p; }
+	function wp_login_url() { return 'https://example.com/wp-login.php'; }
+	function rest_get_url_prefix() { return 'wp-json'; }
+	function add_query_arg( $k, $v, $u ) { return $u . ( false === strpos( $u, '?' ) ? '?' : '&' ) . rawurlencode( $k ) . '=' . rawurlencode( $v ); }
+	function wp_generate_password( $n = 12, $s = true ) { return substr( str_repeat( 'abc123XYZ9', 5 ), 0, $n ); }
+	function wp_get_upload_dir() { return array( 'error' => false, 'basedir' => ABSPATH . 'wp-content/uploads', 'baseurl' => 'https://example.com/wp-content/uploads' ); }
+	function get_transient( $k ) { return isset( $GLOBALS['transient'][ $k ] ) ? $GLOBALS['transient'][ $k ] : false; }
+	function set_transient( $k, $v, $t = 0 ) { $GLOBALS['transient'][ $k ] = $v; return true; }
+	function delete_transient( $k ) { unset( $GLOBALS['transient'][ $k ] ); return true; }
+	function wp_parse_args( $a, $d = array() ) { return array_merge( $d, (array) $a ); }
+	function __return_false() { return false; }
+	function __return_true() { return true; }
+
+	// Hooks, stored the way WordPress stores them, so Verification::find_callback()
+	// reads the same shape it reads on a real site.
+	function add_filter( $tag, $cb, $prio = 10, $args = 1 ) {
+		foreach ( (array) ( $GLOBALS['wp_filter'][ $tag ][ $prio ] ?? array() ) as $e ) {
+			if ( $e['function'] === $cb ) { return true; }
+		}
+		$GLOBALS['wp_filter'][ $tag ][ $prio ][] = array( 'function' => $cb, 'accepted_args' => $args );
+		ksort( $GLOBALS['wp_filter'][ $tag ] );
+		return true;
+	}
+	function add_action( $tag, $cb, $prio = 10, $args = 1 ) { return add_filter( $tag, $cb, $prio, $args ); }
+	function has_filter( $tag, $cb ) {
+		foreach ( (array) ( $GLOBALS['wp_filter'][ $tag ] ?? array() ) as $prio => $list ) {
+			foreach ( $list as $e ) { if ( $e['function'] === $cb ) { return $prio; } }
+		}
+		return false;
+	}
+	function remove_filter( $tag, $cb, $prio = 10 ) {
+		foreach ( (array) ( $GLOBALS['wp_filter'][ $tag ][ $prio ] ?? array() ) as $i => $e ) {
+			if ( $e['function'] === $cb ) { unset( $GLOBALS['wp_filter'][ $tag ][ $prio ][ $i ] ); return true; }
+		}
+		return false;
+	}
+	function remove_action( $tag, $cb, $prio = 10 ) { return remove_filter( $tag, $cb, $prio ); }
+	function apply_filters( $tag, $value ) {
+		foreach ( (array) ( $GLOBALS['wp_filter'][ $tag ] ?? array() ) as $list ) {
+			foreach ( $list as $e ) { $value = call_user_func( $e['function'], $value ); }
+		}
+		return $value;
+	}
+	function do_action() { $GLOBALS['actions'] = ( $GLOBALS['actions'] ?? 0 ) + 1; }
+
+	// The network. Every request the run makes is recorded here.
+	function wp_remote_request( $url, $args = array() ) {
+		$GLOBALS['requests'][] = array( 'url' => $url, 'args' => $args );
+		$php = (bool) preg_match( '/\.php$/', (string) wp_parse_url( $url, PHP_URL_PATH ) );
+		return array(
+			'response' => array( 'code' => $php ? 403 : 404 ),
+			'headers'  => array(),
+			'body'     => '',
+		);
+	}
+	function wp_remote_retrieve_response_code( $r ) { return $r['response']['code']; }
+	function wp_remote_retrieve_header( $r, $h ) { return $r['headers'][ strtolower( $h ) ] ?? ''; }
+	function wp_remote_retrieve_body( $r ) { return $r['body']; }
+
+	// A database that records whether anything tried to write to the log.
+	class Wpdb_Spy {
+		public $prefix = 'wp_';
+		public $calls  = 0;
+		public function __call( $m, $a ) { $this->calls++; return null; }
+	}
+	$GLOBALS['wpdb'] = new Wpdb_Spy();
+
+	class WP_Error {
+		private $codes = array(); public $message = '';
+		public function __construct( $c = '', $m = '' ) { if ( '' !== $c ) { $this->codes[] = $c; } $this->message = $m; }
+		public function get_error_codes() { return $this->codes; }
+		public function get_error_message() { return $this->message; }
+	}
+	class WP_User { public $ID; public function __construct( $id = 0 ) { $this->ID = $id; } }
+}
+
+namespace SecureLite {
+	class State {
+		public static function get( $k, $d = null ) { return isset( $GLOBALS['state'][ $k ] ) ? $GLOBALS['state'][ $k ] : $d; }
+		public static function set( $k, $v ) { $GLOBALS['state'][ $k ] = $v; }
+		public static function delete( $k ) { unset( $GLOBALS['state'][ $k ] ); }
+	}
+	class Paths {
+		public static function wordpress() { return ABSPATH; }
+		public static function home() { return ABSPATH; }
+		public static function uploads() { return ABSPATH . 'wp-content/uploads/'; }
+		public static function relative( $p ) { return 'wp-content/uploads/'; }
+	}
+	class Hardening { public function is_protected() { return false; } }
+	class Malware_Scanner {
+		public function is_scannable_path( $p ) { return true; }
+		public function scan_content( $b, $e ) { return array( 'severity' => 2 ); }
+	}
+	class Support { public function contact() { return null; } }
+}
+
+namespace {
+	require __DIR__ . '/../includes/helpers.php';
+	require __DIR__ . '/../includes/class-queue.php';
+	require __DIR__ . '/../includes/class-firewall.php';
+	require __DIR__ . '/../includes/class-enforcer.php';
+	require __DIR__ . '/../includes/class-verification.php';
+
+	set_error_handler( function ( $no, $msg, $file, $line ) { global $fail; $fail++; echo "  FAIL  PHP warning: $msg ($file:$line)\n"; return true; } );
+	$pass = 0; $fail = 0;
+	function ok( $c, $l ) { global $pass, $fail; if ( $c ) { $pass++; echo "  PASS  $l\n"; } else { $fail++; echo "  FAIL  $l\n"; } }
+
+	/** Boot the protections the way Plugin::boot() does for these settings. */
+	function boot( $opts ) {
+		$GLOBALS['opts']      = $opts;
+		$GLOBALS['wp_filter'] = array();
+		// Core's own password checks, which the lockout test stands in for.
+		add_filter( 'authenticate', 'wp_authenticate_username_password', 20, 3 );
+		add_filter( 'authenticate', 'wp_authenticate_email_password', 20, 3 );
+		if ( ! empty( $opts['login_protection'] ) ) { ( new SecureLite\Enforcer() )->hooks(); }
+		if ( ! empty( $opts['firewall'] ) ) { ( new SecureLite\Firewall() )->hooks(); }
+	}
+	$all_on = array(
+		'enabled'           => 1,
+		'firewall'          => 1,
+		'firewall_mode'     => 'block',
+		'login_protection'  => 1,
+		'disable_user_enum' => 1,
+		'block_xmlrpc'      => 1,
+		'malware_scan'      => 1,
+		'max_attempts'      => 5,
+		'lockout_minutes'   => 15,
+		'allowlist_ips'     => '',
+	);
+
+	$v     = new SecureLite\Verification();
+	$check = new ReflectionMethod( $v, 'run_check' );
+	$check->setAccessible( true );
+	$run = function ( $key, $base = 'https://example.com/' ) use ( $v, $check ) {
+		return $check->invoke( $v, $key, 'tok3n-for-this-run-0123456789abc', $base );
+	};
+	$attack_keys = array( 'sqli', 'xss', 'lfi', 'user_enum', 'bruteforce', 'upload_malicious', 'upload_executable', 'xmlrpc', 'bot', 'scanner' );
+
+	// ------------------------------------------------------------------ 1
+	echo "\n1. A full run sends no attack and no login\n";
+	boot( $all_on );
+	$GLOBALS['requests'] = array();
+	$results = array();
+	foreach ( array_keys( $v->checks() ) as $key ) {
+		$results[ $key ] = $run( $key );
+	}
+	$attack_requests = array();
+	foreach ( $attack_keys as $key ) {
+		$GLOBALS['requests'] = array();
+		$run( $key );
+		if ( $GLOBALS['requests'] ) { $attack_requests[] = $key; }
+	}
+	// A fresh run that is not handed a base URL must not go looking for one
+	// until a server check needs it: a firewall/login re-test makes no request.
+	$fresh = new SecureLite\Verification();
+	$fcheck = new ReflectionMethod( $fresh, 'run_check' );
+	$fcheck->setAccessible( true );
+	$GLOBALS['requests'] = array();
+	foreach ( $attack_keys as $key ) { $fcheck->invoke( $fresh, $key, 'tok3n-for-this-run-0123456789abc' ); }
+	$base_prop = new ReflectionProperty( $fresh, 'base' );
+	$base_prop->setAccessible( true );
+	ok( ! $GLOBALS['requests'] && null === $base_prop->getValue( $fresh ), 'a run that only re-tests attack checks never asks the server anything, not even for the home page' );
+	$fcheck->invoke( $fresh, 'uploads_exec', 'tok3n-for-this-run-0123456789abc' );
+	ok( 'https://example.com/' === $base_prop->getValue( $fresh ) && 'https://example.com/' === $GLOBALS['requests'][0]['url'], 'the first server check finds the base URL then, and later steps reuse it' );
+	ok( array() === $attack_requests, 'the ten attack checks make no network request at all' . ( $attack_requests ? ' (sent: ' . implode( ', ', $attack_requests ) . ')' : '' ) );
+
+	$GLOBALS['requests'] = array();
+	foreach ( array_keys( $v->checks() ) as $key ) { $run( $key ); }
+	$fw = new SecureLite\Firewall();
+	$bad = array();
+	foreach ( $GLOBALS['requests'] as $r ) {
+		$method = strtoupper( $r['args']['method'] ?? 'GET' );
+		$parts  = parse_url( $r['url'] );
+		parse_str( $parts['query'] ?? '', $q );
+		$verdict = $fw->evaluate( array( 'uri' => ( $parts['path'] ?? '/' ) . ( isset( $parts['query'] ) ? '?' . $parts['query'] : '' ), 'query' => $q, 'ua' => $r['args']['user-agent'] ?? '' ) );
+		if ( 'GET' !== $method || ! empty( $r['args']['body'] ) || 'allow' !== $verdict['action']
+			|| preg_match( '#/(wp-login\.php|xmlrpc\.php|admin-ajax\.php)#', $r['url'] ) ) {
+			$bad[] = $method . ' ' . $r['url'];
+		}
+	}
+	ok( count( $GLOBALS['requests'] ) <= 2, 'a whole run makes at most two requests (' . count( $GLOBALS['requests'] ) . ' here: the uploads check)' );
+	ok( array() === $bad, 'every request is a plain GET with no body, to no login/XML-RPC/AJAX endpoint, that SecureLite\'s own Block-mode firewall would let through' . ( $bad ? ': ' . implode( '; ', $bad ) : '' ) );
+	$ok_all = true;
+	foreach ( $results as $key => $r ) { if ( 'passed' !== $r['status'] && 'uploads_exec' !== $key ) { $ok_all = false; echo "        $key: {$r['status']} — {$r['detail']}\n"; } }
+	ok( $ok_all, 'with everything on, every attack check passes on the real rules' );
+
+	// ------------------------------------------------------------------ 2
+	echo "\n2. Honest verdicts from the real rules\n";
+	boot( array_merge( $all_on, array( 'firewall_mode' => 'monitor' ) ) );
+	ok( 'not_enabled' === $run( 'sqli' )['status'], 'Monitor mode: SQL injection is "not enabled", not passed' );
+	ok( 'passed' === $run( 'upload_executable' )['status'], 'Monitor mode: the upload virtual patch still blocks (it does in every mode)' );
+
+	boot( array_merge( $all_on, array( 'firewall' => 0 ) ) );
+	ok( 'not_enabled' === $run( 'xss' )['status'], 'firewall off: "not enabled"' );
+
+	boot( $all_on );
+	$GLOBALS['wp_filter']['init'] = array(); // another plugin unhooked the firewall
+	$r = $run( 'lfi' );
+	ok( 'failed' === $r['status'], 'firewall on but unhooked from requests: "failed", not passed' );
+
+	boot( $all_on );
+	foreach ( array( 'sqli' => 'SQL injection', 'xss' => 'cross-site scripting', 'lfi' => 'directory traversal', 'bot' => 'attack tool', 'upload_malicious' => 'PHP hidden in an upload', 'upload_executable' => 'executable upload' ) as $key => $rule ) {
+		$r = $run( $key );
+		ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], $rule ), "$key is refused by the real $rule rule" );
+	}
+
+	boot( array_merge( $all_on, array( 'login_protection' => 0 ) ) );
+	ok( 'not_enabled' === $run( 'user_enum' )['status'] && false !== strpos( $run( 'user_enum' )['detail'], 'Login protection' ), 'user enumeration without login protection: says it needs login protection' );
+	ok( 'not_enabled' === $run( 'xmlrpc' )['status'], 'XML-RPC blocking without login protection: "not enabled"' );
+	ok( 'not_enabled' === $run( 'bruteforce' )['status'], 'login protection off: brute force "not enabled"' );
+
+	boot( $all_on );
+	add_filter( 'xmlrpc_enabled', '__return_true', 99 ); // e.g. a mobile-app connector
+	ok( 'failed' === $run( 'xmlrpc' )['status'], 'another plugin turning XML-RPC back on: "failed"' );
+
+	boot( $all_on );
+	remove_filter( 'wp_login_failed', $GLOBALS['wp_filter']['wp_login_failed'][20][0]['function'], 20 );
+	ok( 'failed' === $run( 'bruteforce' )['status'], 'lockout not attached to wp_login_failed: "failed" (real logins would never count)' );
+
+	// ------------------------------------------------------------------ 3
+	echo "\n3. The brute-force step leaves nothing behind and logs nothing\n";
+	boot( $all_on );
+	$GLOBALS['state'] = array( 'lockout_ip_' . md5( '198.51.100.9' ) => array( 'count' => 9, 'until' => time() + 900 ) ); // a real attacker, locked
+	$GLOBALS['wpdb']->calls = 0;
+	$r = $run( 'bruteforce' );
+	ok( 'passed' === $r['status'], 'the lockout trips, holds for a fresh username and for a correct password' );
+	ok( 0 === $GLOBALS['wpdb']->calls, 'nothing reached the event log (no database write from Queue::add)' );
+	$left = array_diff( array_keys( $GLOBALS['state'] ), array( 'lockout_ip_' . md5( '198.51.100.9' ) ) );
+	ok( array() === array_values( $left ), 'no counter, lock or pending marker is left after the step' . ( $left ? ': ' . implode( ', ', $left ) : '' ) );
+	ok( isset( $GLOBALS['state'][ 'lockout_ip_' . md5( '198.51.100.9' ) ] ), 'a real attacker\'s lock is untouched' );
+	ok( null === securelite_simulated_ip(), 'the request is no longer running as the test address' );
+	ok( '203.0.113.7' === securelite_client_ip(), 'and the administrator is themselves again' );
+
+	echo "\n   ...even when the step dies halfway\n";
+	boot( $all_on );
+	class Dies_Halfway extends SecureLite\Enforcer {
+		public $n = 0;
+		public function simulate_attempt( $u, $ok = false ) {
+			if ( ++$this->n > 3 ) { throw new RuntimeException( 'host time limit' ); }
+			return parent::simulate_attempt( $u, $ok );
+		}
+	}
+	// Run the in-process body with a dying lockout, the way a fatal mid-step would.
+	$body = function () {
+		$ip = '192.0.2.44'; $user = 'sl_selftest_in_dead01'; $fresh = 'sl_selftest_fresh_dead02';
+		SecureLite\State::set( SecureLite\Verification::PENDING_KEY, array( 'ip' => $ip, 'users' => array( $user, $fresh ) ) );
+		$e = new Dies_Halfway();
+		securelite_simulated_ip( $ip );
+		try {
+			for ( $i = 0; $i < 9; $i++ ) { $e->simulate_attempt( $user ); }
+		} finally {
+			securelite_simulated_ip( null );
+		}
+	};
+	$GLOBALS['state'] = array();
+	try { $body(); } catch ( RuntimeException $x ) {}
+	ok( isset( $GLOBALS['state'][ 'lockout_ip_' . md5( '192.0.2.44' ) ] ), 'a crashed step strands its counters (the case being guarded)' );
+	ok( isset( $GLOBALS['state'][ SecureLite\Verification::PENDING_KEY ] ), 'but it wrote down what it was about to create first' );
+	SecureLite\Verification::sweep_leftovers(); // next run, or next visit to the Verification screen
+	$left = array_filter( array_keys( $GLOBALS['state'] ), function ( $k ) { return 0 === strpos( $k, 'lockout_' ) || 'selftest_pending' === $k; } );
+	ok( array() === array_values( $left ), "the sweep removes every one of them" . ( $left ? ": " . implode( ", ", $left ) : "" ) );
+
+	echo "\n   ...and the sweep can never lift a real lock\n";
+	$GLOBALS['state'] = array(
+		SecureLite\Verification::PENDING_KEY      => array( 'ip' => '203.0.113.50', 'users' => array( 'admin' ) ), // forged or corrupt
+		'lockout_ip_' . md5( '203.0.113.50' )     => array( 'count' => 9 ),
+		'lockout_user_' . md5( 'admin' )          => array( 'count' => 9 ),
+	);
+	SecureLite\Verification::sweep_leftovers();
+	ok( isset( $GLOBALS['state'][ 'lockout_ip_' . md5( '203.0.113.50' ) ], $GLOBALS['state'][ 'lockout_user_' . md5( 'admin' ) ] ), 'only the reserved test range and generated test usernames are ever deleted' );
+
+	echo "\n4. Server-configuration checks read the disk before asking the server\n";
+	boot( $all_on );
+	$GLOBALS['requests'] = array();
+	$r = $run( 'exposure_vcs' );
+	ok( 'passed' === $r['status'] && ! $GLOBALS['requests'], 'no .git folder: passes with no request' );
+	$r = $run( 'exposure_readme' );
+	ok( 'passed' === $r['status'] && ! $GLOBALS['requests'], 'no readme.html: passes with no request' );
+	file_put_contents( ABSPATH . 'readme.html', '<h1>WordPress</h1><p>Semantic Personal Publishing Platform</p>' );
+	$r = $run( 'exposure_readme' );
+	ok( 'passed' === $r['status'] && ! $GLOBALS['requests'], 'modern readme.html with no version: passes with no request' );
+	file_put_contents( ABSPATH . 'readme.html', '<h1 id="logo"><br /> Version 4.9</h1>' );
+	$run( 'exposure_readme' );
+	ok( 1 === count( $GLOBALS['requests'] ), 'a readme.html that names a version: one plain request, to see if the server hands it out' );
+	@mkdir( ABSPATH . '.git' );
+	$GLOBALS['requests'] = array();
+	$run( 'exposure_vcs' );
+	ok( 1 === count( $GLOBALS['requests'] ) && false !== strpos( $GLOBALS['requests'][0]['url'], '.git/config' ), 'a .git folder present: one plain request for .git/config' );
+	$GLOBALS['requests'] = array();
+	ok( 'error' === $run( 'exposure_vcs', '' )['status'] && ! $GLOBALS['requests'], 'site cannot reach itself: "could not test", and no request is tried' );
+	ok( 'error' === $run( 'uploads_exec', '' )['status'], 'the uploads check says it could not test instead of failing the run' );
+	ok( 'passed' === $run( 'sqli', '' )['status'], 'and the attack checks still run without loopback' );
+
+	@unlink( ABSPATH . 'readme.html' ); @rmdir( ABSPATH . '.git' ); @rmdir( ABSPATH );
+
+	echo "\n$pass passed, $fail failed\n";
+	exit( $fail ? 1 : 0 );
+}

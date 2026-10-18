@@ -37,6 +37,13 @@ class Queue {
 	public static function add( $type, array $payload = array(), $severity = 0 ) {
 		global $wpdb;
 
+		// Attack Simulation runs SecureLite's lockout inside WordPress as a
+		// reserved test address. What it trips is the test, not an attack, so
+		// none of it reaches the log, the dashboard or the daily digest.
+		if ( function_exists( 'securelite_simulated_ip' ) && null !== securelite_simulated_ip() ) {
+			return;
+		}
+
 		// The table only exists for this site's prefix once the plugin has set it
 		// up. Events can fire before that — e.g. a user created by wp_install()
 		// under another prefix (Plugin Check's test environment, a new multisite

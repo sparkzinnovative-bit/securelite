@@ -53,7 +53,7 @@ $svg_allowed = array(
 	<?php $sl_page = __( 'Verification', 'securelite-security' ); require SECURELITE_DIR . 'admin/views/_header.php'; ?>
 
 	<p class="description sl-no-print" style="max-width:72ch;">
-		<?php esc_html_e( 'Run a safe attack simulation against your own site to prove each protection is live. The tests use harmless payloads, never save anything, and clean up after themselves. Results are honest — a protection only "passes" if it actually blocked the attack.', 'securelite-security' ); ?>
+		<?php esc_html_e( 'Run a safe attack simulation to prove each protection is live. Every attack runs against SecureLite\'s real rules inside WordPress, so nothing is sent to your site, nothing your host or other plugins could react to, and nothing is left behind — it is built to run on a live site. Results are honest — a protection only "passes" if it would actually refuse the attack.', 'securelite-security' ); ?>
 	</p>
 
 	<p class="sl-no-print">

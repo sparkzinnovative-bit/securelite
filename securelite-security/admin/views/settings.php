@@ -185,7 +185,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 							<span class="description" style="margin-left:8px;"><?php esc_html_e( 'Edits the box above — nothing changes until you save.', 'securelite-security' ); ?></span>
 						</p>
 						<?php if ( $sl_trusted ) : ?>
-							<p class="description"><em><?php esc_html_e( 'While your address is trusted, the brute-force lockout cannot be tested from this machine — the Verification screen will report that check as skipped rather than guess.', 'securelite-security' ); ?></em></p>
+							<p class="description"><em><?php esc_html_e( 'Your address is trusted, so it is never locked out. Attack Simulation still tests the lockout: it runs from a reserved test address, not yours.', 'securelite-security' ); ?></em></p>
 						<?php elseif ( ! filter_var( $sl_ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) : ?>
 							<p class="description"><em><?php esc_html_e( 'Note: this is a private/local address, so it only identifies you on this network — not from the public internet.', 'securelite-security' ); ?></em></p>
 						<?php else : ?>
@@ -196,7 +196,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 						<?php
 						printf(
 							/* translators: 1: PHP define() snippet, 2: wp-config.php filename */
-							esc_html__( 'Already locked out and cannot reach this screen? Add %1$s to %2$s — it is merged into this list, so file access alone is enough to get back in.', 'securelite-security' ),
+							esc_html__( 'Already locked out and cannot reach this screen? Add %1$s to %2$s — it is merged into this list, so file access alone is enough to get back in. On a site running on your own computer, your address is ::1 or 127.0.0.1; separate several addresses with commas.', 'securelite-security' ),
 							'<code>define( \'SECURELITE_ALLOW_IP\', \'1.2.3.4\' );</code>',
 							'<code>wp-config.php</code>'
 						);

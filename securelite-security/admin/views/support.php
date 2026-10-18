@@ -83,6 +83,15 @@ $sl_report  = $sl_support->system_report();
 						?>
 					</li>
 				</ol>
+				<p>
+					<?php
+					printf(
+						/* translators: %s: define() line for a local site */
+						esc_html__( 'Site running on your own computer (localhost, XAMPP, Local)? Your browser reaches it as ::1 or 127.0.0.1, not your internet address, so trust those too: %s. Separate several addresses with commas.', 'securelite-security' ),
+						'<code>define( \'SECURELITE_ALLOW_IP\', \'::1, 127.0.0.1\' );</code>'
+					);
+					?>
+				</p>
 				<?php if ( ! securelite_ip_in_config_constant( securelite_client_ip() ) ) : ?>
 					<p><a class="button" href="<?php echo esc_url( Admin::trust_ip_config_url() ); ?>"><?php esc_html_e( 'Add my current IP to wp-config.php now', 'securelite-security' ); ?></a></p>
 				<?php endif; ?>
@@ -124,7 +133,7 @@ $sl_report  = $sl_support->system_report();
 		<details style="padding:12px 0;">
 			<summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'A check says Skipped instead of Passed', 'securelite-security' ); ?></summary>
 			<div class="description" style="margin-top:10px;max-width:74ch;">
-				<p><?php esc_html_e( 'A skipped check is one that could not run honestly — most often the brute-force test, when this site\'s own loopback address is on your trusted-IP list. Skipped checks are not counted in the score, because a test that could not run is not a protection needing attention.', 'securelite-security' ); ?></p>
+				<p><?php esc_html_e( 'A skipped check is one that could not run honestly — most often a server check (PHP in uploads, .git, readme.html) when the site cannot reach itself over HTTP, or the brute-force test when its reserved test range, 192.0.2.0/24, is on your trusted-IP list. Skipped checks are not counted in the score, because a test that could not run is not a protection needing attention.', 'securelite-security' ); ?></p>
 			</div>
 		</details>
 	</div>

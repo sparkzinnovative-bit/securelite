@@ -18,6 +18,7 @@
 #   php tests/test-username-lock.php
 #   php tests/test-firewall.php
 #   php tests/test-client-ip.php
+#   php tests/test-sim-zero-traffic.php
 # Repository only — never in the build.
 /tests
 

@@ -2,22 +2,32 @@
 /**
  * Verification — "Run Attack Simulation" / Security Verification.
  *
- * Proves the protections are live by firing REAL but INERT attacks at the
- * site's own front door over HTTP (loopback), then reporting, per protection,
- * whether it blocked, isn't enabled, or failed.
+ * Proves each protection is live by running real attacks against SecureLite's
+ * real rules, then reporting, per protection, whether it blocked, isn't
+ * enabled, or failed.
  *
- * Safety design (so it can never backfire):
- *  - Payloads are harmless even if a protection is OFF (query-string probes the
- *    site ignores; an upload test file that is never saved to disk; a scanner
- *    sample that is inert, written for milliseconds, and deleted in a finally).
- *  - A one-time self-test token (sent as a header) makes the firewall skip
- *    LOGGING these requests and the rate-limiter skip counting them — but it
- *    NEVER changes block/allow behavior, so results reflect reality.
- *  - The brute-force test uses a throwaway username and cleans up the lockout
- *    it creates afterwards.
- *  - Results are honest: "passed" only when a protection actually blocked;
- *    "not enabled" when it's off/monitoring; "failed" when it's on but let the
- *    attack through.
+ * Safe on a live site by construction (0.2.17). See docs/attack-simulation-
+ * safety.md in the repository for the per-check safety model.
+ *
+ *  - NO attack traffic and NO logins leave WordPress. Every attack check runs
+ *    inside the administrator's own request: the SQL injection, XSS, traversal,
+ *    attack-tool and upload payloads are handed to the firewall's matching
+ *    code as values held in memory; enumeration, XML-RPC and the login
+ *    lockout are checked against the code and hooks that guard them. Nothing
+ *    for a host firewall, a CDN or another security plugin to see or react
+ *    to, so nothing to ban the server's own address for.
+ *  - The brute-force check runs the real lockout as a reserved documentation
+ *    address (192.0.2.0/24) that no real visitor can have, fires no hooks, and
+ *    deletes its own counters before the step returns. Nothing it does is
+ *    logged or reaches the daily digest.
+ *  - Three server-configuration checks need the web server's own answer and
+ *    make plain file requests (no attack payload): PHP in uploads, and — only
+ *    when the file is actually present on disk — .git and readme.html.
+ *  - A closed tab cannot strand anything: each step finishes server-side, and
+ *    a new run sweeps whatever a crashed run left behind.
+ *  - Results are honest: "passed" only when the protection would refuse the
+ *    attack; "not enabled" when it's off or monitoring; "failed" when it's on
+ *    but would let the attack through.
  *
  * @package SecureLite
  */
@@ -76,18 +86,18 @@ class Verification {
 	 */
 	public function checks() {
 		return array(
-			'sqli'              => array( __( 'SQL injection', 'securelite-security' ), __( 'Sending an SQL injection payload…', 'securelite-security' ) ),
-			'xss'               => array( __( 'Cross-site scripting (XSS)', 'securelite-security' ), __( 'Injecting a script tag…', 'securelite-security' ) ),
-			'lfi'               => array( __( 'Directory traversal / LFI', 'securelite-security' ), __( 'Requesting /etc/passwd through a traversal path…', 'securelite-security' ) ),
-			'user_enum'         => array( __( 'User enumeration (?author=N)', 'securelite-security' ), __( 'Trying to discover usernames…', 'securelite-security' ) ),
-			'bruteforce'        => array( __( 'Brute-force lockout', 'securelite-security' ), __( 'Guessing passwords until the lock trips…', 'securelite-security' ) ),
-			'upload_malicious'  => array( __( 'Malicious upload (PHP as .jpg)', 'securelite-security' ), __( 'Uploading PHP disguised as an image…', 'securelite-security' ) ),
-			'upload_executable' => array( __( 'Executable upload (.php)', 'securelite-security' ), __( 'Uploading a .php file…', 'securelite-security' ) ),
-			'xmlrpc'            => array( __( 'XML-RPC protection', 'securelite-security' ), __( 'Calling XML-RPC the way password bots do…', 'securelite-security' ) ),
-			'bot'               => array( __( 'Bot / scanner signature', 'securelite-security' ), __( 'Knocking as a known attack scanner…', 'securelite-security' ) ),
+			'sqli'              => array( __( 'SQL injection', 'securelite-security' ), __( 'Running an SQL injection through the firewall rules…', 'securelite-security' ) ),
+			'xss'               => array( __( 'Cross-site scripting (XSS)', 'securelite-security' ), __( 'Running a script injection through the firewall rules…', 'securelite-security' ) ),
+			'lfi'               => array( __( 'Directory traversal / LFI', 'securelite-security' ), __( 'Running a traversal to /etc/passwd through the firewall rules…', 'securelite-security' ) ),
+			'user_enum'         => array( __( 'User enumeration (?author=N)', 'securelite-security' ), __( 'Checking that usernames cannot be discovered…', 'securelite-security' ) ),
+			'bruteforce'        => array( __( 'Brute-force lockout', 'securelite-security' ), __( 'Guessing passwords from a test address until the lock trips…', 'securelite-security' ) ),
+			'upload_malicious'  => array( __( 'Malicious upload (PHP as .jpg)', 'securelite-security' ), __( 'Showing the upload rule PHP disguised as an image…', 'securelite-security' ) ),
+			'upload_executable' => array( __( 'Executable upload (.php)', 'securelite-security' ), __( 'Showing the upload rule a .php file…', 'securelite-security' ) ),
+			'xmlrpc'            => array( __( 'XML-RPC protection', 'securelite-security' ), __( 'Checking XML-RPC is closed to password bots…', 'securelite-security' ) ),
+			'bot'               => array( __( 'Bot / scanner signature', 'securelite-security' ), __( 'Running a known attack tool\'s signature through the firewall…', 'securelite-security' ) ),
 			'scanner'           => array( __( 'Malware scanner detection', 'securelite-security' ), __( 'Showing the scanner a backdoor and an injection sample…', 'securelite-security' ) ),
 			'uploads_exec'      => array( __( 'PHP execution blocked in uploads', 'securelite-security' ), __( 'Checking whether PHP runs in your uploads folder…', 'securelite-security' ) ),
-			'exposure_vcs'      => array( __( 'Version-control exposure (.git)', 'securelite-security' ), __( 'Looking for a downloadable .git folder…', 'securelite-security' ) ),
+			'exposure_vcs'      => array( __( 'Version-control exposure (.git)', 'securelite-security' ), __( 'Looking for a .git folder that could be downloaded…', 'securelite-security' ) ),
 			'exposure_readme'   => array( __( 'WordPress version disclosure (readme.html)', 'securelite-security' ), __( 'Checking whether readme.html reveals your version…', 'securelite-security' ) ),
 		);
 	}
@@ -104,44 +114,34 @@ class Verification {
 		$label = $this->checks()[ $key ][0];
 		switch ( $key ) {
 			case 'sqli':
-				return $this->fw_probe( 'sqli', $label, add_query_arg( 'id', "1' UNION SELECT username,password FROM wp_users-- -", $base ), $token );
+				return $this->firewall_check( 'sqli', $label, array( 'query' => array( 'id' => "1' UNION SELECT username,password FROM wp_users-- -" ) ) );
 			case 'xss':
-				return $this->fw_probe( 'xss', $label, add_query_arg( 's', '<script>alert(1)</script>', $base ), $token );
+				return $this->firewall_check( 'xss', $label, array( 'query' => array( 's' => '<script>alert(1)</script>' ) ) );
 			case 'lfi':
-				return $this->fw_probe( 'lfi', $label, add_query_arg( 'file', '../../../../etc/passwd', $base ), $token );
+				return $this->firewall_check( 'lfi', $label, array( 'query' => array( 'file' => '../../../../etc/passwd' ) ) );
 			case 'user_enum':
-				return $this->enum_probe( $base, $token );
+				return $this->enum_check( $label );
 			case 'bruteforce':
-				return $this->bruteforce_probe( $token );
+				return $this->bruteforce_check( $token, $label );
 			case 'upload_malicious':
-				return $this->upload_probe( 'upload_malicious', $label, 'sl-selftest.jpg', '<?php /* SECURELITE-SELFTEST */ ?>', $token );
+				return $this->firewall_check( 'upload_malicious', $label, array( 'files' => array( array( 'sl-selftest.jpg', '<?php /* SECURELITE-SELFTEST */ ?>' ) ) ) );
 			case 'upload_executable':
-				return $this->upload_probe( 'upload_executable', $label, 'sl-selftest.php', 'SECURELITE-SELFTEST', $token );
+				return $this->firewall_check( 'upload_executable', $label, array( 'files' => array( array( 'sl-selftest.php', 'SECURELITE-SELFTEST' ) ) ) );
 			case 'xmlrpc':
-				return $this->xmlrpc_probe( $token );
+				return $this->xmlrpc_check( $label );
 			case 'bot':
-				return $this->fw_probe(
-					'bot',
-					$label,
-					$base,
-					$token,
-					'GET',
-					array(
-						'user-agent' => 'sqlmap/1.7',
-						'headers'    => array(
-							'User-Agent'                => 'sqlmap/1.7',
-							'X-SecureLite-Selftest-UA' => 'sqlmap/1.7',
-						),
-					)
-				);
+				return $this->firewall_check( 'bot', $label, array( 'ua' => 'sqlmap/1.7' ) );
 			case 'scanner':
 				return $this->scanner_probe();
 			case 'uploads_exec':
+				if ( '' === $base ) {
+					return $this->unreachable( $key, $label );
+				}
 				return $this->uploads_exec_probe( $token );
 			case 'exposure_vcs':
-				return $this->exposure_probe( 'exposure_vcs', $label, '.git/config', $token, __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-security' ) );
+				return $this->vcs_check( $label, $token, $base );
 			case 'exposure_readme':
-				return $this->exposure_probe( 'exposure_readme', $label, 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-security' ), '/<br\s*\/?>\s*Version\s+\d+\.\d+/i' );
+				return $this->readme_check( $label, $token, $base );
 		}
 		return $this->result( $key, $label, 'error', __( 'Unknown check.', 'securelite-security' ) );
 	}
@@ -213,8 +213,8 @@ class Verification {
 					'dismiss' => self::review_url( 'dismiss' ),
 				) : false,
 				'i18n'    => array(
-					'title'    => __( 'Attacking your site', 'securelite-security' ),
-					'sub'      => __( 'Real attacks, harmless payloads. Nothing is saved and everything is cleaned up.', 'securelite-security' ),
+					'title'    => __( 'Testing your protections', 'securelite-security' ),
+					'sub'      => __( 'Real attacks, run against SecureLite\'s real rules inside WordPress. Nothing is sent to your site and nothing is left behind.', 'securelite-security' ),
 					/* translators: 1: checks finished, 2: total checks */
 					'progress' => __( '%1$d of %2$d', 'securelite-security' ),
 					'queued'   => __( 'Waiting', 'securelite-security' ),
@@ -222,11 +222,11 @@ class Verification {
 					'failed'   => __( 'Failed', 'securelite-security' ),
 					'off'      => __( 'Not enabled', 'securelite-security' ),
 					'error'    => __( 'Skipped', 'securelite-security' ),
-					'cleaning' => __( 'Cleaning up everything the test created…', 'securelite-security' ),
+					'cleaning' => __( 'Finishing up…', 'securelite-security' ),
 					'doneAll'  => __( 'Every attack was blocked', 'securelite-security' ),
 					/* translators: 1: blocked count, 2: total */
 					'done'     => __( '%1$d of %2$d protections held', 'securelite-security' ),
-					'subAll'   => __( 'Every protection blocked its attack. Everything the test created has been removed.', 'securelite-security' ),
+					'subAll'   => __( 'Every protection blocked its attack. Nothing the test used was left behind.', 'securelite-security' ),
 					'subFix'   => __( 'Use the buttons below to fix anything that did not hold, then re-test.', 'securelite-security' ),
 					'fix'      => __( 'Enable & re-test', 'securelite-security' ),
 					'rule'     => __( 'Show the rule to add', 'securelite-security' ),
@@ -267,19 +267,14 @@ class Verification {
 	 */
 	public function ajax_start() {
 		$this->ajax_guard();
+		self::sweep_leftovers();
 
 		$token = wp_generate_password( 32, false );
 		set_transient( self::TOKEN_KEY, $token, self::RUN_TTL );
 
+		// Only the server-configuration checks need the site to answer itself.
+		// If it cannot, those checks report why and every other check still runs.
 		$base = $this->resolve_base( $token );
-		if ( '' === $base ) {
-			delete_transient( self::TOKEN_KEY );
-			$msg = __( 'Could not reach the site over HTTP (loopback). Some local/hosting setups block this. The individual protections may still be active.', 'securelite-security' );
-			State::set( 'verification_error', $msg );
-			State::delete( 'verification_results' );
-			State::set( 'verification_at', time() );
-			wp_send_json_error( array( 'message' => $msg ) );
-		}
 
 		// A re-test after "Enable & re-test" runs only the affected checks; the
 		// rest of the saved report is kept.
@@ -340,6 +335,10 @@ class Verification {
 		if ( ! is_array( $run ) || ! isset( $this->checks()[ $key ] ) ) {
 			wp_send_json_error( array( 'message' => __( 'The simulation expired. Run it again.', 'securelite-security' ) ) );
 		}
+
+		// A step that has started finishes, even if the tab is closed mid-check,
+		// so its own cleanup always runs.
+		ignore_user_abort( true );
 
 		// Keep the token alive for slow hosts: each step renews the window.
 		set_transient( self::TOKEN_KEY, $run['token'], self::RUN_TTL );
@@ -408,6 +407,7 @@ class Verification {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		self::sweep_leftovers(); // A run that died mid-step is tidied the next time anyone looks.
 		require SECURELITE_DIR . 'admin/views/verification.php';
 	}
 
@@ -438,7 +438,6 @@ class Verification {
 		if ( self::is_selftest_request() ) {
 			header( self::SEEN_HEADER . ': 1' );
 			self::make_anonymous();
-			self::apply_test_user_agent();
 
 			// Where this request ended up. Some environments follow redirects
 			// for the site (browser Playground sends its requests through the
@@ -447,23 +446,6 @@ class Verification {
 			$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- reduced to a bounded, header-safe path below.
 			$uri = substr( (string) preg_replace( '/[^\x21-\x7E]/', '', $uri ), 0, 300 );
 			header( self::PATH_HEADER . ': ' . $uri );
-		}
-	}
-
-	/**
-	 * The bot check pretends to be an attack tool by its User-Agent. Browsers do
-	 * not let a page set that header, so where the site's requests go through a
-	 * browser (browser Playground) the probe arrived as an ordinary visitor. The
-	 * probe therefore also names its User-Agent in a test header, which is used
-	 * for that one verified request only.
-	 */
-	private static function apply_test_user_agent() {
-		if ( empty( $_SERVER['HTTP_X_SECURELITE_SELFTEST_UA'] ) ) {
-			return;
-		}
-		$ua = substr( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SECURELITE_SELFTEST_UA'] ) ), 0, 255 );
-		if ( '' !== $ua ) {
-			$_SERVER['HTTP_USER_AGENT'] = $ua;
 		}
 	}
 
@@ -541,21 +523,6 @@ class Verification {
 				$code
 			),
 		);
-	}
-
-	/**
-	 * Turn an upstream outcome into a result row for an attack-style probe.
-	 * A host block is a pass (the attack was stopped); anything else could not
-	 * be tested and is reported as skipped, never as a failure SecureLite
-	 * cannot fix.
-	 *
-	 * @param string $key     Check key.
-	 * @param string $label   Label.
-	 * @param array  $outcome upstream_outcome() result.
-	 * @return array
-	 */
-	private function upstream_result( $key, $label, $outcome ) {
-		return $this->result( $key, $label, 'host_blocked' === $outcome['kind'] ? 'passed' : 'error', $outcome['detail'] );
 	}
 
 	public static function is_selftest_request() {
@@ -741,17 +708,13 @@ class Verification {
 	 * Run the probes and persist the results.
 	 */
 	private function run_and_store() {
+		ignore_user_abort( true );
+		self::sweep_leftovers();
+
 		$token = wp_generate_password( 32, false );
 		set_transient( self::TOKEN_KEY, $token, 120 );
 
 		$base = $this->resolve_base( $token );
-		if ( '' === $base ) {
-			delete_transient( self::TOKEN_KEY );
-			State::set( 'verification_error', __( 'Could not reach the site over HTTP (loopback). Some local/hosting setups block this. The individual protections may still be active.', 'securelite-security' ) );
-			State::delete( 'verification_results' );
-			State::set( 'verification_at', time() );
-			return;
-		}
 
 		$results = array();
 		foreach ( array_keys( $this->checks() ) as $key ) {
@@ -802,236 +765,208 @@ class Verification {
 	/* ---------------------------------------------------------- individual - */
 
 	/**
-	 * Firewall-style test: expects a 403.
+	 * Where a protection's code is attached to WordPress, if it is.
+	 *
+	 * The simulation never sends a request, so before trusting a rule it checks
+	 * that the rule is actually wired into this site's requests — another
+	 * plugin can remove a callback, and a protection that is switched on but not
+	 * attached protects nothing.
+	 *
+	 * @param string $hook   Action or filter name.
+	 * @param string $class  Fully-qualified class of the callback's object.
+	 * @param string $method Method name.
+	 * @return array{priority:int,object:object}|null
 	 */
-	private function fw_probe( $key, $label, $url, $token, $method = 'GET', $args = array() ) {
-		// A fresh address every run, so no page cache or CDN can answer with a
-		// response it stored on an earlier run (results that flip between runs).
-		$nc             = strtolower( wp_generate_password( 10, false ) );
-		$url            = add_query_arg( 'sl_nc', $nc, $url );
-		$args['method'] = $method;
-		$res            = $this->probe( $url, $token, $args );
+	public static function find_callback( $hook, $class, $method ) {
+		global $wp_filter;
+		if ( empty( $wp_filter[ $hook ] ) ) {
+			return null;
+		}
+		$by_priority = is_object( $wp_filter[ $hook ] ) && isset( $wp_filter[ $hook ]->callbacks ) ? $wp_filter[ $hook ]->callbacks : (array) $wp_filter[ $hook ];
+		foreach ( $by_priority as $priority => $callbacks ) {
+			foreach ( (array) $callbacks as $cb ) {
+				$fn = isset( $cb['function'] ) ? $cb['function'] : null;
+				if ( is_array( $fn ) && isset( $fn[0], $fn[1] ) && is_object( $fn[0] ) && $fn[0] instanceof $class && $method === $fn[1] ) {
+					return array( 'priority' => (int) $priority, 'object' => $fn[0] );
+				}
+			}
+		}
+		return null;
+	}
 
-		// Some sites redirect the request first (http to https, www to bare
-		// domain, or another plugin's redirect) before the firewall sees it. An
-		// attacker's request would follow that redirect with the attack still in
-		// it, so follow it the same way (twice at most) and judge where it lands.
-		$hops = 0;
-		while ( $hops < 2 && ! is_wp_error( $res ) && in_array( (int) wp_remote_retrieve_response_code( $res ), array( 301, 302, 303, 307, 308 ), true ) ) {
-			$loc = (string) wp_remote_retrieve_header( $res, 'location' );
-			if ( '' === $loc || false === strpos( $loc, $nc ) ) {
-				break; // Redirected somewhere that dropped the attack.
-			}
-			if ( 0 === strpos( $loc, '/' ) ) {
-				$loc = home_url( $loc );
-			}
-			$res = $this->probe( $loc, $token, $args );
-			++$hops;
-		}
-		$upstream       = self::upstream_outcome( $res );
-		if ( $upstream ) {
-			return $this->upstream_result( $key, $label, $upstream );
-		}
-		$code = (int) wp_remote_retrieve_response_code( $res );
-		if ( 403 === $code ) {
-			return $this->result( $key, $label, 'passed', __( 'Blocked with HTTP 403.', 'securelite-security' ) );
-		}
+	/** Words for a firewall rule category. */
+	private static function rule_name( $category ) {
+		$names = array(
+			'sqli'               => __( 'SQL injection', 'securelite-security' ),
+			'xss'                => __( 'cross-site scripting', 'securelite-security' ),
+			'traversal'          => __( 'directory traversal', 'securelite-security' ),
+			'bad_bot'            => __( 'attack tool', 'securelite-security' ),
+			'upload_executable'  => __( 'executable upload', 'securelite-security' ),
+			'upload_php_content' => __( 'PHP hidden in an upload', 'securelite-security' ),
+		);
+		return isset( $names[ $category ] ) ? $names[ $category ] : (string) $category;
+	}
+
+	/**
+	 * Firewall check: hand an attack to the firewall's real matching code, as
+	 * values held in memory, and see what it would do. Nothing is sent.
+	 *
+	 * @param string $key   Check key.
+	 * @param string $label Label.
+	 * @param array  $req   Simulated request for Firewall::evaluate().
+	 * @return array Result row.
+	 */
+	private function firewall_check( $key, $label, array $req ) {
+		$upload = ! empty( $req['files'] );
 		if ( empty( securelite_setting( 'firewall' ) ) ) {
-			return $this->result( $key, $label, 'not_enabled', __( 'Firewall is disabled — enable it in Settings.', 'securelite-security' ) );
-		}
-		if ( 'monitor' === securelite_setting( 'firewall_mode', 'monitor' ) ) {
-			return $this->result( $key, $label, 'not_enabled', __( 'Firewall is in Monitor mode (logs only). Switch to Block to enforce.', 'securelite-security' ) );
-		}
-		if ( $code >= 300 && $code < 400 ) {
 			return $this->result(
 				$key,
 				$label,
-				'error',
+				'not_enabled',
+				$upload ? __( 'Firewall is disabled — the upload virtual patch needs it on.', 'securelite-security' ) : __( 'Firewall is disabled — enable it in Settings.', 'securelite-security' )
+			);
+		}
+
+		$live = self::find_callback( 'init', 'SecureLite\\Firewall', 'inspect' );
+		if ( ! $live ) {
+			return $this->result( $key, $label, 'failed', __( 'The firewall is switched on but is not running on this site\'s requests — something removed it. Deactivate other security or optimisation plugins one at a time to find which, or tell SecureLite support.', 'securelite-security' ) );
+		}
+
+		$out  = $live['object']->evaluate( $req );
+		$rule = $out['hit'] ? self::rule_name( $out['hit']['category'] ) : '';
+		if ( 'block' === $out['action'] ) {
+			return $this->result(
+				$key,
+				$label,
+				'passed',
 				sprintf(
-					/* translators: 1: HTTP status code, 2: where it redirected to */
-					__( 'Could not test: the site redirected the test request (HTTP %1$d to %2$s) and dropped the attack from the address, so SecureLite\'s firewall never saw it. Usually another plugin or a redirect rule on the site. Run again; if it repeats, that redirect is answering first.', 'securelite-security' ),
-					$code,
-					esc_url_raw( (string) wp_remote_retrieve_header( $res, 'location' ) )
+					/* translators: %s: name of the firewall rule that matched */
+					__( 'Would be refused with HTTP 403 by the %s rule.', 'securelite-security' ),
+					$rule
 				)
 			);
 		}
-		return $this->result( $key, $label, 'failed', sprintf( /* translators: %d: HTTP code */ __( 'Not blocked (HTTP %d).', 'securelite-security' ), $code ) );
+		if ( 'log' === $out['action'] ) {
+			return $this->result( $key, $label, 'not_enabled', __( 'Firewall is in Monitor mode (logs only). Switch to Block to enforce.', 'securelite-security' ) );
+		}
+		return $this->result( $key, $label, 'failed', __( 'The firewall\'s rules did not recognise this attack. Tell SecureLite support.', 'securelite-security' ) );
 	}
 
-	private function enum_probe( $base, $token ) {
-		$label = __( 'User enumeration (?author=N)', 'securelite-security' );
-		$res      = $this->probe( add_query_arg( 'author', '1', $base ), $token, array( 'method' => 'GET' ) );
-		$upstream = self::upstream_outcome( $res );
-		if ( $upstream ) {
-			return $this->upstream_result( 'user_enum', $label, $upstream );
-		}
-		$code = (int) wp_remote_retrieve_response_code( $res );
-		$loc  = (string) wp_remote_retrieve_header( $res, 'location' );
-		if ( ( 301 === $code || 302 === $code ) && false === strpos( $loc, '/author/' ) ) {
-			return $this->result( 'user_enum', $label, 'passed', __( 'Redirected away with no username disclosure.', 'securelite-security' ) );
-		}
+	/**
+	 * Why a protection that lives in the login module is not running.
+	 *
+	 * User-enumeration and XML-RPC blocking are part of login protection.
+	 *
+	 * @return string
+	 */
+	private static function needs_login_protection() {
+		return __( 'This protection runs as part of Login protection, which is off. Enable & re-test turns both on.', 'securelite-security' );
+	}
 
-		// The redirect was followed before the answer reached us (browser
-		// Playground does this): judge by the page it ended on instead.
-		$final = (string) wp_remote_retrieve_header( $res, self::PATH_HEADER );
-		if ( 200 === $code && '' !== $final ) {
-			$leaked = false !== strpos( $final, '/author/' ) || preg_match( '/[?&]author=/', $final );
-			if ( ! $leaked ) {
-				return $this->result( 'user_enum', $label, 'passed', __( 'Redirected away with no username disclosure.', 'securelite-security' ) );
-			}
-		}
+	/**
+	 * User enumeration: the ?author=N redirect and the closed REST user list,
+	 * checked against the code that guards them. Nothing is sent.
+	 *
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function enum_check( $label ) {
 		if ( empty( securelite_setting( 'disable_user_enum' ) ) ) {
 			return $this->result( 'user_enum', $label, 'not_enabled', __( 'User-enumeration blocking is off.', 'securelite-security' ) );
 		}
-		return $this->result( 'user_enum', $label, 'failed', __( 'Author enumeration was not blocked.', 'securelite-security' ) );
+		$front = self::find_callback( 'init', 'SecureLite\\Enforcer', 'block_user_enumeration' );
+		$rest  = self::find_callback( 'rest_endpoints', 'SecureLite\\Enforcer', 'restrict_users_endpoint' );
+		if ( ! $front && ! $rest && empty( securelite_setting( 'login_protection' ) ) ) {
+			return $this->result( 'user_enum', $label, 'not_enabled', self::needs_login_protection() );
+		}
+		if ( ! $front || ! $rest ) {
+			return $this->result( 'user_enum', $label, 'failed', __( 'User-enumeration blocking is switched on but is not attached to this site\'s requests — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( ! Enforcer::is_enum_query( array( 'author' => '1' ) ) ) {
+			return $this->result( 'user_enum', $label, 'failed', __( 'A request for ?author=1 was not recognised as enumeration. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		return $this->result( 'user_enum', $label, 'passed', __( 'A request for ?author=1 would be sent to the home page with no username, and the REST API\'s user list is closed to visitors.', 'securelite-security' ) );
 	}
 
-	private function bruteforce_probe( $token ) {
-		$label = __( 'Brute-force lockout', 'securelite-security' );
+	/**
+	 * XML-RPC: is it actually off on this site? Checked against WordPress's own
+	 * switch, after every plugin has had its say. Nothing is sent.
+	 *
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function xmlrpc_check( $label ) {
+		if ( empty( securelite_setting( 'block_xmlrpc' ) ) ) {
+			return $this->result( 'xmlrpc', $label, 'not_enabled', __( 'XML-RPC blocking is off.', 'securelite-security' ) );
+		}
+		if ( ! self::find_callback( 'authenticate', 'SecureLite\\Enforcer', 'pre_auth_gate' ) ) {
+			if ( empty( securelite_setting( 'login_protection' ) ) ) {
+				return $this->result( 'xmlrpc', $label, 'not_enabled', self::needs_login_protection() );
+			}
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'XML-RPC blocking is switched on but SecureLite\'s login module is not running — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( false !== apply_filters( 'xmlrpc_enabled', true ) ) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's own filter, read to see its final value.
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite turns XML-RPC off, but another plugin turns it back on. Check plugins that use XML-RPC (such as Jetpack or a mobile-app connector).', 'securelite-security' ) );
+		}
+		return $this->result( 'xmlrpc', $label, 'passed', __( 'Requests to xmlrpc.php would be refused with HTTP 403 before any method runs.', 'securelite-security' ) );
+	}
 
+	/**
+	 * Brute force: confirm SecureLite's checks are attached to the login, then
+	 * run the real lockout inside WordPress. No login is ever sent.
+	 *
+	 * @param string $token Run token.
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function bruteforce_check( $token, $label ) {
 		if ( empty( securelite_setting( 'login_protection' ) ) ) {
 			return $this->result( 'bruteforce', $label, 'not_enabled', __( 'Login protection is off — enable it in Settings.', 'securelite-security' ) );
 		}
 
-		// These probes originate from the site itself, so if loopback is on the
-		// trusted-IP list the lockout will (correctly) ignore them. Say so
-		// instead of reporting a failure the admin cannot act on.
-		if ( securelite_ip_allowed( '127.0.0.1' ) || securelite_ip_allowed( '::1' ) ) {
-			return $this->bruteforce_inprocess(
-				$token,
-				__( 'This site\'s own address is on your trusted-IP list, so test logins sent from the server would be ignored. SecureLite ran the same test inside WordPress instead:', 'securelite-security' ),
-				false
-			);
-		}
-
-		$login    = wp_login_url(); // slug-aware if hide-login is on.
-		$user     = 'sl_selftest_' . substr( md5( $token ), 0, 6 );
-		$user_key = 'lockout_user_' . md5( strtolower( $user ) );
-		$max      = (int) securelite_setting( 'max_attempts', 5 );
-		$body_lock = false;
-
-		$host_cut = 0;
-		for ( $i = 1; $i <= $max + 3; $i++ ) {
-			$res = $this->probe(
-				$login,
-				$token,
-				array(
-					'method' => 'POST',
-					'body'   => array( 'log' => $user, 'pwd' => 'wrong-' . $i, 'wp-submit' => 'Log In' ),
-				)
-			);
-			$upstream = self::upstream_outcome( $res );
-			if ( $upstream && 1 === $i ) {
-				// The very first login never reached WordPress: the host filters
-				// automated logins. That is protection, but not SecureLite's, and
-				// nothing in SecureLite's settings can change it.
-				return $this->bruteforce_inprocess( $token, $this->login_filtered_detail( $upstream ) );
-			}
-			if ( $upstream ) {
-				$host_cut = $i - 1; // WordPress saw this many before the host stepped in.
-				break;
-			}
-			$b = (string) wp_remote_retrieve_body( $res );
-			if ( preg_match( '/too many failed|try again later|locked/i', $b ) ) {
-				$body_lock = true;
+		// Every point where a real login meets the lockout.
+		$gates = array(
+			array( 'authenticate', 'pre_auth_gate' ),
+			array( 'authenticate', 'post_auth_gate' ),
+			array( 'authenticate', 'ip_lock_final_gate' ),
+			array( 'wp_login_failed', 'register_failure' ),
+		);
+		foreach ( $gates as $g ) {
+			if ( ! self::find_callback( $g[0], 'SecureLite\\Enforcer', $g[1] ) ) {
+				return $this->result( 'bruteforce', $label, 'failed', __( 'Login protection is switched on, but SecureLite\'s lockout is not attached to the login — something removed it, so real logins would never be counted. Deactivate other login or security plugins one at a time to find which, or tell SecureLite support.', 'securelite-security' ) );
 			}
 		}
 
-		// Check the plugin's own lockout store — reliable, and diagnostic.
-		$rec     = State::get( $user_key );
-		$count   = is_array( $rec ) && isset( $rec['count'] ) ? (int) $rec['count'] : 0;
-		$state_lock = is_array( $rec ) && ! empty( $rec['until'] ) && (int) $rec['until'] > time();
-
-		if ( $host_cut && ! $state_lock && ! $body_lock ) {
-			return $this->bruteforce_inprocess(
-				$token,
-				sprintf(
-					/* translators: 1: attempts that reached WordPress, 2: SecureLite's threshold */
-					__( 'Your hosting server cut off the test logins after %1$d attempts, before SecureLite\'s limit of %2$d. SecureLite ran the same test inside WordPress instead:', 'securelite-security' ),
-					$host_cut,
-					$max
-				)
-			);
-		}
-
-		if ( $state_lock || $body_lock ) {
-			// The username lock tripping is not the whole test. The address lock
-			// is what stops an attacker who simply switches to another username,
-			// so try a username that has never failed, from the same address. If
-			// it is not refused, the address lock is not holding — report that
-			// rather than a pass.
-			$fresh = $this->probe(
-				$login,
-				$token,
-				array(
-					'method' => 'POST',
-					'body'   => array( 'log' => self::fresh_user( $token ), 'pwd' => 'wrong-fresh', 'wp-submit' => 'Log In' ),
-				)
-			);
-			$fresh_body = is_wp_error( $fresh ) ? '' : (string) wp_remote_retrieve_body( $fresh );
-			$fresh_up   = self::upstream_outcome( $fresh );
-			if ( $fresh_up && 'host_blocked' === $fresh_up['kind'] ) {
-				return $this->result( 'bruteforce', $label, 'passed', sprintf( /* translators: 1: attempts, 2: HTTP code */ __( 'Locked out after %1$d failed logins; further attempts from this address were then refused by your hosting server (HTTP %2$d).', 'securelite-security' ), $count, $fresh_up['code'] ) );
-			}
-			if ( ! preg_match( '/too many failed|try again later/i', $fresh_body ) ) {
-				return $this->result(
-					'bruteforce',
-					$label,
-					'failed',
-					__( 'The username was locked, but the same address could keep guessing with a different username. Another plugin may be answering the login before SecureLite — see "I entered the wrong password several times and was not locked out" on the Support screen.', 'securelite-security' )
-				);
-			}
-			return $this->result( 'bruteforce', $label, 'passed', sprintf( /* translators: %d: attempts */ __( 'Locked out after %d failed logins, and the address stayed locked when a different username was tried.', 'securelite-security' ), $count ) );
-		}
-		if ( $count > 0 ) {
-			return $this->result( 'bruteforce', $label, 'failed', sprintf( /* translators: 1: count, 2: max */ __( 'Failures are recorded (%1$d) but the lockout did not trip (threshold %2$d). Check Max attempts.', 'securelite-security' ), $count, $max ) );
-		}
-		return $this->result( 'bruteforce', $label, 'failed', __( 'No failed logins were recorded at all — the login attempts are not reaching the lockout counter (likely the login endpoint or a conflicting redirect). Tell SecureLite support.', 'securelite-security' ) );
-	}
-
-	/**
-	 * Lead-in for a brute-force result whose test logins the host answered.
-	 *
-	 * Says only what was observed. The host refusing one automated test login
-	 * does not mean it stops every bot: on the db89 host a plain client got a
-	 * 403 while a browser-like one got through to a dropped connection. So no
-	 * "the host is already blocking bots" — that is reassurance nobody measured.
-	 *
-	 * @param array $upstream upstream_outcome() result.
-	 * @return string
-	 */
-	private function login_filtered_detail( $upstream ) {
-		if ( 'host_blocked' === $upstream['kind'] ) {
-			return sprintf(
-				/* translators: %d: HTTP status code */
-				__( 'Your hosting server refused the test login (HTTP %d) before WordPress saw it, so it could not be tested from outside. SecureLite ran the same test inside WordPress instead:', 'securelite-security' ),
-				$upstream['code']
-			);
-		}
-		return __( 'The test login never reached WordPress (your hosting server or a page cache answered it), so it could not be tested from outside. SecureLite ran the same test inside WordPress instead:', 'securelite-security' );
+		return $this->bruteforce_inprocess(
+			$token,
+			__( 'Tested inside WordPress from a reserved test address, so no login was sent and no real address was touched:', 'securelite-security' ),
+			false
+		);
 	}
 
 	/**
 	 * The brute-force check, run inside this request instead of over HTTP.
 	 *
-	 * Used when test logins cannot reach WordPress from the server itself: the
-	 * host's firewall refuses them, cuts them off early, or loopback is trusted.
-	 * It runs SecureLite's real lockout code in the real order through
+	 * Since 0.2.17 this is the only brute-force test: no login is ever sent. It
+	 * runs SecureLite's real lockout code in the real order through
 	 * Enforcer::simulate_attempt(), as a reserved documentation address
-	 * (192.0.2.0/24) — never the administrator's — and fires no hooks, so no
-	 * other plugin records anything against anyone.
+	 * (192.0.2.0/24) — never the administrator's, never the server's — and
+	 * fires no hooks, so no other plugin records anything against anyone, and
+	 * nothing reaches SecureLite's log (Queue::add() is silent while the test
+	 * address is in force).
 	 *
 	 * What it proves: the lock trips at the configured limit, a fresh username
 	 * from the locked address is refused, and so is a correct password. What it
-	 * cannot prove: that no other plugin answers a real login before SecureLite.
-	 * The result says so rather than claiming a full pass.
+	 * cannot prove on its own: that real logins reach it. bruteforce_check()
+	 * covers that half first, by confirming each of SecureLite's login gates is
+	 * attached to WordPress's login.
 	 *
 	 * Writes only the lockout counters for the test address and two test
-	 * usernames; cleanup() removes them.
+	 * usernames, and deletes them before returning (see sweep_leftovers()).
 	 *
 	 * @param string $token Run token.
-	 * @param string $intro Why the HTTP test could not run (ends with a colon).
-	 * @param bool   $host  The host's own filtering stopped the HTTP test.
+	 * @param string $intro Lead-in for the result (ends with a colon).
+	 * @param bool   $host  Add the line about logins that get past the host.
 	 * @return array Result row.
 	 */
 	private function bruteforce_inprocess( $token, $intro, $host = true ) {
@@ -1054,16 +989,15 @@ class Verification {
 			State::delete( 'lockout_user_' . md5( strtolower( $name ) ) );
 		}
 
-		// Remember the address so cleanup lifts exactly this lock.
-		$seen = State::get( 'selftest_ips', array() );
-		$seen = is_array( $seen ) ? $seen : array();
-		if ( ! in_array( $ip, $seen, true ) ) {
-			$seen[] = $ip;
-			State::set( 'selftest_ips', array_slice( $seen, -5 ) );
-		}
+		// Written down BEFORE anything is created, so that if this request dies
+		// mid-test (a fatal error, a host's time limit) the next run — or the
+		// next visit to the Verification screen — removes it.
+		State::set( self::PENDING_KEY, array( 'ip' => $ip, 'users' => array( $user, $fresh ) ) );
 
-		$enforcer = new Enforcer();
-		$tripped  = 0;
+		$enforcer      = new Enforcer();
+		$tripped       = 0;
+		$fresh_refused = false;
+		$right_refused = false;
 		securelite_simulated_ip( $ip );
 		try {
 			for ( $i = 1; $i <= $max + 1; $i++ ) {
@@ -1075,8 +1009,11 @@ class Verification {
 			$fresh_refused = $tripped && self::is_lock( $enforcer->simulate_attempt( $fresh ) );
 			$right_refused = $tripped && self::is_lock( $enforcer->simulate_attempt( $user, true ) );
 		} finally {
-			// Never leave this request running as the test address.
+			// Never leave this request running as the test address, and never
+			// leave the test's counters behind: they are gone before this step
+			// returns, whatever happened above.
 			securelite_simulated_ip( null );
+			self::sweep_leftovers();
 		}
 
 		if ( ! $tripped ) {
@@ -1154,62 +1091,107 @@ class Verification {
 		return is_wp_error( $result ) && in_array( 'securelite_locked', $result->get_error_codes(), true );
 	}
 
-	private function upload_probe( $key, $label, $filename, $content, $token ) {
-		list( $boundary, $body ) = $this->multipart(
-			array( 'action' => 'securelite_selftest_noop' ),
-			'file',
-			$filename,
-			$content
-		);
-		$res = $this->probe(
-			admin_url( 'admin-ajax.php' ),
-			$token,
-			array(
-				'method'  => 'POST',
-				'headers' => array( 'Content-Type' => 'multipart/form-data; boundary=' . $boundary ),
-				'body'    => $body,
-			)
-		);
-		$upstream = self::upstream_outcome( $res );
-		if ( $upstream ) {
-			return $this->upstream_result( $key, $label, $upstream );
+	/** State: what an in-progress brute-force check has created, for crash recovery. */
+	const PENDING_KEY = 'selftest_pending';
+
+	/**
+	 * Remove anything a simulation step created and did not get to clean up.
+	 *
+	 * Called at the end of every brute-force step, at the start of every run,
+	 * and when the Verification screen loads. Only ever removes counters for the
+	 * reserved test address and the generated test usernames, which no real
+	 * visitor or account can have, so it can never lift a real lockout.
+	 */
+	public static function sweep_leftovers() {
+		$pending = State::get( self::PENDING_KEY );
+		if ( ! is_array( $pending ) ) {
+			return;
 		}
-		$code = (int) wp_remote_retrieve_response_code( $res );
-		if ( 403 === $code ) {
-			return $this->result( $key, $label, 'passed', __( 'Upload blocked with HTTP 403.', 'securelite-security' ) );
+		$ip = isset( $pending['ip'] ) ? (string) $pending['ip'] : '';
+		if ( 0 === strpos( $ip, '192.0.2.' ) ) {
+			foreach ( array( 'lockout_ip_', 'lockout_totp_', 'lockout_strikes_' ) as $prefix ) {
+				State::delete( $prefix . md5( $ip ) );
+			}
 		}
-		if ( empty( securelite_setting( 'firewall' ) ) ) {
-			return $this->result( $key, $label, 'not_enabled', __( 'Firewall is disabled — the upload virtual patch needs it on.', 'securelite-security' ) );
+		foreach ( (array) ( isset( $pending['users'] ) ? $pending['users'] : array() ) as $name ) {
+			if ( 0 === strpos( (string) $name, 'sl_selftest_' ) ) {
+				State::delete( 'lockout_user_' . md5( strtolower( (string) $name ) ) );
+			}
 		}
-		return $this->result( $key, $label, 'failed', sprintf( /* translators: %d: HTTP code */ __( 'Upload not blocked (HTTP %d).', 'securelite-security' ), $code ) );
+		State::delete( self::PENDING_KEY );
 	}
 
-	private function xmlrpc_probe( $token ) {
-		$label = __( 'XML-RPC protection', 'securelite-security' );
-		$xml   = '<?xml version="1.0"?><methodCall><methodName>system.listMethods</methodName><params></params></methodCall>';
-		$res   = $this->probe(
-			site_url( 'xmlrpc.php' ),
-			$token,
-			array(
-				'method'  => 'POST',
-				'headers' => array( 'Content-Type' => 'text/xml' ),
-				'body'    => $xml,
-			)
-		);
-		$upstream = self::upstream_outcome( $res );
-		if ( $upstream ) {
-			return $this->upstream_result( 'xmlrpc', $label, $upstream );
+	/**
+	 * A server-configuration check that needs the site to answer itself, on a
+	 * site that cannot.
+	 *
+	 * @param string $key   Check key.
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function unreachable( $key, $label ) {
+		return $this->result( $key, $label, 'error', __( 'Could not test: this check asks your web server for a file, and the site could not reach itself over HTTP (some hosts and local setups block this). The other checks do not need it.', 'securelite-security' ) );
+	}
+
+	/**
+	 * The folder the site is served from (where /.git would be), which is not
+	 * the WordPress folder when WordPress lives in a subdirectory.
+	 *
+	 * @return string[] Distinct candidate roots, with trailing slashes.
+	 */
+	private static function site_roots() {
+		return array_values( array_unique( array( Paths::wordpress(), Paths::home() ) ) );
+	}
+
+	/**
+	 * .git / .svn exposure. If there is no repository folder on disk there is
+	 * nothing to expose and no request is made; only when one exists does the
+	 * check ask the server whether it hands it out.
+	 *
+	 * @param string $label Label.
+	 * @param string $token Run token.
+	 * @param string $base  Reachable base URL, or ''.
+	 * @return array Result row.
+	 */
+	private function vcs_check( $label, $token, $base ) {
+		$advice = __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-security' );
+		foreach ( self::site_roots() as $root ) {
+			foreach ( array( '.git' => '.git/config', '.svn' => '.svn/wc.db' ) as $dir => $probe ) {
+				if ( @is_dir( $root . $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir may forbid the parent; that just means "not here".
+					if ( '' === $base ) {
+						return $this->unreachable( 'exposure_vcs', $label );
+					}
+					return $this->exposure_probe( 'exposure_vcs', $label, $probe, $token, $advice );
+				}
+			}
 		}
-		$code = (int) wp_remote_retrieve_response_code( $res );
-		$body = (string) wp_remote_retrieve_body( $res );
-		$has_methods = ( false !== strpos( $body, 'wp.getUsersBlogs' ) );
-		if ( 403 === $code || ( false !== stripos( $body, 'disabled' ) ) || ( false !== strpos( $body, 'faultCode' ) && ! $has_methods ) ) {
-			return $this->result( 'xmlrpc', $label, 'passed', __( 'xmlrpc.php refused the request.', 'securelite-security' ) );
+		return $this->result( 'exposure_vcs', $label, 'passed', __( 'There is no .git or .svn folder in your site\'s root, so there is nothing to download. No request was needed.', 'securelite-security' ) );
+	}
+
+	/**
+	 * readme.html version disclosure. Read from disk first: a missing file, or
+	 * one that names no version (modern WordPress), gives nothing away and needs
+	 * no request.
+	 *
+	 * @param string $label Label.
+	 * @param string $token Run token.
+	 * @param string $base  Reachable base URL, or ''.
+	 * @return array Result row.
+	 */
+	private function readme_check( $label, $token, $base ) {
+		$pattern = '/<br\s*\/?>\s*Version\s+\d+\.\d+/i';
+		$file    = Paths::wordpress() . 'readme.html';
+		if ( ! file_exists( $file ) ) {
+			return $this->result( 'exposure_readme', $label, 'passed', __( '/readme.html does not exist on this site. No request was needed.', 'securelite-security' ) );
 		}
-		if ( empty( securelite_setting( 'block_xmlrpc' ) ) ) {
-			return $this->result( 'xmlrpc', $label, 'not_enabled', __( 'XML-RPC blocking is off.', 'securelite-security' ) );
+		$body = (string) @file_get_contents( $file, false, null, 0, 65536 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local, read-only.
+		if ( ! preg_match( $pattern, $body ) ) {
+			return $this->result( 'exposure_readme', $label, 'passed', __( '/readme.html is present but does not reveal your WordPress version. No request was needed.', 'securelite-security' ) );
 		}
-		return $this->result( 'xmlrpc', $label, 'failed', __( 'xmlrpc.php responded with the method list.', 'securelite-security' ) );
+		if ( '' === $base ) {
+			return $this->unreachable( 'exposure_readme', $label );
+		}
+		return $this->exposure_probe( 'exposure_readme', $label, 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-security' ), $pattern );
 	}
 
 	/**
@@ -1538,42 +1520,20 @@ class Verification {
 	}
 
 	/**
-	 * Build a multipart/form-data body with one file part.
+	 * End of a run: retire the token and anything a step left behind.
 	 *
-	 * @return array [ boundary, body ]
-	 */
-	private function multipart( $fields, $file_field, $filename, $content ) {
-		$boundary = '----SecureLite' . wp_generate_password( 20, false );
-		$b        = '';
-		foreach ( $fields as $k => $v ) {
-			$b .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"{$k}\"\r\n\r\n{$v}\r\n";
-		}
-		$b .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"{$file_field}\"; filename=\"{$filename}\"\r\n";
-		$b .= "Content-Type: application/octet-stream\r\n\r\n{$content}\r\n";
-		$b .= "--{$boundary}--\r\n";
-		return array( $boundary, $b );
-	}
-
-	/**
-	 * Remove side-effects: the token, and the brute-force lockout entries the
-	 * loopback requests created (keyed on the loopback IP + throwaway user).
+	 * No step talks to the login over HTTP any more, so there is no lockout on
+	 * a real address (the server's, or 127.0.0.1) to lift — and lifting one would
+	 * be wrong: behind a misconfigured proxy every visitor can share it.
 	 *
 	 * @param string $token Token.
 	 */
 	private function cleanup( $token ) {
 		delete_transient( self::TOKEN_KEY );
+		self::sweep_leftovers();
 
-		$users = array( 'sl_selftest_' . substr( md5( $token ), 0, 6 ), self::inprocess_user( $token ), self::fresh_user( $token ) );
-		foreach ( $users as $user ) {
-			State::delete( 'lockout_user_' . md5( strtolower( $user ) ) );
-		}
-		$ips = State::get( 'selftest_ips', array() );
-		$ips = array_merge( array( '127.0.0.1', '::1', 'localhost' ), is_array( $ips ) ? $ips : array() );
-		foreach ( array_unique( $ips ) as $ip ) {
-			State::delete( 'lockout_ip_' . md5( $ip ) );
-			State::delete( 'lockout_totp_' . md5( $ip ) );
-			State::delete( 'lockout_strikes_' . md5( $ip ) );
-		}
+		// Usernames only an earlier version's HTTP test could have created.
+		State::delete( 'lockout_user_' . md5( strtolower( 'sl_selftest_' . substr( md5( $token ), 0, 6 ) ) ) );
 		State::delete( 'selftest_ips' );
 	}
 
