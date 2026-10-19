@@ -87,7 +87,7 @@ $sl_report  = $sl_support->system_report();
 					<?php
 					printf(
 						/* translators: %s: define() line for a local site */
-						esc_html__( 'Site running on your own computer (localhost, XAMPP, Local)? Your browser reaches it as ::1 or 127.0.0.1, not your internet address, so trust those too: %s. Separate several addresses with commas.', 'securelite-security' ),
+						esc_html__( 'Site running on your own computer (localhost, XAMPP, Local)? Your browser reaches it as ::1 or 127.0.0.1, not your internet address, so trust those too (separate several addresses with commas): %s', 'securelite-security' ),
 						'<code>define( \'SECURELITE_ALLOW_IP\', \'::1, 127.0.0.1\' );</code>'
 					);
 					?>

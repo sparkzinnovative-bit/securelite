@@ -376,6 +376,13 @@
 					actions.querySelector( 'button' ).addEventListener( 'click', function () { window.print(); } );
 					panel.appendChild( actions );
 
+					if ( t.scope ) {
+						var scope = document.createElement( 'p' );
+						scope.className = 'description sl-sim-scope';
+						scope.textContent = t.scope;
+						live.appendChild( scope );
+					}
+
 					// The old report underneath is now out of date; the live panel
 					// replaces it for good.
 					if ( report ) {

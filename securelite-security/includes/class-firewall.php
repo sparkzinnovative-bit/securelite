@@ -107,6 +107,13 @@ class Firewall {
 			return;
 		}
 
+		// Attack Simulation's reach check: prove that a real HTTP request got
+		// as far as this inspection. Only for a request carrying the run's
+		// secret token; it adds a response header and changes nothing else.
+		if ( Verification::is_selftest_request() && ! headers_sent() ) {
+			header( Verification::FIREWALL_SEEN_HEADER . ': 1' );
+		}
+
 		// Virtual patch: an executable file upload from a non-admin is
 		// categorically malicious, so it is ALWAYS blocked — regardless of
 		// monitor/block mode. This neutralizes unauthenticated file-upload

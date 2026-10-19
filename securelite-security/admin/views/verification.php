@@ -170,6 +170,7 @@ $svg_allowed = array(
 				<a href="<?php echo esc_url( Verification::review_url( 'dismiss' ) ); ?>"><?php esc_html_e( 'Not now', 'securelite-security' ); ?></a>
 			</p>
 		<?php endif; ?>
+		<p class="description sl-sim-scope" style="max-width:900px;"><?php echo esc_html( Verification::scope_text() ); ?></p>
 		<p class="description" style="max-width:900px;">
 			<?php esc_html_e( 'This verifies known attack patterns against your current settings. It is not a guarantee against zero-day or novel attacks, a stolen password, or a vulnerability in another plugin.', 'securelite-security' ); ?>
 		</p>

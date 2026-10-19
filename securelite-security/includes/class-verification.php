@@ -44,6 +44,7 @@ class Verification {
 
 	/** Which checks can be fixed with one click, and which protection each maps to. */
 	const FIXABLE = array(
+		'reach'             => 'firewall',
 		'sqli'              => 'firewall',
 		'xss'               => 'firewall',
 		'lfi'               => 'firewall',
@@ -58,6 +59,14 @@ class Verification {
 
 	/** @var string Host header to send when probing via a loopback IP. */
 	private $host_header = '';
+
+	/**
+	 * @var string|null Reachable base URL for the server-configuration checks:
+	 * null until one of them first needs it, '' when the site cannot reach
+	 * itself. Resolved lazily so a run (or a re-test) that never needs the
+	 * server's answer makes no request at all.
+	 */
+	private $base = null;
 
 	/** Transient holding a live, step-by-step run between requests. */
 	const RUN_KEY = 'securelite_sim_run';
@@ -86,6 +95,7 @@ class Verification {
 	 */
 	public function checks() {
 		return array(
+			'reach'             => array( __( 'Real requests reach SecureLite', 'securelite-security' ), __( 'Sending one normal request to your site…', 'securelite-security' ) ),
 			'sqli'              => array( __( 'SQL injection', 'securelite-security' ), __( 'Running an SQL injection through the firewall rules…', 'securelite-security' ) ),
 			'xss'               => array( __( 'Cross-site scripting (XSS)', 'securelite-security' ), __( 'Running a script injection through the firewall rules…', 'securelite-security' ) ),
 			'lfi'               => array( __( 'Directory traversal / LFI', 'securelite-security' ), __( 'Running a traversal to /etc/passwd through the firewall rules…', 'securelite-security' ) ),
@@ -107,12 +117,18 @@ class Verification {
 	 *
 	 * @param string $key   Check key from checks().
 	 * @param string $token Self-test token.
-	 * @param string $base  Reachable base URL.
+	 * @param string|null $base Reachable base URL if already known (tests);
+	 *                          normally null, and found by base() when needed.
 	 * @return array Result row.
 	 */
-	private function run_check( $key, $token, $base ) {
+	private function run_check( $key, $token, $base = null ) {
+		if ( null !== $base ) {
+			$this->base = $base;
+		}
 		$label = $this->checks()[ $key ][0];
 		switch ( $key ) {
+			case 'reach':
+				return $this->reach_check( $label, $token );
 			case 'sqli':
 				return $this->firewall_check( 'sqli', $label, array( 'query' => array( 'id' => "1' UNION SELECT username,password FROM wp_users-- -" ) ) );
 			case 'xss':
@@ -134,14 +150,14 @@ class Verification {
 			case 'scanner':
 				return $this->scanner_probe();
 			case 'uploads_exec':
-				if ( '' === $base ) {
+				if ( '' === $this->base( $token ) ) {
 					return $this->unreachable( $key, $label );
 				}
 				return $this->uploads_exec_probe( $token );
 			case 'exposure_vcs':
-				return $this->vcs_check( $label, $token, $base );
+				return $this->vcs_check( $label, $token );
 			case 'exposure_readme':
-				return $this->readme_check( $label, $token, $base );
+				return $this->readme_check( $label, $token );
 		}
 		return $this->result( $key, $label, 'error', __( 'Unknown check.', 'securelite-security' ) );
 	}
@@ -214,7 +230,7 @@ class Verification {
 				) : false,
 				'i18n'    => array(
 					'title'    => __( 'Testing your protections', 'securelite-security' ),
-					'sub'      => __( 'Real attacks, run against SecureLite\'s real rules inside WordPress. Nothing is sent to your site and nothing is left behind.', 'securelite-security' ),
+					'sub'      => __( 'Real attacks, run against SecureLite\'s real rules inside WordPress, plus one normal request to confirm real traffic reaches them. Nothing harmful is sent and nothing is left behind.', 'securelite-security' ),
 					/* translators: 1: checks finished, 2: total checks */
 					'progress' => __( '%1$d of %2$d', 'securelite-security' ),
 					'queued'   => __( 'Waiting', 'securelite-security' ),
@@ -226,7 +242,8 @@ class Verification {
 					'doneAll'  => __( 'Every attack was blocked', 'securelite-security' ),
 					/* translators: 1: blocked count, 2: total */
 					'done'     => __( '%1$d of %2$d protections held', 'securelite-security' ),
-					'subAll'   => __( 'Every protection blocked its attack. Nothing the test used was left behind.', 'securelite-security' ),
+					'subAll'   => __( 'Every protection blocked its attack, and real requests reach them. Nothing the test used was left behind.', 'securelite-security' ),
+					'scope'    => self::scope_text(),
 					'subFix'   => __( 'Use the buttons below to fix anything that did not hold, then re-test.', 'securelite-security' ),
 					'fix'      => __( 'Enable & re-test', 'securelite-security' ),
 					'rule'     => __( 'Show the rule to add', 'securelite-security' ),
@@ -272,9 +289,9 @@ class Verification {
 		$token = wp_generate_password( 32, false );
 		set_transient( self::TOKEN_KEY, $token, self::RUN_TTL );
 
-		// Only the server-configuration checks need the site to answer itself.
-		// If it cannot, those checks report why and every other check still runs.
-		$base = $this->resolve_base( $token );
+		// Only the server-configuration checks need the site to answer itself,
+		// and they find out when they first need to (see base()). If it cannot,
+		// those checks report why and every other check still runs.
 
 		// A re-test after "Enable & re-test" runs only the affected checks; the
 		// rest of the saved report is kept.
@@ -290,8 +307,8 @@ class Verification {
 			self::RUN_KEY,
 			array(
 				'token'   => $token,
-				'base'    => $base,
-				'host'    => $this->host_header,
+				'base'    => null,
+				'host'    => '',
 				'only'    => $only,
 				'results' => array(),
 			),
@@ -343,9 +360,12 @@ class Verification {
 		// Keep the token alive for slow hosts: each step renews the window.
 		set_transient( self::TOKEN_KEY, $run['token'], self::RUN_TTL );
 		$this->host_header = (string) $run['host'];
+		$this->base        = isset( $run['base'] ) ? $run['base'] : null;
 
-		$result                   = $this->run_check( $key, $run['token'], $run['base'] );
-		$run['results'][ $key ]   = $result;
+		$result                 = $this->run_check( $key, $run['token'] );
+		$run['results'][ $key ] = $result;
+		$run['base']            = $this->base; // Remembered once found, for the steps after.
+		$run['host']            = $this->host_header;
 		set_transient( self::RUN_KEY, $run, self::RUN_TTL );
 
 		wp_send_json_success( $result );
@@ -423,6 +443,68 @@ class Verification {
 
 	/** Response header naming the path a probe finally reached. */
 	const PATH_HEADER = 'X-SecureLite-Selftest-Path';
+
+	/** Response header the firewall adds when it inspected a simulation request. */
+	const FIREWALL_SEEN_HEADER = 'X-SecureLite-Firewall-Seen';
+
+	/**
+	 * What a simulation report does and does not cover, in plain words. Shown
+	 * under every result, live and saved, and printed with the report.
+	 *
+	 * @return string
+	 */
+	public static function scope_text() {
+		return __( 'What this tests: SecureLite\'s own protections, against real attacks run inside WordPress, and that a real request to your site reaches them. Your host\'s or CDN\'s own firewall is not part of this test.', 'securelite-security' );
+	}
+
+	/**
+	 * Layers in front of WordPress that can be named from evidence already in
+	 * hand: the response headers of a request to this site, and the headers
+	 * of the administrator's own request, which arrived from the internet.
+	 * Detection only — none of them is tested.
+	 *
+	 * @param array $response_headers Lower-cased header name => value.
+	 * @param array $server           $_SERVER of the administrator's request.
+	 * @return string[] Display names, in a stable order.
+	 */
+	public static function edge_layers( $response_headers, $server ) {
+		$h = array();
+		foreach ( (array) $response_headers as $k => $v ) {
+			$h[ strtolower( (string) $k ) ] = strtolower( is_array( $v ) ? implode( ',', $v ) : (string) $v );
+		}
+		$get = function ( $name ) use ( $h ) {
+			return isset( $h[ $name ] ) ? $h[ $name ] : '';
+		};
+		$srv = function ( $name ) use ( $server ) {
+			return isset( $server[ $name ] ) ? strtolower( (string) $server[ $name ] ) : '';
+		};
+
+		$found  = array();
+		$remote = $srv( 'REMOTE_ADDR' );
+		if ( '' !== $get( 'cf-ray' ) || false !== strpos( $get( 'server' ), 'cloudflare' ) || '' !== $srv( 'HTTP_CF_RAY' )
+			|| ( '' !== $remote && function_exists( 'securelite_ip_in_list' ) && securelite_ip_in_list( $remote, securelite_cloudflare_ranges() ) ) ) {
+			$found[] = 'Cloudflare';
+		}
+		if ( '' !== $get( 'x-sucuri-id' ) || false !== strpos( $get( 'server' ), 'sucuri' ) || '' !== $srv( 'HTTP_X_SUCURI_CLIENTIP' ) ) {
+			$found[] = 'Sucuri';
+		}
+		if ( '' !== $get( 'x-amz-cf-id' ) || false !== strpos( $get( 'via' ), 'cloudfront' ) || '' !== $srv( 'HTTP_CLOUDFRONT_VIEWER_ADDRESS' ) ) {
+			$found[] = 'Amazon CloudFront';
+		}
+		if ( ( '' !== $get( 'x-served-by' ) && false !== strpos( $get( 'x-served-by' ), 'cache-' ) ) || '' !== $get( 'fastly-debug-digest' ) ) {
+			$found[] = 'Fastly';
+		}
+		if ( '' !== $get( 'x-qc-pop' ) || '' !== $get( 'x-qc-cache' ) ) {
+			$found[] = 'QUIC.cloud';
+		}
+		if ( false !== strpos( $get( 'server' ), 'litespeed' ) || '' !== $get( 'x-litespeed-cache' ) || false !== strpos( $srv( 'SERVER_SOFTWARE' ), 'litespeed' ) ) {
+			$found[] = 'LiteSpeed';
+		}
+		if ( '' !== $get( 'x-varnish' ) || false !== strpos( $get( 'via' ), 'varnish' ) ) {
+			$found[] = 'Varnish';
+		}
+		return $found;
+	}
 
 	/**
 	 * Called at the start of every request. If it is an Attack Simulation probe,
@@ -567,7 +649,7 @@ class Verification {
 		}
 
 		// Re-test on the live screen, but only the checks the change can affect
-		// — not all thirteen attacks again. "Run again" is the full run.
+		// — not every check again. "Run again" is the full run.
 		$args = array( 'page' => 'securelite-verify', 'sl_autorun' => '1' );
 		$only = self::retest_keys( $keys );
 		if ( $only ) {
@@ -714,11 +796,9 @@ class Verification {
 		$token = wp_generate_password( 32, false );
 		set_transient( self::TOKEN_KEY, $token, 120 );
 
-		$base = $this->resolve_base( $token );
-
 		$results = array();
 		foreach ( array_keys( $this->checks() ) as $key ) {
-			$results[] = $this->run_check( $key, $token, $base );
+			$results[] = $this->run_check( $key, $token );
 		}
 
 		// Teardown: remove anything the run created.
@@ -1091,6 +1171,85 @@ class Verification {
 		return is_wp_error( $result ) && in_array( 'securelite_locked', $result->get_error_codes(), true );
 	}
 
+	/**
+	 * Do real requests reach SecureLite's firewall?
+	 *
+	 * The attack checks prove SecureLite's rules refuse each attack. This one
+	 * proves the other half: that a real HTTP request to the site gets as far
+	 * as those rules, through the web server, any page cache and every other
+	 * plugin. It sends one ordinary page request — no attack, no login, no
+	 * body — with a random value so no cache can answer it, and passes only if
+	 * the firewall itself marked the answer.
+	 *
+	 * It also names any CDN or proxy it can see in front of the site, from
+	 * headers already in hand. Those are detected, never tested.
+	 *
+	 * @param string $label Label.
+	 * @param string $token Run token.
+	 * @return array Result row.
+	 */
+	private function reach_check( $label, $token ) {
+		if ( empty( securelite_setting( 'firewall' ) ) ) {
+			return $this->result( 'reach', $label, 'not_enabled', __( 'Firewall is disabled, so there is nothing for requests to reach — enable it in Settings.', 'securelite-security' ) );
+		}
+		if ( '' === $this->base( $token ) ) {
+			return $this->unreachable( 'reach', $label );
+		}
+
+		$res = $this->probe( add_query_arg( 'sl_reach', strtolower( wp_generate_password( 12, false ) ), $this->base( $token ) ), $token, array( 'method' => 'GET' ) );
+		if ( is_wp_error( $res ) ) {
+			return $this->result( 'reach', $label, 'error', sprintf( /* translators: %s: transport error */ __( 'Could not test: the request to your site did not complete (%s). Run again; if it repeats, your host may be refusing requests from the server to itself.', 'securelite-security' ), $res->get_error_message() ) );
+		}
+
+		$code    = (int) wp_remote_retrieve_response_code( $res );
+		$fw_seen = '' !== (string) wp_remote_retrieve_header( $res, self::FIREWALL_SEEN_HEADER );
+		$wp_seen = self::reached_wordpress( $res );
+		$headers = wp_remote_retrieve_headers( $res );
+		$headers = is_object( $headers ) && method_exists( $headers, 'getAll' ) ? $headers->getAll() : (array) $headers;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only matched against fixed patterns, never stored or output.
+		$edge = self::edge_layers( $headers, $_SERVER );
+
+		$edge_note = $edge
+			? ' ' . sprintf(
+				/* translators: %s: names of services, such as "Cloudflare, LiteSpeed" */
+				__( 'Detected in front of your site: %s. Its own protection is not part of this test.', 'securelite-security' ),
+				implode( ', ', $edge )
+			)
+			: '';
+
+		if ( $fw_seen ) {
+			return $this->result(
+				'reach',
+				$label,
+				'passed',
+				sprintf(
+					/* translators: %d: HTTP status code */
+					__( 'A normal request to your site was inspected by SecureLite\'s firewall (HTTP %d), so the attacks above would meet the same rules.', 'securelite-security' ),
+					$code
+				) . $edge_note
+			);
+		}
+		if ( $wp_seen ) {
+			return $this->result(
+				'reach',
+				$label,
+				'failed',
+				__( 'The request reached WordPress, but SecureLite\'s firewall never inspected it, so something stops it running on your site\'s requests. Deactivate other security or optimisation plugins one at a time to find which, or tell SecureLite support.', 'securelite-security' ) . $edge_note
+			);
+		}
+
+		$up = self::upstream_outcome( $res );
+		return $this->result(
+			'reach',
+			$label,
+			'error',
+			( 'cache' === $up['kind']
+				? sprintf( /* translators: %d: HTTP status code */ __( 'Could not confirm: your server answered the request itself (HTTP %d) without running WordPress — usually a page cache that ignores the address\'s query string. Purge the cache and run again.', 'securelite-security' ), $code )
+				: sprintf( /* translators: %d: HTTP status code */ __( 'Could not confirm: your hosting server refused a normal request from the server to itself (HTTP %d) before WordPress ran. Run again in a minute; if it repeats, ask your host whether it blocks a site\'s requests to itself.', 'securelite-security' ), $code )
+			) . $edge_note
+		);
+	}
+
 	/** State: what an in-progress brute-force check has created, for crash recovery. */
 	const PENDING_KEY = 'selftest_pending';
 
@@ -1150,15 +1309,14 @@ class Verification {
 	 *
 	 * @param string $label Label.
 	 * @param string $token Run token.
-	 * @param string $base  Reachable base URL, or ''.
 	 * @return array Result row.
 	 */
-	private function vcs_check( $label, $token, $base ) {
+	private function vcs_check( $label, $token ) {
 		$advice = __( 'Deny access to .git and .svn at the server, or keep the repository outside the web root.', 'securelite-security' );
 		foreach ( self::site_roots() as $root ) {
 			foreach ( array( '.git' => '.git/config', '.svn' => '.svn/wc.db' ) as $dir => $probe ) {
 				if ( @is_dir( $root . $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- open_basedir may forbid the parent; that just means "not here".
-					if ( '' === $base ) {
+					if ( '' === $this->base( $token ) ) {
 						return $this->unreachable( 'exposure_vcs', $label );
 					}
 					return $this->exposure_probe( 'exposure_vcs', $label, $probe, $token, $advice );
@@ -1175,10 +1333,9 @@ class Verification {
 	 *
 	 * @param string $label Label.
 	 * @param string $token Run token.
-	 * @param string $base  Reachable base URL, or ''.
 	 * @return array Result row.
 	 */
-	private function readme_check( $label, $token, $base ) {
+	private function readme_check( $label, $token ) {
 		$pattern = '/<br\s*\/?>\s*Version\s+\d+\.\d+/i';
 		$file    = Paths::wordpress() . 'readme.html';
 		if ( ! file_exists( $file ) ) {
@@ -1188,7 +1345,7 @@ class Verification {
 		if ( ! preg_match( $pattern, $body ) ) {
 			return $this->result( 'exposure_readme', $label, 'passed', __( '/readme.html is present but does not reveal your WordPress version. No request was needed.', 'securelite-security' ) );
 		}
-		if ( '' === $base ) {
+		if ( '' === $this->base( $token ) ) {
 			return $this->unreachable( 'exposure_readme', $label );
 		}
 		return $this->exposure_probe( 'exposure_readme', $label, 'readme.html', $token, __( 'Deny access to readme.html at the server, or delete it — WordPress does not need it.', 'securelite-security' ), $pattern );
@@ -1455,6 +1612,19 @@ class Verification {
 	}
 
 	/* ------------------------------------------------------------- plumbing */
+
+	/**
+	 * The reachable base URL, found the first time a check needs it.
+	 *
+	 * @param string $token Self-test token.
+	 * @return string Base URL, or '' if the site cannot reach itself.
+	 */
+	private function base( $token ) {
+		if ( null === $this->base ) {
+			$this->base = $this->resolve_base( $token );
+		}
+		return $this->base;
+	}
 
 	/**
 	 * Resolve a reachable base URL (home, or a 127.0.0.1 fallback with Host).

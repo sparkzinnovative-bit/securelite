@@ -102,8 +102,20 @@ namespace {
 	function do_action() { $GLOBALS['actions'] = ( $GLOBALS['actions'] ?? 0 ) + 1; }
 
 	// The network. Every request the run makes is recorded here.
+	// How the site answers the reach check: 'firewall' (normal), 'wordpress'
+	// (WordPress ran but the firewall did not), 'cache', 'refused', 'dropped'.
+	$GLOBALS['reach_mode']    = 'firewall';
+	$GLOBALS['reach_headers'] = array();
 	function wp_remote_request( $url, $args = array() ) {
 		$GLOBALS['requests'][] = array( 'url' => $url, 'args' => $args );
+		if ( false !== strpos( $url, 'sl_reach=' ) ) {
+			$m = $GLOBALS['reach_mode'];
+			if ( 'dropped' === $m ) { return new WP_Error( 'http_request_failed', 'Connection reset' ); }
+			$h = $GLOBALS['reach_headers'];
+			if ( 'firewall' === $m || 'wordpress' === $m ) { $h['x-securelite-selftest-seen'] = '1'; }
+			if ( 'firewall' === $m ) { $h['x-securelite-firewall-seen'] = '1'; }
+			return array( 'response' => array( 'code' => 'refused' === $m ? 444 : 200 ), 'headers' => $h, 'body' => '' );
+		}
 		$php = (bool) preg_match( '/\.php$/', (string) wp_parse_url( $url, PHP_URL_PATH ) );
 		return array(
 			'response' => array( 'code' => $php ? 403 : 404 ),
@@ -111,6 +123,7 @@ namespace {
 			'body'     => '',
 		);
 	}
+	function wp_remote_retrieve_headers( $r ) { return $r['headers']; }
 	function wp_remote_retrieve_response_code( $r ) { return $r['response']['code']; }
 	function wp_remote_retrieve_header( $r, $h ) { return $r['headers'][ strtolower( $h ) ] ?? ''; }
 	function wp_remote_retrieve_body( $r ) { return $r['body']; }
@@ -236,7 +249,7 @@ namespace {
 			$bad[] = $method . ' ' . $r['url'];
 		}
 	}
-	ok( count( $GLOBALS['requests'] ) <= 2, 'a whole run makes at most two requests (' . count( $GLOBALS['requests'] ) . ' here: the uploads check)' );
+	ok( count( $GLOBALS['requests'] ) <= 3, 'a whole run makes at most three requests (' . count( $GLOBALS['requests'] ) . ' here: finding the site, the reach check, the uploads check)' );
 	ok( array() === $bad, 'every request is a plain GET with no body, to no login/XML-RPC/AJAX endpoint, that SecureLite\'s own Block-mode firewall would let through' . ( $bad ? ': ' . implode( '; ', $bad ) : '' ) );
 	$ok_all = true;
 	foreach ( $results as $key => $r ) { if ( 'passed' !== $r['status'] && 'uploads_exec' !== $key ) { $ok_all = false; echo "        $key: {$r['status']} — {$r['detail']}\n"; } }
@@ -348,6 +361,51 @@ namespace {
 	ok( 'error' === $run( 'exposure_vcs', '' )['status'] && ! $GLOBALS['requests'], 'site cannot reach itself: "could not test", and no request is tried' );
 	ok( 'error' === $run( 'uploads_exec', '' )['status'], 'the uploads check says it could not test instead of failing the run' );
 	ok( 'passed' === $run( 'sqli', '' )['status'], 'and the attack checks still run without loopback' );
+
+	echo "\n5. Real requests reach SecureLite (one harmless request)\n";
+	boot( $all_on );
+	$GLOBALS['reach_mode'] = 'firewall'; $GLOBALS['reach_headers'] = array();
+	$GLOBALS['requests']   = array();
+	$r = $run( 'reach' );
+	ok( 'passed' === $r['status'], 'firewall marked the request: passed' );
+	$reach_req = array_values( array_filter( $GLOBALS['requests'], function ( $q ) { return false !== strpos( $q['url'], 'sl_reach=' ); } ) );
+	ok( 1 === count( $reach_req ), 'exactly one reach request is sent' );
+	$q = $reach_req[0];
+	parse_str( (string) parse_url( $q['url'], PHP_URL_QUERY ), $qv );
+	$verdict = ( new SecureLite\Firewall() )->evaluate( array( 'uri' => parse_url( $q['url'], PHP_URL_PATH ) . '?' . parse_url( $q['url'], PHP_URL_QUERY ), 'query' => $qv ) );
+	ok( 'GET' === strtoupper( $q['args']['method'] ) && empty( $q['args']['body'] ) && 'allow' === $verdict['action'], 'it is a plain GET with no body that the firewall itself would allow (no attack in it)' );
+	ok( ! empty( $q['args']['headers']['X-SecureLite-Selftest'] ), 'it carries the run token, so only this request is marked' );
+
+	$GLOBALS['reach_mode'] = 'wordpress';
+	ok( 'failed' === $run( 'reach' )['status'], 'WordPress answered but the firewall never inspected it: failed' );
+	$GLOBALS['reach_mode'] = 'cache';
+	$r = $run( 'reach' );
+	ok( 'error' === $r['status'] && false !== strpos( $r['detail'], 'cache' ), 'a cache answered: could not confirm, says why, not a pass' );
+	$GLOBALS['reach_mode'] = 'refused';
+	ok( 'error' === $run( 'reach' )['status'], 'the host refused a normal request: could not confirm, not a pass' );
+	$GLOBALS['reach_mode'] = 'dropped';
+	ok( 'error' === $run( 'reach' )['status'], 'the connection dropped: could not confirm' );
+	ok( 'error' === $run( 'reach', '' )['status'], 'site cannot reach itself: could not test' );
+
+	$GLOBALS['reach_mode'] = 'firewall'; $GLOBALS['reach_headers'] = array( 'cf-ray' => '8a1b2c3d4e5f-SIN', 'server' => 'cloudflare' );
+	$r = $run( 'reach' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'Cloudflare' ) && false !== strpos( $r['detail'], 'not part of this test' ), 'Cloudflare in front is named, and said not to be tested' );
+	$GLOBALS['reach_headers'] = array();
+
+	boot( array_merge( $all_on, array( 'firewall' => 0 ) ) );
+	ok( 'not_enabled' === $run( 'reach' )['status'], 'firewall off: not enabled (and fixable)' );
+	ok( isset( SecureLite\Verification::FIXABLE['reach'] ), 'Enable & re-test can fix it' );
+
+	echo "\n6. CDN and proxy detection is evidence-only\n";
+	$E = function ( $h, $srv = array() ) { return SecureLite\Verification::edge_layers( $h, $srv ); };
+	ok( array() === $E( array( 'server' => 'Apache' ) ), 'a plain Apache answer names nothing' );
+	ok( array( 'Cloudflare' ) === $E( array(), array( 'REMOTE_ADDR' => '104.16.1.1' ) ), 'the admin arriving from a Cloudflare address names Cloudflare' );
+	ok( array( 'Sucuri' ) === $E( array( 'x-sucuri-id' => '15012' ) ), 'Sucuri by its header' );
+	ok( array( 'LiteSpeed' ) === $E( array( 'server' => 'LiteSpeed' ) ), 'LiteSpeed by the server header' );
+	ok( array( 'Cloudflare', 'LiteSpeed' ) === $E( array( 'CF-RAY' => 'x', 'X-LiteSpeed-Cache' => 'miss' ) ), 'header names are case-insensitive, several can be found' );
+
+	echo "\n7. Every report says what it covers\n";
+	ok( false !== strpos( SecureLite\Verification::scope_text(), 'not part of this test' ), 'scope line says host/CDN firewalls are not tested' );
 
 	@unlink( ABSPATH . 'readme.html' ); @rmdir( ABSPATH . '.git' ); @rmdir( ABSPATH );
 
