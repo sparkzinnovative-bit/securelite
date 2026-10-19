@@ -14,7 +14,7 @@ Free firewall, malware scanner, limit login attempts, 2FA and hide login, plus a
 
 SecureLite Security is a free WordPress security plugin: a firewall, a malware scanner, brute force protection that limits login attempts, two-factor authentication (2FA) and hide login. It also does one thing other security plugins don't: it attacks your own site to prove each of those protections works.
 
-https://www.youtube.com/watch?v=5AMr4IcZwAc
+https://www.youtube.com/watch?v=wMXKVXDOcWo
 
 Most security plugins give you a list of switches and leave you hoping they work. SecureLite adds a button that finds out.
 
