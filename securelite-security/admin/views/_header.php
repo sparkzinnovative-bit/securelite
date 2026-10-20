@@ -18,6 +18,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 $sl_ver  = defined( 'SECURELITE_VERSION' ) ? SECURELITE_VERSION : '';
 $sl_page = isset( $sl_page ) ? $sl_page : '';
 ?>
+<?php
+// WordPress's common.js moves notices to just after .wp-header-end, or, when
+// there is none, after the first h1/h2 in .wrap. The topbar has no heading,
+// so without these two lines every notice lands inside the first card.
+?>
+<h1 class="screen-reader-text"><?php echo esc_html( '' !== $sl_page ? 'SecureLite — ' . $sl_page : 'SecureLite' ); ?></h1>
 <div class="sl-topbar">
 	<span class="sl-logo">
 		<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -33,5 +39,6 @@ $sl_page = isset( $sl_page ) ? $sl_page : '';
 		<span class="sl-page"><?php echo esc_html( $sl_page ); ?></span>
 	<?php endif; ?>
 </div>
+<hr class="wp-header-end">
 <?php
 unset( $sl_page );

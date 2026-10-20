@@ -13,6 +13,7 @@
 #   php tests/test-config-backups.php
 #   php tests/test-two-factor.php
 #   php tests/test-notifier.php
+#   php tests/test-foreign-notices.php
 #   php tests/test-support-lockout.php
 #   php tests/test-reversal.php
 #   php tests/test-username-lock.php

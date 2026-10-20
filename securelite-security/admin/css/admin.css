@@ -489,3 +489,14 @@
 .securelite-wrap .sl-sim-fixall { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; padding: 10px 14px; border: 1px solid var(--sl-border, #dcdcde); border-radius: 8px; }
 .securelite-wrap .sl-sim-fixall span { color: var(--sl-ink, #1d2327); }
 .securelite-wrap .sl-help-line.sl-review-ask { max-width: none; margin-top: 14px; }
+
+/* ---------- foreign notices ----------
+   Third-party notices are removed server-side on SecureLite screens and
+   anything left is moved above the cards by .wp-header-end. This catches the
+   rest: a notice some plugin injects into a card with its own script.
+   SecureLite's own in-card notices are .inline, so they are not affected. */
+.securelite-wrap .securelite-card > .notice:not(.inline),
+.securelite-wrap .securelite-card > .updated:not(.inline),
+.securelite-wrap .securelite-card > .error:not(.inline),
+.securelite-wrap .securelite-card > .update-nag { display: none !important; }
+.securelite-wrap > .wp-header-end { margin: 0; }

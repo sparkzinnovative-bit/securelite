@@ -38,6 +38,103 @@ class Admin {
 
 		// Prove email delivery now rather than waiting for the first summary.
 		add_action( 'admin_post_securelite_test_email', array( $this, 'handle_test_email' ) );
+
+		// Other plugins' promos, review asks and upsells hook admin_notices and
+		// landed inside SecureLite's cards. On SecureLite screens only, drop the
+		// third-party callbacks before admin-header.php fires those hooks. Core
+		// notices (update nag, paused plugins, recovery mode) and SecureLite's
+		// own notices stay. Every other wp-admin screen is untouched.
+		add_action( 'in_admin_header', array( $this, 'quiet_foreign_notices' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * Remove third-party admin-notice callbacks on SecureLite screens.
+	 */
+	public function quiet_foreign_notices() {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || false === strpos( (string) $screen->id, 'securelite' ) ) {
+			return;
+		}
+
+		global $wp_filter;
+		$tags = array( 'admin_notices', 'all_admin_notices', 'network_admin_notices', 'user_admin_notices' );
+		foreach ( $tags as $tag ) {
+			if ( empty( $wp_filter[ $tag ] ) || ! ( $wp_filter[ $tag ] instanceof \WP_Hook ) ) {
+				continue;
+			}
+			// callbacks is copied by foreach, so removing while looping is safe.
+			foreach ( $wp_filter[ $tag ]->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $cb ) {
+					if ( ! self::is_kept_notice( $cb['function'] ) ) {
+						remove_action( $tag, $cb['function'], $priority );
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * A notice callback is kept when its code lives in SecureLite or in core.
+	 * Decided by the file the callback is defined in, so closures, static
+	 * methods and namespaced functions are all handled the same way.
+	 *
+	 * @param mixed $fn Callback as stored in WP_Hook.
+	 * @return bool
+	 */
+	private static function is_kept_notice( $fn ) {
+		try {
+			if ( is_string( $fn ) && false !== strpos( $fn, '::' ) ) {
+				$fn = explode( '::', $fn, 2 );
+			}
+			if ( is_array( $fn ) && 2 === count( $fn ) ) {
+				$ref = new \ReflectionMethod( $fn[0], $fn[1] );
+			} elseif ( is_object( $fn ) && ! ( $fn instanceof \Closure ) ) {
+				$ref = new \ReflectionMethod( $fn, '__invoke' );
+			} else {
+				$ref = new \ReflectionFunction( $fn );
+			}
+			$file = $ref->getFileName();
+		} catch ( \ReflectionException $e ) {
+			return false;
+		}
+		if ( ! $file ) {
+			return false; // Internal PHP function: not a notice anyone meant to show.
+		}
+
+		$file = wp_normalize_path( $file );
+		foreach ( self::kept_notice_roots() as $root ) {
+			if ( 0 === strpos( $file, $root ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Folders whose notices are kept: SecureLite's own, wp-admin and
+	 * wp-includes. Core's folders are read from where core's own functions are
+	 * defined rather than built from path constants, so a relocated or
+	 * renamed core still resolves correctly.
+	 *
+	 * @return string[]
+	 */
+	private static function kept_notice_roots() {
+		static $roots = null;
+		if ( null !== $roots ) {
+			return $roots;
+		}
+		$roots = array( trailingslashit( wp_normalize_path( SECURELITE_DIR ) ) );
+		try {
+			// wp-admin/includes/screen.php -> wp-admin/
+			$admin   = ( new \ReflectionFunction( 'get_current_screen' ) )->getFileName();
+			$roots[] = trailingslashit( wp_normalize_path( dirname( dirname( $admin ) ) ) );
+			// wp-includes/functions.php -> wp-includes/
+			$inc     = ( new \ReflectionFunction( 'wp_normalize_path' ) )->getFileName();
+			$roots[] = trailingslashit( wp_normalize_path( dirname( $inc ) ) );
+		} catch ( \ReflectionException $e ) {
+			// Core notices are then removed too, which is harmless on our screens.
+		}
+		return $roots;
 	}
 
 	/**
