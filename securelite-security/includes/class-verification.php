@@ -1046,7 +1046,7 @@ class Verification {
 		if ( empty( securelite_setting( 'comment_shield', 1 ) ) ) {
 			return $this->result( 'comment_spam', $label, 'not_enabled', __( 'Spam comment blocking is off — enable it in Settings.', 'securelite-security' ) );
 		}
-		if ( ! self::find_callback( 'init', 'SecureLite\\Comment_Shield', 'check_submission' ) || ! self::find_callback( 'comment_form_field_comment', 'SecureLite\\Comment_Shield', 'shield_field' ) ) {
+		if ( ! self::find_callback( 'plugins_loaded', 'SecureLite\\Comment_Shield', 'check_submission' ) || ! self::find_callback( 'comment_form_field_comment', 'SecureLite\\Comment_Shield', 'shield_field' ) ) {
 			return $this->result( 'comment_spam', $label, 'failed', __( 'The comment shield is switched on but is not attached to your comment form — something removed it. Tell SecureLite support.', 'securelite-security' ) );
 		}
 

@@ -85,7 +85,11 @@ class Comment_Shield {
 
 	public function hooks() {
 		add_filter( 'comment_form_field_comment', array( $this, 'shield_field' ), 99 );
-		add_action( 'init', array( $this, 'check_submission' ), 0 );
+		// As early as a plugin can: right after all plugins have loaded, before
+		// the theme and every plugin's init work. A bot's comment is turned
+		// away before any of that runs. (Plugin::boot() runs at plugins_loaded
+		// priority 5, so priority 6 is the next step of the same action.)
+		add_action( 'plugins_loaded', array( $this, 'check_submission' ), 6 );
 		add_filter( 'pre_comment_approved', array( __CLASS__, 'maybe_hold' ), 99, 2 );
 		add_filter( 'notify_moderator', array( __CLASS__, 'quiet_hold' ), 99, 2 );
 		add_filter( 'pings_open', '__return_false', 99 );
@@ -191,11 +195,12 @@ class Comment_Shield {
 		$over      = $by_who >= $limit || $by_ip >= max( self::ADDRESS_LIMIT, 4 * $limit );
 		$recent    = $over ? $limit : 0;
 
-		$smart   = class_exists( __NAMESPACE__ . '\\Smart' ) && Smart::enabled() && ! is_user_logged_in();
+		$logged  = self::logged_in();
+		$smart   = class_exists( __NAMESPACE__ . '\\Smart' ) && Smart::enabled() && ! $logged;
 		$held    = self::hours_total( self::HELD_KEY, 1 );
 		// With Smart protection the browser check decides about old cached
 		// forms, so the hourly hold cap only applies to what it cannot check.
-		$verdict = self::decide( (array) $post, (int) get_option( self::SEEN_OPTION, 0 ), time(), $recent, $limit, is_user_logged_in(), $smart ? 0 : $held, self::from_site() );
+		$verdict = self::decide( (array) $post, (int) get_option( self::SEEN_OPTION, 0 ), time(), $recent, $limit, $logged, $smart ? 0 : $held, self::from_site() );
 
 		if ( $smart && ( 'allow' === $verdict || 'hold' === $verdict ) ) {
 			if ( Smart::passed() ) {
@@ -212,9 +217,10 @@ class Comment_Shield {
 
 		if ( 0 === strpos( $verdict, 'refuse:' ) ) {
 			self::count_refusal( $ip, substr( $verdict, 7 ) );
+			$words = self::refusal_words();
 			wp_die(
-				esc_html__( 'Your comment could not be posted. If you are a person, please go back and try again in a little while.', 'securelite-security' ),
-				esc_html__( 'Comment not posted', 'securelite-security' ),
+				esc_html( $words[0] ),
+				esc_html( $words[1] ),
 				array(
 					'response'  => 403,
 					'back_link' => true,
@@ -222,7 +228,7 @@ class Comment_Shield {
 			);
 		}
 
-		if ( ! is_user_logged_in() ) {
+		if ( ! $logged ) {
 			set_transient( $who_key, $by_who + 1, HOUR_IN_SECONDS );
 			if ( ! $shared ) {
 				set_transient( $key, $by_ip + 1, HOUR_IN_SECONDS );
@@ -242,6 +248,40 @@ class Comment_Shield {
 			self::$hold = true;
 			self::hour_bump( self::HELD_KEY );
 		}
+	}
+
+	/**
+	 * Is the visitor logged in? Worked out from the login cookie itself, the
+	 * way the rate limiter does: this runs before WordPress sets up the
+	 * current user, and setting it up this early would fix the user before
+	 * other plugins can take part in logging in.
+	 *
+	 * @return bool
+	 */
+	public static function logged_in() {
+		if ( did_action( 'set_current_user' ) || did_action( 'init' ) ) {
+			return is_user_logged_in();
+		}
+		return function_exists( 'wp_validate_auth_cookie' ) && false !== wp_validate_auth_cookie( '', 'logged_in' );
+	}
+
+	/**
+	 * The refusal's words. Bots are refused before WordPress loads
+	 * translations, so until it has, the words are in English.
+	 *
+	 * @return string[] Message, title.
+	 */
+	private static function refusal_words() {
+		if ( did_action( 'after_setup_theme' ) && ! doing_action( 'after_setup_theme' ) ) {
+			return array(
+				__( 'Your comment could not be posted. If you are a person, please go back and try again in a little while.', 'securelite-security' ),
+				__( 'Comment not posted', 'securelite-security' ),
+			);
+		}
+		return array(
+			'Your comment could not be posted. If you are a person, please go back and try again in a little while.',
+			'Comment not posted',
+		);
 	}
 
 	/**

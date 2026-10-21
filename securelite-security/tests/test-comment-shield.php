@@ -27,6 +27,9 @@ namespace {
 	function sanitize_text_field( $s ) { return trim( (string) $s ); }
 	function sanitize_key( $s ) { return strtolower( preg_replace( '/[^a-z0-9_\-]/i', '', (string) $s ) ); }
 	function is_user_logged_in() { return $GLOBALS['logged_in']; }
+	function did_action( $t ) { return 'init' === $t ? 1 : 0; }
+	function doing_action( $t ) { return false; }
+	function esc_html( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES ); }
 	function is_wp_error( $t ) { return false; }
 	function securelite_client_ip() { return $GLOBALS['ip'] ?? '203.0.113.5'; }
 	function securelite_setting( $k, $d = null ) { return $GLOBALS['settings'][ $k ] ?? $d; }

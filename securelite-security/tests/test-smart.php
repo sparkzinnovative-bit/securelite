@@ -25,6 +25,9 @@ namespace {
 	function esc_html__( $s, $d = null ) { return $s; }
 	function __( $s, $d = null ) { return $s; }
 	function is_user_logged_in() { return $GLOBALS['logged_in']; }
+	function did_action( $t ) { return 'init' === $t ? 1 : 0; }
+	function doing_action( $t ) { return false; }
+	function esc_html( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES ); }
 	function is_wp_error( $t ) { return false; }
 	function securelite_setting( $k, $d = null ) { return $GLOBALS['settings'][ $k ] ?? $d; }
 	function securelite_client_ip() { return $GLOBALS['ip']; }

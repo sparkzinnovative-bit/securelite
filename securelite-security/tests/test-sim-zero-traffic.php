@@ -491,7 +491,7 @@ namespace {
 	$r = $run( 'comment_spam' );
 	ok( 'not_enabled' === $r['status'] && isset( SecureLite\Verification::FIXABLE['comment_spam'] ), 'shield off: "not enabled", with Enable & re-test' );
 	boot( $all_on );
-	$GLOBALS['wp_filter']['init'] = array();
+	$GLOBALS['wp_filter']['plugins_loaded'] = array();
 	ok( 'failed' === $run( 'comment_spam' )['status'], 'shield on but unhooked from submissions: "failed"' );
 	$GLOBALS['options'] = array();
 
