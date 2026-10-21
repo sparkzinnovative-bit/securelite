@@ -34,6 +34,13 @@ namespace {
 	function add_action( $t, $cb, $p = 10, $a = 1 ) { add_filter( $t, $cb, $p, $a ); }
 	function home_url( $p = '' ) { return 'https://www.example.org' . $p; }
 	function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
+	$GLOBALS['shared'] = false; $GLOBALS['actions'] = array(); $GLOBALS['ran'] = array(); $GLOBALS['can'] = true;
+	function securelite_ip_is_shared() { return $GLOBALS['shared']; }
+	function has_action( $t ) { return in_array( $t, $GLOBALS['actions'], true ); }
+	function do_action( $t ) { $GLOBALS['ran'][] = $t; }
+	function rocket_clean_domain() { $GLOBALS['ran'][] = 'rocket'; }
+	function current_user_can( $c ) { return $GLOBALS['can']; }
+	function delete_option( $k ) { unset( $GLOBALS['opts'][ $k ] ); return true; }
 	class Died extends Exception {}
 	function wp_die( $m, $t = '', $a = array() ) { $GLOBALS['died'] = array( $m, $a ); throw new Died( $m ); }
 }
@@ -78,8 +85,8 @@ namespace {
 	$two = $now - 2 * DAY_IN_SECONDS;
 	$old = array( 'comment' => 'hello from an old cached page' );
 	ok( 'refuse:no_form' === CS::decide( $old, $two, $now, 0, 5, false, 0, false ), 'first week, but not sent from one of the site\'s pages (a bot posting directly): refused, not held' );
-	ok( 'hold' === CS::decide( $old, $two, $now, 0, 5, false, 2, true ), 'first week, from the site\'s own page: held (third this hour)' );
-	ok( 'refuse:no_form' === CS::decide( $old, $two, $now, 0, 5, false, 3, true ), 'first week, but three already held this hour across the site: refused, so a flood cannot fill the queue' );
+	ok( 'hold' === CS::decide( $old, $two, $now, 0, 5, false, 9, true ), 'first week, from the site\'s own page: held (tenth this hour)' );
+	ok( 'refuse:no_form' === CS::decide( $old, $two, $now, 0, 5, false, 10, true ), 'first week, but ten already held this hour across the site: refused, so a flood cannot fill the queue' );
 
 	echo "\nBots are refused\n";
 	ok( 'refuse:no_form' === $D( array( 'comment' => 'buy pills', 'author' => 'Bob', 'email' => 'b@x.ru' ) ), 'posting straight to wp-comments-post.php without the form: refused' );
@@ -122,13 +129,47 @@ namespace {
 		$_POST = array( 'comment' => 'buy pills', 'comment_post_ID' => '7' );
 		try { ( new CS() )->check_submission(); $held++; } catch ( Died $e ) { $refused++; }
 	}
-	ok( 3 === $held && 27 === $refused && 3 === CS::held_since( 24 ) && $before + 27 === CS::refused_since( 24 ), '30 old-form comments in the first week: 3 held for approval, 27 refused (no referring page, or over the hourly hold limit)' );
+	ok( 10 === $held && 20 === $refused && 10 === CS::held_since( 24 ) && $before + 20 === CS::refused_since( 24 ), '30 old-form comments in the first week: 10 held for approval, 20 refused (15 with no referring page, 5 over the hourly hold limit)' );
 	ok( false === CS::quiet_hold( true, 5 ), 'a held comment sends no moderation email (the daily summary counts them instead)' );
 	$_SERVER['HTTP_REFERER'] = 'https://evil.example/';
 	ok( false === CS::from_site(), 'a referring page on another site does not count as this site' );
 	$_SERVER['HTTP_REFERER'] = 'http://example.org/post/';
 	ok( true === CS::from_site(), 'this site, with or without www, http or https, counts' );
 	unset( $_SERVER['HTTP_REFERER'] );
+
+	echo "\nPeople sharing one address (office, college, mobile network)\n";
+	$GLOBALS['opts'][ CS::SEEN_OPTION ] = time() - 30 * DAY_IN_SECONDS;
+	$GLOBALS['transients'] = array();
+	$GLOBALS['ip'] = '49.36.10.10';
+	$post = function ( $name ) use ( $F ) { $_POST = array( $F => 'Nice post', 'comment' => '', 'securelite_cs' => '1', 'author' => $name, 'email' => strtolower( $name ) . '@example.com', 'comment_post_ID' => '7' ); try { ( new CS() )->check_submission(); return 'ok'; } catch ( Died $e ) { return 'refused'; } };
+	$r = array(); for ( $i = 1; $i <= 6; $i++ ) { $r[] = $post( 'Asha' ); }
+	ok( array( 'ok', 'ok', 'ok', 'ok', 'ok', 'refused' ) === $r, 'one person: 5 comments an hour, the 6th refused' );
+	$r = array(); for ( $i = 1; $i <= 15; $i++ ) { $r[] = $post( 'Person' . $i ); }
+	ok( 15 === count( array_keys( $r, 'ok', true ) ), 'fifteen other people on the same address: all get through' );
+	ok( 'refused' === $post( 'Person16' ), 'but past 20 comments an hour from one address, whoever they claim to be: refused' );
+	$GLOBALS['transients'] = array(); $GLOBALS['shared'] = true;
+	$r = array(); for ( $i = 1; $i <= 40; $i++ ) { $r[] = $post( 'Visitor' . $i ); }
+	ok( 40 === count( array_keys( $r, 'ok', true ) ), 'behind a proxy SecureLite cannot see past: 40 different people all get through (no per-address limit)' );
+	$r = array(); for ( $i = 1; $i <= 6; $i++ ) { $r[] = $post( 'Same' ); }
+	ok( 'refused' === $r[5], 'and one person posting 6 is still refused' );
+	$_POST = array( 'comment' => 'buy pills', 'comment_post_ID' => '7' );
+	try { ( new CS() )->check_submission(); $botok = true; } catch ( Died $e ) { $botok = false; }
+	ok( ! $botok, 'a bot posting without the form is still refused behind a proxy' );
+	$GLOBALS['shared'] = false; $GLOBALS['transients'] = array();
+
+	echo "\nOld cached pages are cleared when protection starts\n";
+	$GLOBALS['actions'] = array( 'litespeed_purge_all' ); $GLOBALS['ran'] = array(); $GLOBALS['settings']['comment_shield'] = 1;
+	CS::maybe_clear_caches();
+	ok( array( 'litespeed_purge_all', 'rocket', 'securelite_clear_page_caches' ) === $GLOBALS['ran'], 'LiteSpeed (used by Hostinger) and WP Rocket are asked to clear their page cache' );
+	ok( array( 'LiteSpeed Cache', 'WP Rocket' ) === $GLOBALS['opts'][ CS::CLEARED_OPTION ]['caches'], 'and which caches were cleared is recorded' );
+	$GLOBALS['ran'] = array(); CS::maybe_clear_caches();
+	ok( array() === $GLOBALS['ran'], 'only once, not on every admin page' );
+	$GLOBALS['settings']['comment_shield'] = 0; CS::maybe_clear_caches();
+	$GLOBALS['settings']['comment_shield'] = 1; CS::maybe_clear_caches();
+	ok( in_array( 'litespeed_purge_all', $GLOBALS['ran'], true ), 'switched off and on again: cleared again' );
+	$GLOBALS['ran'] = array(); unset( $GLOBALS['opts'][ CS::CLEARED_OPTION ] ); $GLOBALS['can'] = false; CS::maybe_clear_caches();
+	ok( array() === $GLOBALS['ran'], 'never on a request from someone who is not an administrator' );
+	$GLOBALS['can'] = true;
 
 	echo "\nHeld comments go to moderation\n";
 	$r = new ReflectionProperty( 'SecureLite\\Comment_Shield', 'hold' ); $r->setAccessible( true );
@@ -143,9 +184,9 @@ namespace {
 	ok( in_array( '__return_false', $GLOBALS['filters']['pings_open'] ?? array(), true ), 'trackbacks and pingbacks are switched off' );
 
 	echo "\nWhat SecureLite stopped: exact daily counts\n";
-	ok( 67 === ( SecureLite\Stats::totals( 1 )['comment_blocked'] ?? 0 ), 'every refused comment is in today\'s total (the floods above: 40 + 27)' );
+	ok( 64 === ( SecureLite\Stats::totals( 1 )['comment_blocked'] ?? 0 ), 'every refused comment is in today\'s total (the floods above: 40 + 20, and 4 from the shared-address tests)' );
 	$rows = SecureLite\Stats::table();
-	ok( 1 === count( $rows ) && 'Spam comments refused' === $rows[0]['label'] && 67 === $rows[0]['today'] && 67 === $rows[0]['month'], 'the dashboard shows one plain line for it, with today, 7 and 30 days' );
+	ok( 1 === count( $rows ) && 'Spam comments refused' === $rows[0]['label'] && 64 === $rows[0]['today'] && 64 === $rows[0]['month'], 'the dashboard shows one plain line for it, with today, 7 and 30 days' );
 
 	echo "\nPingbacks and trackbacks are counted\n";
 	$GLOBALS['settings'] = array( 'comment_shield' => 1, 'block_xmlrpc' => 1, 'login_protection' => 1 );

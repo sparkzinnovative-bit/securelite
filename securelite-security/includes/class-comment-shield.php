@@ -13,8 +13,13 @@
  *     into the visible box; a bot that fills "comment" fills the decoy.
  *  2. A bot that posts straight to wp-comments-post.php without ever loading
  *     the form sends neither the site's field name nor the form's marker.
- *  3. A small per-address limit (default 5 an hour) stops a flood that does
- *     load the form.
+ *  3. A small hourly limit stops a flood that does load the form: 5 an hour
+ *     (the setting) from one person — the same name and email from one
+ *     address — and 20 an hour from one address whoever they claim to be, so
+ *     people sharing an office, college or mobile network address are not
+ *     refused for each other's comments. Behind a proxy SecureLite cannot see
+ *     past, where everyone shares one address, only the per-person limit
+ *     applies.
  *  4. Trackbacks and pingbacks are switched off: on almost every site they are
  *     only ever spam.
  *
@@ -22,13 +27,15 @@
  * stays valid. Pages cached before SecureLite started changing the form hold
  * the old form for a while, so for the first week after the form is first
  * seen, a comment from an old form is held for moderation rather than refused,
- * and never published automatically. Only a few are held an hour across the
+ * and never published automatically. Only ten are held an hour across the
  * whole site, and only when sent from one of the site's own pages (a browser
  * sends the page it came from; bots posting straight to wp-comments-post.php
  * usually do not): the rest are refused, so a bot flood on day one does not
  * fill the moderation queue. Held comments send no email each; the daily
  * summary counts them — a flood of moderation emails is what uses up a
  * host's mail allowance and silences every other email from the site.
+ * To keep that week short, SecureLite clears the page cache of the common
+ * caching plugins once, when comment protection starts.
  * Logged-in users are not checked.
  *
  * @package SecureLite
@@ -52,13 +59,19 @@ class Comment_Shield {
 	const GRACE = 7 * DAY_IN_SECONDS;
 
 	/** Comments held an hour across the whole site during the first week. */
-	const HOLD_CAP = 3;
+	const HOLD_CAP = 10;
 
 	/** State key: hourly counts of held comments. */
 	const HELD_KEY = 'comment_held_hours';
 
-	/** Default comments per address per hour. */
+	/** Option: when (and which) page caches were cleared as protection started. */
+	const CLEARED_OPTION = 'securelite_cs_cache_cleared';
+
+	/** Default comments per person (name + email + address) per hour. */
 	const DEFAULT_LIMIT = 5;
+
+	/** Comments per address per hour, whoever posts them: at least this, or 4 x the per-person limit. */
+	const ADDRESS_LIMIT = 20;
 
 	/** State key: hourly counts of refused comments, for the daily summary. */
 	const COUNT_KEY = 'comment_blocked_hours';
@@ -164,9 +177,19 @@ class Comment_Shield {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- the comment form has no nonce; this is the spam check that stands in for one.
 		$post   = wp_unslash( $_POST );
 		$ip     = securelite_client_ip();
-		$key    = 'securelite_cs_' . md5( $ip );
-		$recent = (int) get_transient( $key );
-		$limit  = (int) securelite_setting( 'comment_limit', self::DEFAULT_LIMIT );
+		$limit  = max( 1, (int) securelite_setting( 'comment_limit', self::DEFAULT_LIMIT ) );
+		$shared = function_exists( 'securelite_ip_is_shared' ) && securelite_ip_is_shared();
+
+		// Per person: the same name and email from one address.
+		$who     = strtolower( trim( isset( $post['email'] ) && is_string( $post['email'] ) ? $post['email'] : '' ) ) . '|' . strtolower( trim( isset( $post['author'] ) && is_string( $post['author'] ) ? $post['author'] : '' ) );
+		$who_key = 'securelite_csw_' . md5( $ip . '|' . $who );
+		// Per address, whoever they claim to be (not applied when every visitor
+		// shares the address of a proxy SecureLite cannot see past).
+		$key       = 'securelite_cs_' . md5( $ip );
+		$by_who    = (int) get_transient( $who_key );
+		$by_ip     = $shared ? 0 : (int) get_transient( $key );
+		$over      = $by_who >= $limit || $by_ip >= max( self::ADDRESS_LIMIT, 4 * $limit );
+		$recent    = $over ? $limit : 0;
 
 		$verdict = self::decide( (array) $post, (int) get_option( self::SEEN_OPTION, 0 ), time(), $recent, $limit, is_user_logged_in(), self::hours_total( self::HELD_KEY, 1 ), self::from_site() );
 
@@ -183,7 +206,10 @@ class Comment_Shield {
 		}
 
 		if ( ! is_user_logged_in() ) {
-			set_transient( $key, $recent + 1, HOUR_IN_SECONDS );
+			set_transient( $who_key, $by_who + 1, HOUR_IN_SECONDS );
+			if ( ! $shared ) {
+				set_transient( $key, $by_ip + 1, HOUR_IN_SECONDS );
+			}
 		}
 
 		// Hand WordPress the real comment under the name it expects.
@@ -253,6 +279,75 @@ class Comment_Shield {
 			return 0;
 		}
 		return $approved;
+	}
+
+	/**
+	 * Once, when comment protection starts (on install, update, or switching
+	 * it back on), clear the page caches of the common caching plugins, so
+	 * copies of pages saved with the old comment form are replaced within
+	 * minutes rather than when each cache expires. Runs on an admin page,
+	 * never during a visitor's request.
+	 */
+	public static function maybe_clear_caches() {
+		$on      = (bool) securelite_setting( 'comment_shield', 1 );
+		$cleared = get_option( self::CLEARED_OPTION );
+		if ( ! $on ) {
+			if ( false !== $cleared ) {
+				delete_option( self::CLEARED_OPTION ); // Clear again if switched back on.
+			}
+			return;
+		}
+		if ( false !== $cleared || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$done = self::clear_page_caches();
+		update_option( self::CLEARED_OPTION, array( 'at' => time(), 'caches' => $done ), false );
+		if ( $done ) {
+			Queue::add( 'cache_cleared', array( 'caches' => implode( ', ', $done ) ), 0 );
+		}
+	}
+
+	/**
+	 * Ask each installed caching plugin to clear its whole page cache, using
+	 * that plugin's own public function or action.
+	 *
+	 * @return string[] Names of the caches that were asked.
+	 */
+	public static function clear_page_caches() {
+		$done = array();
+		if ( has_action( 'litespeed_purge_all' ) ) {
+			do_action( 'litespeed_purge_all' );
+			$done[] = 'LiteSpeed Cache';
+		}
+		if ( function_exists( 'rocket_clean_domain' ) ) {
+			rocket_clean_domain();
+			$done[] = 'WP Rocket';
+		}
+		if ( function_exists( 'w3tc_flush_all' ) ) {
+			w3tc_flush_all();
+			$done[] = 'W3 Total Cache';
+		}
+		if ( function_exists( 'wp_cache_clear_cache' ) ) {
+			wp_cache_clear_cache();
+			$done[] = 'WP Super Cache';
+		}
+		if ( function_exists( 'sg_cachepress_purge_cache' ) ) {
+			sg_cachepress_purge_cache();
+			$done[] = 'SiteGround Speed Optimizer';
+		}
+		if ( has_action( 'breeze_clear_all_cache' ) ) {
+			do_action( 'breeze_clear_all_cache' );
+			$done[] = 'Breeze';
+		}
+		if ( has_action( 'cache_enabler_clear_complete_cache' ) ) {
+			do_action( 'cache_enabler_clear_complete_cache' );
+			$done[] = 'Cache Enabler';
+		}
+		/**
+		 * Clear any other page cache when SecureLite's comment protection starts.
+		 */
+		do_action( 'securelite_clear_page_caches' );
+		return $done;
 	}
 
 	/**

@@ -39,7 +39,8 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Cloudflare', 'securelite-security' ); ?></th>
-				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[proxy_cloudflare]" value="1" <?php checked( $g( 'proxy_cloudflare', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Trust Cloudflare’s published edge addresses', 'securelite-security' ); ?></span></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[proxy_cloudflare]" value="1" <?php checked( $g( 'proxy_cloudflare', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Trust Cloudflare’s published edge addresses', 'securelite-security' ); ?></span></label>
+				<p class="description"><?php esc_html_e( 'Cloudflare is now recognised automatically, with or without these switches. They matter only if something else sits between Cloudflare and your site.', 'securelite-security' ); ?></p></td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_proxies"><?php esc_html_e( 'Trusted proxies', 'securelite-security' ); ?></label></th>
@@ -60,8 +61,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 					</p>
 					<?php if ( $g( 'behind_proxy', 0 ) && $sl_diag['forwarded'] && ! $sl_diag['remote_trusted'] ) : ?>
 						<p class="description"><strong><?php esc_html_e( 'A forwarded IP header arrived, but the connection did not come from a trusted proxy, so it was ignored. If you use Cloudflare, turn on the preset above; otherwise add your proxy’s address.', 'securelite-security' ); ?></strong></p>
-					<?php elseif ( ! $g( 'behind_proxy', 0 ) && securelite_ip_in_list( $sl_diag['remote'], securelite_cloudflare_ranges() ) ) : ?>
-						<p class="description"><strong><?php esc_html_e( 'This request came through Cloudflare, but proxy mode is off — every visitor currently looks like a Cloudflare address. Turn on “Behind a proxy/CDN” and the Cloudflare preset.', 'securelite-security' ); ?></strong></p>
+					<?php elseif ( 'CF-Connecting-IP' === $sl_diag['source'] ) : ?>
+						<p class="description"><?php esc_html_e( 'This request came through Cloudflare. SecureLite recognised it and is using your real address.', 'securelite-security' ); ?></p>
+					<?php elseif ( securelite_ip_is_shared() ) : ?>
+						<p class="description"><strong><?php esc_html_e( 'This request came through a proxy or load balancer that SecureLite cannot see past, so every visitor looks the same. Rate limiting and the hourly comment limit are paused until you turn on “Behind a proxy/CDN” above.', 'securelite-security' ); ?></strong></p>
 					<?php endif; ?>
 				</td>
 			</tr>

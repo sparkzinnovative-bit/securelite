@@ -264,6 +264,11 @@ class Rate_Limiter {
 		if ( securelite_ip_allowed() ) {
 			return true;
 		}
+		// Behind a proxy SecureLite cannot see past, every visitor shares one
+		// address: limiting it would limit everyone at once.
+		if ( securelite_ip_is_shared() ) {
+			return true;
+		}
 
 		// robots.txt and the sitemaps are how a crawler discovers what to fetch
 		// and how fast to fetch it. Throttling those turns a polite crawler into

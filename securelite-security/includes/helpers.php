@@ -40,6 +40,30 @@ function securelite_client_ip() {
 }
 
 /**
+ * Is the visitor hidden behind a proxy SecureLite cannot see past?
+ *
+ * True when the connection comes from a private or local network address (a
+ * proxy or load balancer run by the host) with a forwarded-address header,
+ * and SecureLite has not been told to trust it. Every visitor then shares
+ * that one address, so limits counted per address (rate limiting, comments
+ * an hour) would add up everyone's visits: they are not applied. A visitor
+ * cannot cause this: their connection would have to come from inside the
+ * host's own network. Turning on "Behind a proxy/CDN" fixes it.
+ *
+ * @return bool
+ */
+function securelite_ip_is_shared() {
+	if ( null !== securelite_simulated_ip() ) {
+		return false;
+	}
+	$diag = securelite_ip_diagnostic();
+	if ( 'REMOTE_ADDR' !== $diag['source'] || ! $diag['forwarded'] ) {
+		return false;
+	}
+	return false === filter_var( $diag['remote'], FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE );
+}
+
+/**
  * The address Attack Simulation's in-process login test runs as.
  *
  * When a host firewall stops the simulation's test logins before WordPress
@@ -90,6 +114,21 @@ function securelite_ip_diagnostic() {
 		'remote_trusted' => false,
 		'forwarded'      => '' !== implode( '', $headers ),
 	);
+
+	// Cloudflare is recognised automatically. A connection that really comes
+	// from Cloudflare's published edge addresses carries the visitor's address
+	// in CF-Connecting-IP, which Cloudflare sets itself; a visitor cannot make
+	// their connection come from Cloudflare's network, so they cannot fake it.
+	// Without this, every visitor on a Cloudflare site looks like one of a few
+	// Cloudflare addresses and shares one set of limits.
+	if ( '' !== $headers['HTTP_CF_CONNECTING_IP']
+		&& filter_var( $headers['HTTP_CF_CONNECTING_IP'], FILTER_VALIDATE_IP )
+		&& securelite_ip_in_list( $remote, securelite_cloudflare_ranges() ) ) {
+		$out['ip']             = $headers['HTTP_CF_CONNECTING_IP'];
+		$out['source']         = 'CF-Connecting-IP';
+		$out['remote_trusted'] = true;
+		return $out;
+	}
 
 	$opts = get_option( 'securelite_settings', array() );
 	if ( empty( $opts['behind_proxy'] ) ) {

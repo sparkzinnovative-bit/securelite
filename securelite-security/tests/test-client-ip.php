@@ -41,7 +41,10 @@ echo "\nGenuine Cloudflare\n";
 $cf = array( 'behind_proxy' => 1, 'proxy_cloudflare' => 1 );
 ok( '203.0.113.5' === reqip( $cf, array( 'REMOTE_ADDR' => $cf_edge, 'HTTP_CF_CONNECTING_IP' => '203.0.113.5', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5' ) ), 'CF edge → CF-Connecting-IP used' );
 ok( '2001:db8::7' === reqip( $cf, array( 'REMOTE_ADDR' => $cf_v6, 'HTTP_CF_CONNECTING_IP' => '2001:db8::7' ) ), 'IPv6 CF edge works' );
-ok( $cf_edge === reqip( $on, array( 'REMOTE_ADDR' => $cf_edge, 'HTTP_CF_CONNECTING_IP' => '203.0.113.5' ) ), 'without the preset, a CF edge is not trusted' );
+ok( '203.0.113.5' === reqip( $on, array( 'REMOTE_ADDR' => $cf_edge, 'HTTP_CF_CONNECTING_IP' => '203.0.113.5' ) ), 'without the preset, a real CF edge is still recognised (0.2.22: automatic)' );
+ok( '203.0.113.5' === reqip( array(), array( 'REMOTE_ADDR' => $cf_edge, 'HTTP_CF_CONNECTING_IP' => '203.0.113.5' ) ), 'and with proxy mode off entirely, so every Cloudflare visitor is not one address' );
+ok( $attacker === reqip( array(), array( 'REMOTE_ADDR' => $attacker, 'HTTP_CF_CONNECTING_IP' => '203.0.113.5' ) ), 'a forged CF-Connecting-IP from outside Cloudflare is still ignored' );
+ok( $cf_edge === reqip( array(), array( 'REMOTE_ADDR' => $cf_edge, 'HTTP_CF_CONNECTING_IP' => 'garbage' ) ), 'a malformed CF-Connecting-IP is ignored' );
 ok( '203.0.113.5' === reqip( $cf, array( 'REMOTE_ADDR' => $cf_edge, 'HTTP_X_FORWARDED_FOR' => '6.6.6.6, 203.0.113.5' ) ), 'CF edge, no CF header: rightmost untrusted XFF hop, not the client-supplied leftmost' );
 
 echo "\nLocal reverse proxy / load balancer\n";
@@ -52,6 +55,20 @@ ok( '203.0.113.5' === reqip( $on, array( 'REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FO
 ok( '2001:db8::5' === reqip( $on, array( 'REMOTE_ADDR' => '::1', 'HTTP_X_FORWARDED_FOR' => '[2001:db8::5]:443' ) ), 'bracketed IPv6 with port' );
 ok( '10.0.0.2' === reqip( $on, array( 'REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => 'garbage, 203.0.113.5' ) ), 'malformed chain falls back to REMOTE_ADDR' );
 ok( '10.0.0.9' === reqip( $on, array( 'REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '10.0.0.9, 10.0.0.8' ) ), 'all-internal chain: earliest hop' );
+
+echo "\nA host's proxy SecureLite cannot see past (proxy mode off)\n";
+reqip( array(), array( 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5' ) );
+ok( securelite_ip_is_shared(), 'local proxy with a forwarded header: visitors share one address, so per-address limits pause' );
+reqip( array(), array( 'REMOTE_ADDR' => '10.0.3.7', 'HTTP_X_REAL_IP' => '203.0.113.5' ) );
+ok( securelite_ip_is_shared(), 'private load balancer: the same' );
+reqip( array(), array( 'REMOTE_ADDR' => $attacker, 'HTTP_X_FORWARDED_FOR' => '203.0.113.5' ) );
+ok( ! securelite_ip_is_shared(), 'a visitor adding a forwarded header to a direct connection cannot switch limits off' );
+reqip( array(), array( 'REMOTE_ADDR' => '127.0.0.1' ) );
+ok( ! securelite_ip_is_shared(), 'a local request with no forwarded header is not a proxy' );
+reqip( $on, array( 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5' ) );
+ok( ! securelite_ip_is_shared(), 'with proxy mode on, the real address is used and limits apply' );
+reqip( array(), array( 'REMOTE_ADDR' => $cf_edge, 'HTTP_CF_CONNECTING_IP' => '203.0.113.5' ) );
+ok( ! securelite_ip_is_shared(), 'Cloudflare is not "shared": the real address is known' );
 
 echo "\nOwner-listed public proxy\n";
 $lb = array( 'behind_proxy' => 1, 'trusted_proxies' => "203.0.113.200\n198.18.0.0/15" );
