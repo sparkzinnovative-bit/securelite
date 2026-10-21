@@ -18,7 +18,7 @@ https://www.youtube.com/watch?v=wMXKVXDOcWo
 
 Most security plugins give you a list of switches and leave you hoping they work. SecureLite adds a button that finds out.
 
-**Run Attack Simulation** runs fourteen real attacks against SecureLite's real protections — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, comment spam from bots, attack-tool signatures, a malware sample, PHP execution in your uploads folder, and whether your .git directory or readme.html can be downloaded by anyone — and confirms that a real request to your site actually reaches those protections. It then reports, per protection, whether it would block, is switched off, or failed. Where a setting would fix it, an Enable & re-test button is right there. The result is a printable report you can hand to a client.
+**Run Attack Simulation** runs fifteen real attacks against SecureLite's real protections — SQL injection, XSS, directory traversal, user enumeration, brute force, malicious and executable uploads, XML-RPC abuse, comment spam from bots, password bots without a real browser, attack-tool signatures, a malware sample, PHP execution in your uploads folder, and whether your .git directory or readme.html can be downloaded by anyone — and confirms that a real request to your site actually reaches those protections. It then reports, per protection, whether it would block, is switched off, or failed. Where a setting would fix it, an Enable & re-test button is right there. The result is a printable report you can hand to a client.
 
 It is built to run on a live site. The attacks run inside WordPress, not over the network, so there is nothing for your host's firewall, your CDN or another security plugin to see or react to, no failed logins, and nothing left behind — not even in your security log. You do not need a staging copy.
 
@@ -45,6 +45,7 @@ SecureLite is new, so it has no years of reputation to point to. Here is what yo
 * **Malware scanner** — every WordPress core file is compared with the official release, so a web shell dropped into wp-includes or the site root, or a changed core file, is reported as Critical with certainty. PHP, JavaScript and HTML elsewhere get signature and heuristic scanning for backdoors, web shells and packed payloads, and matches in wordpress.org plugins are checked against the official release so unmodified library code is not reported as malware. The database is scanned for injected fake-captcha and redirect scripts that a file scanner would never find.
 * **File-integrity monitoring** — event-driven, with a lightweight sweep over the paths attackers actually touch: wp-config.php, .htaccess, mu-plugins, dropins, theme functions.php, and any PHP appearing in uploads.
 * **Rate limiting** — refuses floods from one address before the page renders, counted over a rolling minute, with a tighter budget for unauthenticated admin-ajax. Logged-in users are never limited, and genuine Google and Bing crawlers are verified and let through.
+* **Smart protection** — when SecureLite is not sure a visitor is a person, it checks their browser instead of refusing them. A real browser passes in a moment, usually without the person noticing; bots that do not run a real browser are stopped before WordPress does any work. Password bots sending logins straight to wp-login.php never reach the password check, a comment sent without your page is checked before it is saved, and a person on a busy shared address who goes over the traffic limit passes the check and carries on instead of being refused. No puzzles, no CAPTCHA, no outside service.
 * **Comment spam protection** — refuses comments from bots without any outside service. A bot that posts without loading your comment form, or fills in a box people never see, is turned away, and one person can post only a few comments an hour. People sharing an address (an office, a college, a mobile network) are not refused for each other's comments. People see no change to the form. Trackbacks and pingbacks are switched off.
 * **XML-RPC protection** — refuses the two things bots use XML-RPC for: guessing account passwords and pingbacks. Jetpack, apps and tools that connect with an application password keep working.
 * **Uploads PHP check** — the exact rule, for Apache/LiteSpeed (.htaccess) or nginx, that stops PHP executing in your uploads folder, and an Attack Simulation check that confirms your server enforces it. SecureLite never edits .htaccess or any other server configuration file itself.
@@ -93,7 +94,7 @@ The firewall, rate limiting, login protection, XML-RPC protection and the commen
 
 The core protection is what you would expect from a good free security plugin: a firewall, a malware scanner, brute force protection, two-factor authentication and hide login.
 
-What is different is how you know it works. Attack Simulation runs fourteen real attacks against your own site, confirms that real requests reach the protections it tested, and shows, check by check, what was blocked, what is switched off and what failed, with one-click fixes. It runs inside WordPress, so it is safe on a live site and leaves nothing behind.
+What is different is how you know it works. Attack Simulation runs fifteen real attacks against your own site, confirms that real requests reach the protections it tested, and shows, check by check, what was blocked, what is switched off and what failed, with one-click fixes. It runs inside WordPress, so it is safe on a live site and leaves nothing behind.
 
 It is also deliberately quiet and private: no account or licence key, no upgrade nags, nothing about your site sent anywhere, and safeguards so you can't lock yourself out.
 
@@ -172,6 +173,10 @@ It blocks from the moment it is installed, with safety nets for the people who r
 
 It stops spam from bots, which is nearly all of it, without sending your comments anywhere: a bot that posts without loading your comment form, or fills in a box people never see, is refused, and one person can post only a few comments an hour (and one address 20, whoever posts them). It does not judge what a person writes by hand; for that, keep comment moderation on or use a service that reviews comment content. Comments from logged-in users are never checked.
 
+= Will my visitors see a CAPTCHA or a puzzle? =
+
+No. Smart protection checks the browser, not the person: on the login page and pages with a comment form the check runs in the background as the page loads. Someone who sends a form before it finishes, or whose page was saved by a cache, sees a "checking your browser" page for a moment, and then their login or comment goes through by itself. With JavaScript switched off, a comment can still be sent for your approval; logging in needs JavaScript while Smart protection is on. A bot that drives a full browser can pass the check, but then the other protections still apply to it: the hidden field, the per-person limits and the lockout.
+
 = Does it phone home? =
 
 No. Nothing about your site, your users or your security events ever leaves your server. There is no account, no API key, no telemetry and no third-party service.
@@ -181,6 +186,10 @@ The one outbound request is to WordPress.org itself, the same servers WordPress 
 Two commitments come with that, and they are permanent. Nothing in this plugin will ever require an account or a key to keep working. And no protection will ever behave differently because you have not connected the plugin to anything — the firewall, the scanner, the lockout and two-factor do exactly the same job either way, forever.
 
 Every protection runs on your own server, which also means no outage anywhere else can affect your site, and nobody but you can see your security events.
+
+= Does it set cookies? =
+
+Only for visitors who pass Smart protection's browser check: a signed pass (`securelite_pass`, plus `securelite_passed` so the check is not repeated) that lasts a day, and briefly the check's answer (`securelite_proof`). They contain no personal information and are not used for anything else. Switching Smart protection off stops them.
 
 = Does it write files on my server? =
 
@@ -202,7 +211,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Screenshots ==
 
-1. Attack Simulation — fourteen real attacks run against SecureLite's protections, plus a check that real requests reach them, with an honest pass, not-enabled or failed result for each, and a printable report.
+1. Attack Simulation — fifteen real attacks run against SecureLite's protections, plus a check that real requests reach them, with an honest pass, not-enabled or failed result for each, and a printable report.
 2. Dashboard — security score, recent firewall blocks, and current malware scanner findings.
 3. Firewall — blocked requests with the rule that matched and the parameter it matched on.
 4. Login protection — limit login attempts, two-factor (2FA), hide login URL and trusted IPs.
@@ -216,7 +225,8 @@ SecureLite does not send telemetry and does not require an account or an API key
 * Improved: rate limiting counts over a rolling minute. It used to restart its count at the top of every minute, so a flood that straddled the minute could get through; in testing, 300 requests in 10 seconds across the minute were all let through before this change and cut off after it.
 * New: Cloudflare is recognised automatically. Visitors are seen by their real address, not as one of a few Cloudflare addresses, so one visitor's limits and lockouts no longer apply to everyone else on Cloudflare. A connection that does not really come from Cloudflare cannot use this to fake its address.
 * New: if your host puts a proxy in front of your site and SecureLite has not been told, rate limiting and the hourly comment limit pause instead of treating every visitor as one, and the security score tells you to turn on "Behind a proxy/CDN".
-* Attack Simulation checks comment spam too (fourteen attacks and the reach check).
+* New: Smart protection, on by default. When SecureLite is not sure a visitor is a person, it checks their browser instead of refusing them, with no puzzle and no outside service. Logins and comments sent without a browser are stopped before WordPress checks a password or saves anything; a person who goes over the traffic limit (for example on a busy office or mobile network) passes the check and gets more room instead of a refusal; an unproven visitor that looks like a script (no browser headers, or blocked by the firewall in the last hour) gets less room. In the first week, comments from pages cached before the update that pass the check go straight through instead of waiting for approval.
+* Attack Simulation checks comment spam and password bots without a browser too (fifteen attacks and the reach check).
 * Fixed: the daily summary could stop for good without any sign. Its daily task is only created when the plugin is activated, so if it ever went missing, nothing put it back. SecureLite now checks on each visit to the admin area, sets up any missing scheduled task again, and tells you it did.
 * Settings > Notifications has a new Status line. It shows when the daily summary last ran and what it did (sent one, or there was nothing to report), when it runs next, and, if the last email failed, the error your site's mailer gave. The Support screen's system report shows the same.
 * A failed alert or summary is no longer silent: the mailer's error is kept and shown until the next email goes through.
@@ -391,7 +401,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 == Upgrade Notice ==
 
 = 0.2.22 =
-SecureLite now blocks from install: the firewall and rate limiting switch to Block, and new comment spam protection stops bots. XML-RPC protection no longer breaks Jetpack. Cloudflare visitors are recognised automatically. Settings > Notifications shows when emails last went out.
+SecureLite now blocks from install: firewall and rate limiting switch to Block, and new comment spam protection and Smart protection stop bots without puzzles. XML-RPC protection no longer breaks Jetpack. Cloudflare is recognised automatically.
 
 = 0.2.21 =
 The uploads PHP check now gives a clear pass or fail on many more sites, and no longer stops at an http-to-https redirect. Nothing is written to your server.

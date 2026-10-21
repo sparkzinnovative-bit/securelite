@@ -191,7 +191,24 @@ class Comment_Shield {
 		$over      = $by_who >= $limit || $by_ip >= max( self::ADDRESS_LIMIT, 4 * $limit );
 		$recent    = $over ? $limit : 0;
 
-		$verdict = self::decide( (array) $post, (int) get_option( self::SEEN_OPTION, 0 ), time(), $recent, $limit, is_user_logged_in(), self::hours_total( self::HELD_KEY, 1 ), self::from_site() );
+		$smart   = class_exists( __NAMESPACE__ . '\\Smart' ) && Smart::enabled() && ! is_user_logged_in();
+		$held    = self::hours_total( self::HELD_KEY, 1 );
+		// With Smart protection the browser check decides about old cached
+		// forms, so the hourly hold cap only applies to what it cannot check.
+		$verdict = self::decide( (array) $post, (int) get_option( self::SEEN_OPTION, 0 ), time(), $recent, $limit, is_user_logged_in(), $smart ? 0 : $held, self::from_site() );
+
+		if ( $smart && ( 'allow' === $verdict || 'hold' === $verdict ) ) {
+			if ( Smart::passed() ) {
+				$verdict = 'allow'; // A real browser: an old cached form needs no holding.
+			} elseif ( ! empty( $post[ Smart::NOJS_FIELD ] ) ) {
+				// JavaScript is off: the owner decides, within the hourly cap.
+				$verdict = $held < self::HOLD_CAP ? 'hold' : 'refuse:nojs';
+			} else {
+				Smart::count( 'comment' );
+				Smart::render_check( 'comment', 403 );
+				return;
+			}
+		}
 
 		if ( 0 === strpos( $verdict, 'refuse:' ) ) {
 			self::count_refusal( $ip, substr( $verdict, 7 ) );
@@ -220,6 +237,7 @@ class Comment_Shield {
 		}
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
+		unset( $_POST['securelite_nojs'] );
 		if ( 'hold' === $verdict ) {
 			self::$hold = true;
 			self::hour_bump( self::HELD_KEY );

@@ -54,6 +54,11 @@ class Plugin {
 		// database — nothing is sent anywhere.
 		( new Signal_Collector() )->hooks();
 
+		// Smart protection: check the browser, not the person, when unsure.
+		if ( Smart::enabled() ) {
+			( new Smart() )->hooks();
+		}
+
 		// Comment spam from bots, refused from install.
 		if ( securelite_setting( 'comment_shield', 1 ) ) {
 			( new Comment_Shield() )->hooks();

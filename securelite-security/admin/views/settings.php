@@ -33,6 +33,11 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[enabled]" value="1" <?php checked( $g( 'enabled', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Run the SecureLite agent', 'securelite-security' ); ?></span></label></td>
 			</tr>
 			<tr>
+				<th scope="row"><?php esc_html_e( 'Smart protection', 'securelite-security' ); ?></th>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[smart_protection]" value="1" <?php checked( $g( 'smart_protection', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Check the browser, not the person (recommended)', 'securelite-security' ); ?></span></label>
+				<p class="description"><?php esc_html_e( 'When SecureLite is not sure a visitor is a person — a login or comment sent without your page, or a visitor going over the traffic limit — it checks their browser instead of refusing them. A real browser passes in a moment, usually without the person noticing. Bots that do not run a real browser are stopped before WordPress does any work. No puzzles, no outside service.', 'securelite-security' ); ?></p></td>
+			</tr>
+			<tr>
 				<th scope="row"><?php esc_html_e( 'Behind a proxy/CDN', 'securelite-security' ); ?></th>
 				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[behind_proxy]" value="1" <?php checked( $g( 'behind_proxy', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Trust forwarded IP headers (Cloudflare, reverse proxy)', 'securelite-security' ); ?></span></label>
 				<p class="description"><?php esc_html_e( 'Turn on if visitors reach your site through Cloudflare, a CDN, a load balancer or a reverse proxy. Forwarded IP headers are only believed when the connection comes from a trusted proxy, so turning this on cannot let an attacker fake their address.', 'securelite-security' ); ?></p></td>

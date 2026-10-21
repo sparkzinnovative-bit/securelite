@@ -88,6 +88,20 @@ class Rate_Limiter {
 		$prev  = $this->peek( $ip, $window, -1 );
 		$share = 1 - ( ( time() % $window ) / $window );
 		$count = $count + (int) floor( $prev * $share );
+
+		// Smart protection: a browser that has proved itself gets more room (a
+		// person on a shared address is not limited for the others on it); an
+		// unproven visitor showing clues of a script gets less. Only worked out
+		// once the count is high enough for it to matter.
+		$smart = class_exists( __NAMESPACE__ . '\\Smart' ) && Smart::enabled();
+		$low   = max( 5, (int) floor( $max / Smart::CLUE_RATE_DIVISOR ) );
+		if ( $smart && $count > $low ) {
+			if ( Smart::passed() ) {
+				$max *= Smart::PASS_RATE_FACTOR;
+			} elseif ( Smart::has_clues() ) {
+				$max = $low;
+			}
+		}
 		if ( $count <= $max ) {
 			return;
 		}
@@ -110,6 +124,14 @@ class Rate_Limiter {
 		}
 
 		if ( 'block' === securelite_setting( 'rate_mode', 'block' ) ) {
+			// A browser gets the check page instead of a refusal: a person
+			// passes it and carries on; a flood without a browser stops at a
+			// tiny page that costs almost nothing to send.
+			if ( $smart && ! $claims_crawler && ! Smart::passed() && Smart::is_navigation() ) {
+				Smart::count( 'flood' );
+				Smart::render_check( 'flood', 429 );
+				return;
+			}
 			if ( ! headers_sent() ) {
 				// A client claiming to be a crawler that did not verify is most
 				// likely an impostor — but if it is a real crawler we could not

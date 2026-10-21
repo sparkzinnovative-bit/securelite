@@ -192,6 +192,7 @@ namespace {
 	require __DIR__ . '/../includes/class-enforcer.php';
 	require __DIR__ . '/../includes/class-verification.php';
 	require __DIR__ . '/../includes/class-comment-shield.php';
+	require __DIR__ . '/../includes/class-smart.php';
 	if ( ! defined( 'NONCE_SALT' ) ) { define( 'NONCE_SALT', 'sim-test-salt' ); }
 
 	set_error_handler( function ( $no, $msg, $file, $line ) { global $fail; $fail++; echo "  FAIL  PHP warning: $msg ($file:$line)\n"; return true; } );
@@ -208,6 +209,7 @@ namespace {
 		if ( ! empty( $opts['login_protection'] ) ) { ( new SecureLite\Enforcer() )->hooks(); }
 		if ( ! empty( $opts['firewall'] ) ) { ( new SecureLite\Firewall() )->hooks(); }
 		if ( $opts['comment_shield'] ?? 1 ) { ( new SecureLite\Comment_Shield() )->hooks(); }
+		if ( $opts['smart_protection'] ?? 1 ) { ( new SecureLite\Smart() )->hooks(); }
 	}
 	$all_on = array(
 		'enabled'           => 1,
@@ -228,7 +230,7 @@ namespace {
 	$run = function ( $key, $base = 'https://example.com/' ) use ( $v, $check ) {
 		return $check->invoke( $v, $key, 'tok3n-for-this-run-0123456789abc', $base );
 	};
-	$attack_keys = array( 'sqli', 'xss', 'lfi', 'user_enum', 'bruteforce', 'upload_malicious', 'upload_executable', 'xmlrpc', 'comment_spam', 'bot', 'scanner' );
+	$attack_keys = array( 'sqli', 'xss', 'lfi', 'user_enum', 'bruteforce', 'upload_malicious', 'upload_executable', 'xmlrpc', 'comment_spam', 'smart', 'bot', 'scanner' );
 
 	// ------------------------------------------------------------------ 1
 	echo "\n1. A full run sends no attack and no login\n";
@@ -539,6 +541,19 @@ namespace {
 	ok( false !== strpos( SecureLite\Verification::scope_text(), 'not part of this test' ), 'scope line says host/CDN firewalls are not tested' );
 
 	@unlink( ABSPATH . 'readme.html' ); @rmdir( ABSPATH . '.git' ); @rmdir( ABSPATH . 'wp-content/uploads' ); @rmdir( ABSPATH . 'wp-content' ); @rmdir( ABSPATH );
+
+	echo "\n8. Smart protection (in memory: no login sent)\n";
+	boot( $all_on );
+	$cookies_before = $_COOKIE;
+	$r = $run( 'smart' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'was stopped before your password was checked' ), 'a bot\'s login without a browser is stopped, a forged check too, a real browser gets through' );
+	ok( $cookies_before === $_COOKIE && null === securelite_simulated_ip() && null === SecureLite\Smart::$on_check && ! SecureLite\Smart::$dry, 'the real request, cookies and address are put back' );
+	boot( array_merge( $all_on, array( 'smart_protection' => 0 ) ) );
+	$r = $run( 'smart' );
+	ok( 'not_enabled' === $r['status'] && isset( SecureLite\Verification::FIXABLE['smart'] ), 'switched off: "not enabled", with Enable & re-test' );
+	boot( $all_on );
+	remove_action( 'login_init', array( 'SecureLite\\Smart', 'check_login' ), 0 );
+	ok( 'failed' === $run( 'smart' )['status'], 'on but unhooked from the login: "failed"' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

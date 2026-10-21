@@ -55,6 +55,7 @@ class Verification {
 		'bruteforce'        => 'login',
 		'xmlrpc'            => 'xmlrpc',
 		'comment_spam'      => 'comment_shield',
+		'smart'             => 'smart',
 		'scanner'           => 'malware_scan',
 	);
 
@@ -106,6 +107,7 @@ class Verification {
 			'upload_executable' => array( __( 'Executable upload (.php)', 'securelite-security' ), __( 'Showing the upload rule a .php file…', 'securelite-security' ) ),
 			'xmlrpc'            => array( __( 'XML-RPC protection', 'securelite-security' ), __( 'Checking XML-RPC is closed to password bots…', 'securelite-security' ) ),
 			'comment_spam'      => array( __( 'Comment spam from bots', 'securelite-security' ), __( 'Showing the comment shield a bot\'s spam comment…', 'securelite-security' ) ),
+			'smart'             => array( __( 'Login bots without a real browser', 'securelite-security' ), __( 'Sending a password bot\'s login without a browser…', 'securelite-security' ) ),
 			'bot'               => array( __( 'Bot / scanner signature', 'securelite-security' ), __( 'Running a known attack tool\'s signature through the firewall…', 'securelite-security' ) ),
 			'scanner'           => array( __( 'Malware scanner detection', 'securelite-security' ), __( 'Showing the scanner a backdoor and an injection sample…', 'securelite-security' ) ),
 			'uploads_exec'      => array( __( 'PHP execution blocked in uploads', 'securelite-security' ), __( 'Checking whether PHP runs in your uploads folder…', 'securelite-security' ) ),
@@ -149,6 +151,8 @@ class Verification {
 				return $this->xmlrpc_check( $label );
 			case 'comment_spam':
 				return $this->comment_check( $label );
+			case 'smart':
+				return $this->smart_check( $token, $label );
 			case 'bot':
 				return $this->firewall_check( 'bot', $label, array( 'ua' => 'sqlmap/1.7' ) );
 			case 'scanner':
@@ -787,6 +791,9 @@ class Verification {
 			case 'comment_shield':
 				$o['comment_shield'] = 1;
 				break;
+			case 'smart':
+				$o['smart_protection'] = 1;
+				break;
 			default:
 				return;
 		}
@@ -1075,6 +1082,74 @@ class Verification {
 			return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. In this first week, a few comments sent from copies of your pages saved before SecureLite (by a cache) may wait for your approval instead; none are published without you.', 'securelite-security' ) );
 		}
 		return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. A normal comment gets through.', 'securelite-security' ) );
+	}
+
+	/**
+	 * Smart protection, run inside this request: a login sent to wp-login.php
+	 * without a browser's proof must stop at the check page before WordPress
+	 * looks at the password, and a login with a real proof must get through.
+	 * Runs as a reserved test address with no cookies set and nothing logged;
+	 * the real request, cookies and address are put back afterwards.
+	 *
+	 * @param string $token Run token.
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function smart_check( $token, $label ) {
+		if ( ! Smart::enabled() ) {
+			return $this->result( 'smart', $label, 'not_enabled', __( 'Smart protection is off — enable it in Settings.', 'securelite-security' ) );
+		}
+		if ( false === has_filter( 'login_init', array( 'SecureLite\\Smart', 'check_login' ) ) ) {
+			return $this->result( 'smart', $label, 'failed', __( 'Smart protection is switched on but is not attached to your login page — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+		}
+
+		$method  = isset( $_SERVER['REQUEST_METHOD'] ) ? $_SERVER['REQUEST_METHOD'] : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- saved and put back unchanged.
+		$cookies = $_COOKIE;
+		$stopped = array();
+		$run     = function ( $proof ) use ( &$stopped ) {
+			unset( $_COOKIE[ Smart::PASS_COOKIE ], $_COOKIE[ Smart::PROOF_COOKIE ] );
+			if ( null !== $proof ) {
+				$_COOKIE[ Smart::PROOF_COOKIE ] = $proof;
+			}
+			Smart::reset();
+			$before = count( $stopped );
+			Smart::check_login();
+			return count( $stopped ) > $before;
+		};
+
+		securelite_simulated_ip( self::inprocess_ip( $token ) );
+		Smart::$dry      = true;
+		Smart::$on_check = function ( $why ) use ( &$stopped ) {
+			$stopped[] = $why;
+		};
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		try {
+			$bot     = $run( null );
+			$forged  = $run( Smart::challenge() . ':1' );
+			$browser = $run( Smart::solve( Smart::challenge() ) );
+		} finally {
+			Smart::$on_check = null;
+			Smart::$dry      = false;
+			Smart::reset();
+			$_COOKIE = $cookies;
+			if ( null === $method ) {
+				unset( $_SERVER['REQUEST_METHOD'] );
+			} else {
+				$_SERVER['REQUEST_METHOD'] = $method;
+			}
+			securelite_simulated_ip( null );
+		}
+
+		if ( ! $bot ) {
+			return $this->result( 'smart', $label, 'failed', __( 'A login sent without a browser was not stopped. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( ! $forged ) {
+			return $this->result( 'smart', $label, 'failed', __( 'A login with a made-up browser check got through. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( $browser ) {
+			return $this->result( 'smart', $label, 'failed', __( 'A real browser\'s login was stopped. Turn off Smart protection in Settings and tell SecureLite support.', 'securelite-security' ) );
+		}
+		return $this->result( 'smart', $label, 'passed', __( 'A password bot sending logins straight to WordPress, without a browser, was stopped before your password was checked, and so was one with a made-up check. A real browser\'s login went through. Spam comments and traffic floods meet the same check.', 'securelite-security' ) );
 	}
 
 	/**

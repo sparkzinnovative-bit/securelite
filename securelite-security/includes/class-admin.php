@@ -389,7 +389,7 @@ class Admin {
 	public function sanitize( $input ) {
 		$out = get_option( 'securelite_settings', array() );
 
-		$checkboxes = array( 'enabled', 'behind_proxy', 'proxy_cloudflare', 'login_protection', 'block_xmlrpc', 'comment_shield', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit', 'password_policy', 'revert_on_deactivate' );
+		$checkboxes = array( 'enabled', 'behind_proxy', 'proxy_cloudflare', 'login_protection', 'block_xmlrpc', 'comment_shield', 'smart_protection', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit', 'password_policy', 'revert_on_deactivate' );
 		foreach ( $checkboxes as $key ) {
 			$out[ $key ] = empty( $input[ $key ] ) ? 0 : 1;
 		}

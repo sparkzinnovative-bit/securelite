@@ -150,6 +150,7 @@ class Activator {
 			'proxy_cloudflare'  => 0,
 			'trusted_proxies'   => '',
 			'login_protection'  => 1,
+			'smart_protection'  => 1,
 			'comment_shield'    => 1,
 			'comment_limit'     => 5,
 			'max_attempts'      => 5,
