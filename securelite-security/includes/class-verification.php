@@ -1425,8 +1425,10 @@ class Verification {
 	 * Is PHP blocked from running in the uploads directory?
 	 *
 	 * Almost every successful compromise ends with a PHP file dropped in
-	 * uploads. This check writes nothing. It asks the server for a .php address
-	 * in uploads that does not exist and reads who answered:
+	 * uploads. The check first requests a REAL PHP file there that does nothing
+	 * (see real_file_check()): refused = blocked, an empty page = PHP ran, the
+	 * source = served as text. Only if that cannot decide does it fall back to
+	 * asking for a .php address that does not exist and reading who answered:
 	 *
 	 *  - Refused (any 4xx but 404) before WordPress ran, while a harmless .txt
 	 *    in the same folder is answered normally: the server — an .htaccess rule,
@@ -1443,6 +1445,11 @@ class Verification {
 		$up    = wp_get_upload_dir();
 		if ( ! empty( $up['error'] ) || empty( $up['baseurl'] ) ) {
 			return $this->result( $key, $label, 'error', __( 'Could not locate the uploads folder.', 'securelite-security' ) );
+		}
+
+		$decided = $this->real_file_check( $up, $token, $key, $label );
+		if ( null !== $decided ) {
+			return $decided;
 		}
 
 		$url = trailingslashit( (string) $up['baseurl'] ) . 'securelite-probe-' . strtolower( wp_generate_password( 12, false ) ) . '.php';
@@ -1465,10 +1472,8 @@ class Verification {
 		// server's own address after the earlier probes. A control request for a
 		// harmless .txt in the same folder tells the two apart.
 		if ( ! $wordpress && $code >= 400 && 404 !== $code ) {
-			$control_url = trailingslashit( (string) $up['baseurl'] ) . 'securelite-probe-' . strtolower( wp_generate_password( 12, false ) ) . '.txt';
-			$control     = $this->probe_same_file( $control_url, $token );
-			$c_code      = is_wp_error( $control ) ? 0 : (int) wp_remote_retrieve_response_code( $control );
-			$c_normal    = ! is_wp_error( $control ) && ( 404 === $c_code || self::reached_wordpress( $control ) );
+			$c_code   = 0;
+			$c_normal = $this->control_is_normal( $up, $token, $c_code );
 
 			if ( $c_normal ) {
 				return $this->result(
@@ -1678,6 +1683,203 @@ class Verification {
 		}
 		$this->host_header = '';
 		return '';
+	}
+
+	/**
+	 * Decide the uploads question with a real PHP file that does nothing.
+	 *
+	 * Uses a file that is ALREADY in uploads and provably inert (only <?php and
+	 * comments) — many plugins leave a "Silence is golden" index.php there.
+	 * Nothing is written: WordPress.org review (29Sep26/T3) refused a probe file
+	 * created in uploads, and SecureLite writes no file but wp-config.php.
+	 * A PHP file is never requested unless its content has been read and shown
+	 * to do nothing, because if PHP runs there, requesting it runs it.
+	 *
+	 * @param array  $up    wp_get_upload_dir().
+	 * @param string $token Self-test token.
+	 * @param string $key   Check key.
+	 * @param string $label Label.
+	 * @return array|null Result row, or null when this could not decide.
+	 */
+	private function real_file_check( $up, $token, $key, $label ) {
+		$basedir = isset( $up['basedir'] ) ? untrailingslashit( (string) $up['basedir'] ) : '';
+		if ( '' === $basedir || ! is_dir( $basedir ) ) {
+			return null;
+		}
+		$rule  = ( new Hardening() )->is_protected();
+		$where = Paths::relative( Paths::uploads() );
+
+		$file = self::find_inert_php( $basedir );
+		if ( '' === $file ) {
+			return null; // Nothing suitable already there; this check creates nothing.
+		}
+
+		$rel = ltrim( str_replace( '\\', '/', substr( $file, strlen( $basedir ) ) ), '/' );
+		$url = trailingslashit( (string) $up['baseurl'] ) . implode( '/', array_map( 'rawurlencode', explode( '/', $rel ) ) );
+		$res = $this->probe_same_file( $url, $token );
+		if ( is_wp_error( $res ) || self::reached_wordpress( $res ) ) {
+			return null;
+		}
+		$code = (int) wp_remote_retrieve_response_code( $res );
+		$body = trim( (string) wp_remote_retrieve_body( $res ) );
+
+		if ( $code >= 400 && 404 !== $code ) {
+			// Refused. Rule out the host firewall briefly refusing everything
+			// from this server with a harmless .txt request in the same folder.
+			$c_code = 0;
+			if ( ! $this->control_is_normal( $up, $token, $c_code ) ) {
+				return null;
+			}
+			$r = $this->result(
+				$key,
+				$label,
+				'passed',
+				sprintf(
+					/* translators: 1: uploads folder, 2: HTTP status code */
+					__( 'Your server refused to run a real PHP file in %1$s (HTTP %2$d) while answering other files there normally, so a PHP file dropped there cannot run.', 'securelite-security' ),
+					$where,
+					$code
+				)
+			);
+			$r['rule_present'] = $rule;
+			return $r;
+		}
+
+		if ( 200 === $code && '' === $body ) {
+			// The file only holds comments: an empty page means PHP ran it.
+			$r = $this->result(
+				$key,
+				$label,
+				'failed',
+				$rule
+					? __( 'PHP runs in your uploads folder: a real PHP file there was executed, even though the uploads .htaccess contains a rule refusing it, so your server does not apply that rule. On Apache, set AllowOverride All (or at least AuthConfig) for the site; on nginx, add the rule shown on the SecureLite dashboard to the site configuration, or ask your host to.', 'securelite-security' )
+					: sprintf(
+						/* translators: %s: uploads folder */
+						__( 'PHP runs in %s: a real PHP file there was executed. A file dropped there by an attacker would run too. The SecureLite dashboard shows the rule to add for Apache, LiteSpeed or nginx.', 'securelite-security' ),
+						$where
+					)
+			);
+			$r['rule_present'] = $rule;
+			return $r;
+		}
+
+		if ( 200 === $code && false !== stripos( $body, '<?php' ) ) {
+			$r = $this->result(
+				$key,
+				$label,
+				'passed',
+				sprintf(
+					/* translators: %s: uploads folder */
+					__( 'PHP does not run in %s: the server sent a PHP file\'s source code instead of running it, so a dropped file cannot execute. Anyone can read PHP files there, though; the rule refusing them stops them being served at all.', 'securelite-security' ),
+					$where
+				)
+			);
+			$r['rule_present'] = $rule;
+			return $r;
+		}
+
+		return null; // 404 (media served elsewhere), a cache page, a redirect away.
+	}
+
+	/**
+	 * Does a request for a missing .txt in uploads get an ordinary answer?
+	 *
+	 * @param array  $up     wp_get_upload_dir().
+	 * @param string $token  Token.
+	 * @param int    $c_code Set to the status code (0 when the connection failed).
+	 * @return bool
+	 */
+	private function control_is_normal( $up, $token, &$c_code ) {
+		$control_url = trailingslashit( (string) $up['baseurl'] ) . 'securelite-probe-' . strtolower( wp_generate_password( 12, false ) ) . '.txt';
+		$control     = $this->probe_same_file( $control_url, $token );
+		$c_code      = is_wp_error( $control ) ? 0 : (int) wp_remote_retrieve_response_code( $control );
+		return ! is_wp_error( $control ) && ( 404 === $c_code || self::reached_wordpress( $control ) );
+	}
+
+	/**
+	 * Is this PHP source provably inert — nothing but an opening tag, comments
+	 * and whitespace, and an optional closing tag at the very end?
+	 *
+	 * @param string $src File contents.
+	 * @return bool
+	 */
+	public static function is_inert_php( $src ) {
+		$src = (string) $src;
+		if ( '' === $src || strlen( $src ) > 2048 ) {
+			return false;
+		}
+		if ( 0 === strpos( $src, "\xEF\xBB\xBF" ) ) {
+			$src = substr( $src, 3 );
+		}
+		if ( ! preg_match( '/^\s*<\?php\b/i', $src ) ) {
+			return false; // Anything before the tag is output.
+		}
+		$rest = (string) preg_replace( '/^\s*<\?php\b/i', '', $src, 1 );
+		$rest = rtrim( $rest );
+		if ( '?>' === substr( $rest, -2 ) ) {
+			$rest = substr( $rest, 0, -2 );
+		}
+		// A closing or second opening tag anywhere else (even inside a // comment,
+		// where PHP still honours a closing tag) could switch to output or more code.
+		if ( false !== strpos( $rest, '?>' ) || false !== strpos( $rest, '<?' ) ) {
+			return false;
+		}
+		$rest = (string) preg_replace( '#/\*.*?\*/#s', '', $rest );
+		$rest = (string) preg_replace( '#(//|\#)[^\n]*#', '', $rest );
+		return '' === trim( $rest );
+	}
+
+	/**
+	 * First provably inert .php file in uploads, preferring index.php. Skips the
+	 * year folders WordPress keeps media in and symlinks,
+	 * and gives up after a few thousand entries so a huge uploads stays fast.
+	 *
+	 * @param string $basedir Uploads folder, no trailing slash.
+	 * @return string Absolute path, or ''.
+	 */
+	private static function find_inert_php( $basedir ) {
+		$found = '';
+		$seen  = 0;
+		try {
+			$dir = new \RecursiveDirectoryIterator( $basedir, \FilesystemIterator::SKIP_DOTS );
+			$flt = new \RecursiveCallbackFilterIterator(
+				$dir,
+				function ( $f ) use ( $basedir ) {
+					if ( $f->isLink() ) {
+						return false;
+					}
+					if ( $f->isDir() ) {
+						$name = $f->getFilename();
+						$top  = dirname( $f->getPathname() ) === $basedir;
+						return ! ( $top && preg_match( '/^\d{4}$/', $name ) );
+					}
+					return 'php' === strtolower( $f->getExtension() ) && $f->getSize() <= 2048;
+				}
+			);
+			$it = new \RecursiveIteratorIterator( $flt, \RecursiveIteratorIterator::LEAVES_ONLY, \RecursiveIteratorIterator::CATCH_GET_CHILD );
+			$it->setMaxDepth( 3 );
+			foreach ( $it as $f ) {
+				if ( ++$seen > 3000 ) {
+					break;
+				}
+				if ( ! $f->isFile() || ! $f->isReadable() ) {
+					continue;
+				}
+				$path = $f->getPathname();
+				if ( ! self::is_inert_php( (string) file_get_contents( $path ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file, read only.
+					continue;
+				}
+				if ( 'index.php' === $f->getFilename() ) {
+					return $path;
+				}
+				if ( '' === $found ) {
+					$found = $path;
+				}
+			}
+		} catch ( \Exception $e ) {
+			return $found;
+		}
+		return $found;
 	}
 
 	/**

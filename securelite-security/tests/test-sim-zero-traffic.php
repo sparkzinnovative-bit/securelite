@@ -120,13 +120,29 @@ namespace {
 			$to = 'home' === $GLOBALS['redirect_http'] ? 'https://example.com/' : 'https://' . substr( $url, 7 );
 			return array( 'response' => array( 'code' => 301 ), 'headers' => array( 'location' => $to ), 'body' => '' );
 		}
-		$php = (bool) preg_match( '/\.php$/', (string) wp_parse_url( $url, PHP_URL_PATH ) );
+		// A file that really exists in uploads: answer the way the configured
+		// server would. 'blocked' refuses it, 'exec' runs it (a comment-only file
+		// prints nothing), 'source' hands out its code.
+		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
+		$disk = ABSPATH . ltrim( rawurldecode( $path ), '/' );
+		if ( 0 === strpos( $path, '/wp-content/uploads/' ) && is_file( $disk ) ) {
+			$GLOBALS['real_hits'][] = $disk;
+			$m = $GLOBALS['uploads_mode'] ?? 'blocked';
+			if ( 'exec' === $m ) { return array( 'response' => array( 'code' => 200 ), 'headers' => array(), 'body' => '' ); }
+			if ( 'source' === $m ) { return array( 'response' => array( 'code' => 200 ), 'headers' => array(), 'body' => file_get_contents( $disk ) ); }
+			if ( 'missing' === $m ) { return array( 'response' => array( 'code' => 404 ), 'headers' => array(), 'body' => '' ); }
+			return array( 'response' => array( 'code' => 403 ), 'headers' => array(), 'body' => '' );
+		}
+		$php = (bool) preg_match( '/\.php$/', $path );
 		return array(
 			'response' => array( 'code' => $php ? 403 : 404 ),
 			'headers'  => array(),
 			'body'     => '',
 		);
 	}
+	function untrailingslashit( $p ) { return rtrim( (string) $p, '/\\' ); }
+	function wp_mkdir_p( $d ) { return is_dir( $d ) || @mkdir( $d, 0777, true ); }
+	function wp_delete_file( $f ) { @unlink( $f ); }
 	function wp_remote_retrieve_headers( $r ) { return $r['headers']; }
 	function wp_remote_retrieve_response_code( $r ) { return $r['response']['code']; }
 	function wp_remote_retrieve_header( $r, $h ) { return $r['headers'][ strtolower( $h ) ] ?? ''; }
@@ -253,7 +269,7 @@ namespace {
 			$bad[] = $method . ' ' . $r['url'];
 		}
 	}
-	ok( count( $GLOBALS['requests'] ) <= 3, 'a whole run makes at most three requests (' . count( $GLOBALS['requests'] ) . ' here: finding the site, the reach check, the uploads check)' );
+	ok( count( $GLOBALS['requests'] ) <= 4, 'a whole run makes at most four requests (' . count( $GLOBALS['requests'] ) . ' here: finding the site, the reach check, the uploads check and its control)' );
 	ok( array() === $bad, 'every request is a plain GET with no body, to no login/XML-RPC/AJAX endpoint, that SecureLite\'s own Block-mode firewall would let through' . ( $bad ? ': ' . implode( '; ', $bad ) : '' ) );
 	$ok_all = true;
 	foreach ( $results as $key => $r ) { if ( 'passed' !== $r['status'] && 'uploads_exec' !== $key ) { $ok_all = false; echo "        $key: {$r['status']} — {$r['detail']}\n"; } }
@@ -390,6 +406,59 @@ namespace {
 	ok( 'error' === $r['status'] && false !== strpos( $r['detail'], 'redirected' ) && false !== strpos( $r['detail'], 'test.php' ), 'a redirect elsewhere says it never reached the folder and gives the manual check' );
 	unset( $GLOBALS['upload_baseurl'], $GLOBALS['redirect_http'] );
 
+	echo "\n4c. The uploads check tests a REAL PHP file that does nothing\n";
+	$I = function ( $src ) { return SecureLite\Verification::is_inert_php( $src ); };
+	ok( $I( "<?php\n// Silence is golden.\n" ) && $I( "<?php /* nothing */ ?>\n" ) && $I( "\xEF\xBB\xBF<?php\n# hush\n" ), 'comment-only files (with a closing tag, a BOM, # comments) count as inert' );
+	ok( ! $I( "<?php echo 'x';" ) && ! $I( "<?php\n// ok\neval(\$_GET['c']);" ), 'any statement makes a file not inert' );
+	ok( ! $I( "<?php // hi ?> <b>out</b>" ) && ! $I( "<?php // a ?><?php system('id');" ), 'a closing tag hidden in a // comment is caught (PHP honours it there)' );
+	ok( ! $I( "hello <?php // x" ) && ! $I( '' ) && ! $I( '<?php //' . str_repeat( 'x', 3000 ) ), 'output before the tag, empty files and large files are refused' );
+
+	$upl = ABSPATH . 'wp-content/uploads';
+	@mkdir( $upl, 0777, true );
+	$snapshot = function () use ( $upl ) {
+		$out = array();
+		foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $upl, FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::SELF_FIRST ) as $f ) { $out[] = $f->getPathname(); }
+		sort( $out );
+		return $out;
+	};
+
+	boot( $all_on );
+	$GLOBALS['uploads_mode'] = 'blocked'; $GLOBALS['real_hits'] = array();
+	$before = $snapshot();
+	$r = $run( 'uploads_exec' );
+	ok( array() === $GLOBALS['real_hits'] && false === strpos( $r['detail'], 'real PHP file' ), 'no PHP file already in uploads: falls back to the missing-file test' );
+	ok( $before === $snapshot(), 'and NOTHING is written to uploads (WordPress.org refused a probe file there)' );
+
+	@mkdir( $upl . '/wpforms', 0777, true );
+	file_put_contents( $upl . '/wpforms/index.php', "<?php\n// Silence is golden.\n" );
+	@mkdir( $upl . '/evil', 0777, true );
+	file_put_contents( $upl . '/evil/index.php', "<?php system(\$_GET['c']);" );
+	@mkdir( $upl . '/2025/08', 0777, true );
+	file_put_contents( $upl . '/2025/08/index.php', "<?php\n// in a media folder\n" );
+	$before = $snapshot();
+
+	$GLOBALS['uploads_mode'] = 'blocked'; $GLOBALS['real_hits'] = array();
+	$r = $run( 'uploads_exec' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'real PHP file' ), 'an existing inert index.php, refused by the server: PASSES, no guessing' );
+	ok( array( $upl . '/wpforms/index.php' ) === $GLOBALS['real_hits'], 'only that file was requested — never the one with code in it, and media year folders are skipped' );
+
+	$GLOBALS['uploads_mode'] = 'exec';
+	$r = $run( 'uploads_exec' );
+	ok( 'failed' === $r['status'] && false !== strpos( $r['detail'], 'executed' ), 'the server ran it (empty page): FAILED' );
+
+	$GLOBALS['uploads_mode'] = 'source';
+	$r = $run( 'uploads_exec' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'source code' ), 'the server showed its source instead of running it: passes with a note' );
+
+	$GLOBALS['uploads_mode'] = 'missing';
+	$r = $run( 'uploads_exec' );
+	ok( false === strpos( $r['detail'], 'real PHP file' ), 'the file is not where the URL points (media served elsewhere): falls back to the missing-file test' );
+
+	ok( $before === $snapshot() && "<?php\n// Silence is golden.\n" === file_get_contents( $upl . '/wpforms/index.php' ), 'across every case, nothing in uploads was created, changed or removed' );
+	foreach ( array( 'wpforms/index.php', 'evil/index.php', '2025/08/index.php' ) as $f ) { unlink( $upl . '/' . $f ); }
+	foreach ( array( 'wpforms', 'evil', '2025/08', '2025' ) as $d ) { rmdir( $upl . '/' . $d ); }
+	unset( $GLOBALS['uploads_mode'] );
+
 	echo "\n5. Real requests reach SecureLite (one harmless request)\n";
 	boot( $all_on );
 	$GLOBALS['reach_mode'] = 'firewall'; $GLOBALS['reach_headers'] = array();
@@ -435,7 +504,7 @@ namespace {
 	echo "\n7. Every report says what it covers\n";
 	ok( false !== strpos( SecureLite\Verification::scope_text(), 'not part of this test' ), 'scope line says host/CDN firewalls are not tested' );
 
-	@unlink( ABSPATH . 'readme.html' ); @rmdir( ABSPATH . '.git' ); @rmdir( ABSPATH );
+	@unlink( ABSPATH . 'readme.html' ); @rmdir( ABSPATH . '.git' ); @rmdir( ABSPATH . 'wp-content/uploads' ); @rmdir( ABSPATH . 'wp-content' ); @rmdir( ABSPATH );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );
