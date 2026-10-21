@@ -66,7 +66,7 @@ class Posture {
 
 		// 4. XML-RPC reachable (and not blocked by us).
 		if ( ! securelite_setting( 'block_xmlrpc' ) ) {
-			$findings[] = $this->finding( 'xmlrpc', 1, __( 'XML-RPC is enabled and can be abused for amplification attacks.', 'securelite-security' ), __( 'Enable XML-RPC blocking in SecureLite settings.', 'securelite-security' ) );
+			$findings[] = $this->finding( 'xmlrpc', 1, __( 'XML-RPC accepts account passwords and pingbacks, which bots use to guess passwords and to attack other sites.', 'securelite-security' ), __( 'Turn on XML-RPC protection in SecureLite settings.', 'securelite-security' ) );
 		}
 
 		// 5. Not served over HTTPS (skipped on local/dev hosts, where http is normal).

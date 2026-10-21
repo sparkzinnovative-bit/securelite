@@ -977,18 +977,48 @@ class Verification {
 	 */
 	private function xmlrpc_check( $label ) {
 		if ( empty( securelite_setting( 'block_xmlrpc' ) ) ) {
-			return $this->result( 'xmlrpc', $label, 'not_enabled', __( 'XML-RPC blocking is off.', 'securelite-security' ) );
+			return $this->result( 'xmlrpc', $label, 'not_enabled', __( 'XML-RPC protection is off.', 'securelite-security' ) );
 		}
 		if ( ! self::find_callback( 'authenticate', 'SecureLite\\Enforcer', 'pre_auth_gate' ) ) {
 			if ( empty( securelite_setting( 'login_protection' ) ) ) {
 				return $this->result( 'xmlrpc', $label, 'not_enabled', self::needs_login_protection() );
 			}
-			return $this->result( 'xmlrpc', $label, 'failed', __( 'XML-RPC blocking is switched on but SecureLite\'s login module is not running — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'XML-RPC protection is switched on but SecureLite\'s login module is not running — something removed it. Tell SecureLite support.', 'securelite-security' ) );
 		}
-		if ( false !== apply_filters( 'xmlrpc_enabled', true ) ) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's own filter, read to see its final value.
-			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite turns XML-RPC off, but another plugin turns it back on. Check plugins that use XML-RPC (such as Jetpack or a mobile-app connector).', 'securelite-security' ) );
+		// Pingbacks: ask the real methods filter, as an XML-RPC request would.
+		$methods = apply_filters( 'xmlrpc_methods', array( 'pingback.ping' => 1, 'pingback.extensions.getPingbacks' => 1, 'wp.getUsersBlogs' => 1 ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's own filter, read to see its final value.
+		if ( isset( $methods['pingback.ping'] ) || isset( $methods['pingback.extensions.getPingbacks'] ) ) {
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite switches pingbacks off, but another plugin adds them back. Check plugins that change XML-RPC.', 'securelite-security' ) );
 		}
-		return $this->result( 'xmlrpc', $label, 'passed', __( 'Requests to xmlrpc.php would be refused with HTTP 403 before any method runs.', 'securelite-security' ) );
+
+		// Account passwords: run the real refusal on this request's own login
+		// chain, check that only non-password methods remain, then put the chain
+		// back exactly as it was. No login is attempted.
+		$removed = array();
+		try {
+			foreach ( Enforcer::XMLRPC_PASSWORD_AUTH as $cb ) {
+				if ( false !== has_filter( 'authenticate', $cb ) ) {
+					$removed[ $cb ] = has_filter( 'authenticate', $cb );
+				}
+			}
+			Enforcer::refuse_xmlrpc_passwords();
+			$left = array();
+			foreach ( Enforcer::XMLRPC_PASSWORD_AUTH as $cb ) {
+				if ( false !== has_filter( 'authenticate', $cb ) ) {
+					$left[] = $cb;
+				}
+			}
+		} finally {
+			remove_filter( 'xmlrpc_login_error', array( 'SecureLite\\Enforcer', 'xmlrpc_login_refused' ), 10 );
+			foreach ( $removed as $cb => $prio ) {
+				add_filter( 'authenticate', $cb, (int) $prio, 3 );
+			}
+		}
+		if ( $left ) {
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite could not take account passwords off XML-RPC: they are attached in a way it cannot remove, usually by another plugin. Tell SecureLite support.', 'securelite-security' ) );
+		}
+
+		return $this->result( 'xmlrpc', $label, 'passed', __( 'On XML-RPC, account passwords would be refused and pingbacks are off. Application passwords and services\' own keys, such as Jetpack\'s, still work.', 'securelite-security' ) );
 	}
 
 	/**

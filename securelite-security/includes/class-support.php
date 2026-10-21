@@ -239,7 +239,7 @@ class Support {
 		$lines[] = 'Login lockout:   ' . $flag( $get( 'login_protection' ) ) . ' (' . (int) $get( 'max_attempts', 5 ) . ' attempts, ' . (int) $get( 'lockout_minutes', 15 ) . ' min)';
 		$lines[] = 'Two-factor:      ' . $flag( $get( 'two_factor' ) );
 		$lines[] = 'Hide login:      ' . $flag( $get( 'hide_login' ) );
-		$lines[] = 'Block XML-RPC:   ' . $flag( $get( 'block_xmlrpc' ) );
+		$lines[] = 'Protect XML-RPC: ' . $flag( $get( 'block_xmlrpc' ) );
 		$lines[] = 'Block user enum: ' . $flag( $get( 'disable_user_enum' ) );
 		$lines[] = 'Malware scan:    ' . $flag( $get( 'malware_scan' ) );
 		$lines[] = 'File integrity:  ' . $flag( $get( 'file_integrity' ) );

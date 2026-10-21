@@ -297,12 +297,24 @@ namespace {
 
 	boot( array_merge( $all_on, array( 'login_protection' => 0 ) ) );
 	ok( 'not_enabled' === $run( 'user_enum' )['status'] && false !== strpos( $run( 'user_enum' )['detail'], 'Login protection' ), 'user enumeration without login protection: says it needs login protection' );
-	ok( 'not_enabled' === $run( 'xmlrpc' )['status'], 'XML-RPC blocking without login protection: "not enabled"' );
+	ok( 'not_enabled' === $run( 'xmlrpc' )['status'], 'XML-RPC protection without login protection: "not enabled"' );
 	ok( 'not_enabled' === $run( 'bruteforce' )['status'], 'login protection off: brute force "not enabled"' );
 
 	boot( $all_on );
-	add_filter( 'xmlrpc_enabled', '__return_true', 99 ); // e.g. a mobile-app connector
-	ok( 'failed' === $run( 'xmlrpc' )['status'], 'another plugin turning XML-RPC back on: "failed"' );
+	foreach ( array( 'wp_authenticate_username_password', 'wp_authenticate_email_password', 'wp_authenticate_application_password' ) as $core_auth ) {
+		add_filter( 'authenticate', $core_auth, 20, 3 ); // core's login chain, as default-filters.php sets it
+	}
+	$r = $run( 'xmlrpc' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'Application passwords' ), 'XML-RPC protection on: passed, and the result says application passwords and service keys still work' );
+	$intact = true;
+	foreach ( array( 'wp_authenticate_username_password', 'wp_authenticate_email_password', 'wp_authenticate_application_password' ) as $core_auth ) {
+		if ( 20 !== has_filter( 'authenticate', $core_auth ) ) { $intact = false; }
+	}
+	ok( $intact && false === has_filter( 'xmlrpc_login_error', array( 'SecureLite\\Enforcer', 'xmlrpc_login_refused' ) ), 'the check puts this request\'s login chain back exactly and leaves nothing hooked (logins on the admin screen are untouched)' );
+	add_filter( 'xmlrpc_enabled', '__return_true', 99 ); // Jetpack, a mobile-app connector
+	ok( 'passed' === $run( 'xmlrpc' )['status'], 'a plugin that turns XML-RPC on (Jetpack, an app connector) is no longer a failure: services are meant to work' );
+	add_filter( 'xmlrpc_methods', function ( $m ) { $m['pingback.ping'] = 1; return $m; }, 99 );
+	ok( 'failed' === $run( 'xmlrpc' )['status'], 'another plugin adding pingbacks back: "failed"' );
 
 	boot( $all_on );
 	remove_filter( 'wp_login_failed', $GLOBALS['wp_filter']['wp_login_failed'][20][0]['function'], 20 );

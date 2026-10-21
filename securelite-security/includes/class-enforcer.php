@@ -661,59 +661,26 @@ class Enforcer {
 	}
 
 	/* ----------------------------------------------------------------------
-	 * XML-RPC — hard block the whole endpoint, not just authenticated methods.
-	 * The core `xmlrpc_enabled` filter only disables methods that call login();
-	 * system.listMethods and friends still respond. We 403 the endpoint outright
-	 * and strip the pingback advertising.
+	 * XML-RPC — refuse what attackers use, keep what services use.
+	 *
+	 * Attackers use two things in xmlrpc.php: guessing account passwords and
+	 * pingbacks. Services that connect on purpose (Jetpack, apps and tools
+	 * with an application password) use neither. So instead of refusing the
+	 * whole endpoint — which broke Jetpack and anything like it, with no end
+	 * to the exceptions it would need — account passwords are refused on
+	 * XML-RPC and pingbacks are switched off. Application passwords (core,
+	 * since 5.6) and services' own signed keys keep working, with no list of
+	 * services to maintain. Core already stops a multicall after its first
+	 * failed login, so one request cannot carry hundreds of guesses.
 	 * -------------------------------------------------------------------- */
 
-	/**
-	 * Is this an XML-RPC request from WordPress.com for Jetpack? All three must
-	 * hold: the site uses a Jetpack connection, the request carries Jetpack's
-	 * signed query (for=jetpack, token, timestamp, nonce, signature — the fields
-	 * Jetpack's documentation lists), and it comes from WordPress.com's
-	 * published ranges. The address is the connection's own (or a trusted
-	 * proxy's verdict), so a forged header cannot qualify.
-	 *
-	 * @param string $ip     Client IP, as securelite_client_ip() resolves it.
-	 * @param array  $query  Query-string parameters.
-	 * @param bool   $active Whether the site uses a Jetpack connection.
-	 * @return bool
-	 */
-	public static function is_jetpack_request( $ip, array $query, $active ) {
-		if ( ! $active || ! isset( $query['for'] ) || 'jetpack' !== $query['for'] ) {
-			return false;
-		}
-		foreach ( array( 'token', 'timestamp', 'nonce', 'signature' ) as $field ) {
-			if ( empty( $query[ $field ] ) || ! is_string( $query[ $field ] ) ) {
-				return false;
-			}
-		}
-		return securelite_ip_in_list( (string) $ip, securelite_jetpack_ranges() );
-	}
+	/** Core's account-password checks, refused on XML-RPC. */
+	const XMLRPC_PASSWORD_AUTH = array( 'wp_authenticate_username_password', 'wp_authenticate_email_password' );
 
 	public function block_xmlrpc() {
-		// Jetpack (and WooCommerce's Jetpack connection) talks to the site through
-		// xmlrpc.php. A request signed by Jetpack and coming from WordPress.com's
-		// published addresses goes through untouched; everyone else is refused.
-		// Without this, turning XML-RPC off silently broke the Jetpack connection.
-		if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only check of Jetpack's own signed query; nothing is saved.
-			&& self::is_jetpack_request( securelite_client_ip(), wp_unslash( (array) $_GET ), securelite_jetpack_active() ) ) {
-			return;
-		}
-
-		add_filter( 'xmlrpc_enabled', '__return_false' );
-
-		// If THIS request is hitting xmlrpc.php, refuse it before any method runs.
 		// XMLRPC_REQUEST is defined by xmlrpc.php before plugins load, so this is set.
 		if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
-			Queue::add( 'xmlrpc_blocked', array(), 1 );
-			if ( ! headers_sent() ) {
-				status_header( 403 );
-				header( 'Content-Type: text/plain; charset=utf-8' );
-			}
-			exit( 'XML-RPC services are disabled on this site.' );
+			self::refuse_xmlrpc_passwords();
 		}
 
 		// Stop advertising pingback on normal page loads.
@@ -726,14 +693,52 @@ class Enforcer {
 		);
 		remove_action( 'wp_head', 'rsd_link' );
 
-		// Neuter pingback via the methods list as a belt-and-braces measure.
-		add_filter(
-			'xmlrpc_methods',
-			function ( $methods ) {
-				unset( $methods['pingback.ping'], $methods['pingback.extensions.getPingbacks'] );
-				return $methods;
-			}
-		);
+		// No pingbacks, on any request.
+		add_filter( 'xmlrpc_methods', array( __CLASS__, 'remove_pingback_methods' ) );
+	}
+
+	/**
+	 * Refuse account passwords for the rest of this XML-RPC request. Only an
+	 * application password, or a service's own authentication, can log in.
+	 */
+	public static function refuse_xmlrpc_passwords() {
+		foreach ( self::XMLRPC_PASSWORD_AUTH as $callback ) {
+			remove_filter( 'authenticate', $callback, 20 );
+		}
+		add_filter( 'xmlrpc_login_error', array( __CLASS__, 'xmlrpc_login_refused' ), 10, 2 );
+	}
+
+	/**
+	 * A refused XML-RPC login: counted once per request for the daily summary,
+	 * and answered with a message that tells a real user what to do. It reveals
+	 * the site's policy, nothing about the account.
+	 *
+	 * @param mixed $error Core's IXR_Error.
+	 * @param mixed $user  The WP_Error from authentication.
+	 * @return mixed
+	 */
+	public static function xmlrpc_login_refused( $error, $user = null ) {
+		static $counted = false;
+		if ( ! $counted ) {
+			$counted = true;
+			Queue::add( 'xmlrpc_blocked', array(), 1 );
+		}
+		if ( class_exists( 'IXR_Error' ) ) {
+			return new \IXR_Error( 403, __( 'This site accepts only application passwords over XML-RPC. Create one under Users > Profile > Application Passwords.', 'securelite-security' ) );
+		}
+		return $error;
+	}
+
+	/**
+	 * Remove the pingback methods attackers use to flood other sites and probe
+	 * servers.
+	 *
+	 * @param array $methods XML-RPC methods.
+	 * @return array
+	 */
+	public static function remove_pingback_methods( $methods ) {
+		unset( $methods['pingback.ping'], $methods['pingback.extensions.getPingbacks'] );
+		return $methods;
 	}
 
 	/**

@@ -259,17 +259,9 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		<h2 class="title"><?php esc_html_e( 'Hardening', 'securelite-security' ); ?></h2>
 		<table class="form-table" role="presentation">
 			<tr>
-				<th scope="row"><?php esc_html_e( 'Block XML-RPC', 'securelite-security' ); ?></th>
-				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Disable XML-RPC (recommended; Jetpack keeps working)', 'securelite-security' ); ?></span></label>
-					<p class="description">
-						<?php
-						if ( securelite_jetpack_active() ) {
-							esc_html_e( 'Jetpack is active on this site. Requests that Jetpack signs and that come from WordPress.com\'s published addresses still get through, so its connection keeps working. Everything else sent to XML-RPC is refused.', 'securelite-security' );
-						} else {
-							esc_html_e( 'If you use Jetpack, its requests from WordPress.com still get through. The WordPress mobile app and other XML-RPC tools stop working while this is on.', 'securelite-security' );
-						}
-						?>
-					</p>
+				<th scope="row"><?php esc_html_e( 'XML-RPC protection', 'securelite-security' ); ?></th>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Protect XML-RPC: refuse account passwords and pingbacks', 'securelite-security' ); ?></span></label>
+					<p class="description"><?php esc_html_e( 'Bots use XML-RPC to guess passwords. With this on, it accepts only application passwords and the keys that services such as Jetpack use, so those keep working. A tool that signs in to XML-RPC with your normal password needs an application password instead (Users > Profile > Application Passwords).', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
 			<tr>

@@ -433,7 +433,7 @@ class Notifier {
 			'login_blocked'     => __( 'login attempts refused from locked-out addresses', 'securelite-security' ),
 			'ip_locked'         => __( 'lockouts triggered', 'securelite-security' ),
 			'rate_limited'      => __( 'clients rate limited', 'securelite-security' ),
-			'xmlrpc_blocked'    => __( 'XML-RPC requests blocked', 'securelite-security' ),
+			'xmlrpc_blocked'    => __( 'XML-RPC password logins refused', 'securelite-security' ),
 			'user_enum_blocked' => __( 'username-enumeration attempts blocked', 'securelite-security' ),
 			'login_url_blocked' => __( 'hits on the old login address turned away', 'securelite-security' ),
 		);
