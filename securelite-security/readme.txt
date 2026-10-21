@@ -208,6 +208,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 * Fixed: the daily summary could stop for good without any sign. Its daily task is only created when the plugin is activated, so if it ever went missing, nothing put it back. SecureLite now checks on each visit to the admin area, sets up any missing scheduled task again, and tells you it did.
 * Settings > Notifications has a new Status line. It shows when the daily summary last ran and what it did (sent one, or there was nothing to report), when it runs next, and, if the last email failed, the error your site's mailer gave. The Support screen's system report shows the same.
 * A failed alert or summary is no longer silent: the mailer's error is kept and shown until the next email goes through.
+* Fixed: with "Disable XML-RPC" on, Jetpack lost its connection to WordPress.com (Site Health: "the request was blocked (HTTP 403)"). This also affects WooCommerce features that use the same connection. Requests that Jetpack signs and that come from WordPress.com's published addresses now get through; everything else sent to XML-RPC is still refused. The address list is built into the plugin, so nothing is fetched to check it.
 
 = 0.2.21 =
 * The "PHP execution blocked in uploads" check now gives a clear answer on many more sites. If your uploads folder already holds a harmless PHP file (many plugins leave an empty "index.php" there), the check asks your server for that real file: refused means PHP is blocked, run means it is not. SecureLite reads the file first and only uses one that contains no code, and it never creates, changes or removes anything in your uploads folder.
@@ -378,7 +379,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 == Upgrade Notice ==
 
 = 0.2.22 =
-If your daily summary stopped arriving, this restores it on your next admin visit, and Settings > Notifications now shows when it last ran and why an email failed.
+If you use Jetpack or WooCommerce with XML-RPC disabled, this restores the Jetpack connection. Settings > Notifications now shows when the daily summary last ran, what it found and why an email failed, and a lost schedule is put back automatically.
 
 = 0.2.21 =
 The uploads PHP check now gives a clear pass or fail on many more sites, and no longer stops at an http-to-https redirect. Nothing is written to your server.

@@ -202,6 +202,39 @@ function securelite_cloudflare_ranges() {
 }
 
 /**
+ * WordPress.com's published Jetpack ranges (jetpack.com/support/how-to-add-
+ * jetpack-ips-allowlist/, page updated 20 Oct 2026; reviewed 21 Oct 2026).
+ * WordPress.com connects over IPv4 only. They change rarely; the filter lets a
+ * site update them without waiting for a plugin release, and nothing is ever
+ * fetched from the network.
+ *
+ * @return string[]
+ */
+function securelite_jetpack_ranges() {
+	$ranges = array(
+		'122.248.245.244/32', '54.217.201.243/32', '54.232.116.4/32',
+		'192.0.64.0/18', '192.0.80.0/20', '192.0.96.0/20', '192.0.112.0/20',
+		'195.234.108.0/22',
+	);
+	/**
+	 * Filter the WordPress.com ranges allowed to reach XML-RPC for Jetpack.
+	 *
+	 * @param string[] $ranges CIDR ranges.
+	 */
+	return (array) apply_filters( 'securelite_jetpack_ranges', $ranges );
+}
+
+/**
+ * Does this site use a Jetpack connection? Jetpack itself, or a plugin that
+ * bundles the connection package (WooCommerce does).
+ *
+ * @return bool
+ */
+function securelite_jetpack_active() {
+	return defined( 'JETPACK__VERSION' ) || class_exists( 'Automattic\\Jetpack\\Connection\\Manager' );
+}
+
+/**
  * Is an IP inside any entry of a list of IPs / CIDR ranges?
  *
  * @param string   $ip   IP address.

@@ -667,7 +667,42 @@ class Enforcer {
 	 * and strip the pingback advertising.
 	 * -------------------------------------------------------------------- */
 
+	/**
+	 * Is this an XML-RPC request from WordPress.com for Jetpack? All three must
+	 * hold: the site uses a Jetpack connection, the request carries Jetpack's
+	 * signed query (for=jetpack, token, timestamp, nonce, signature — the fields
+	 * Jetpack's documentation lists), and it comes from WordPress.com's
+	 * published ranges. The address is the connection's own (or a trusted
+	 * proxy's verdict), so a forged header cannot qualify.
+	 *
+	 * @param string $ip     Client IP, as securelite_client_ip() resolves it.
+	 * @param array  $query  Query-string parameters.
+	 * @param bool   $active Whether the site uses a Jetpack connection.
+	 * @return bool
+	 */
+	public static function is_jetpack_request( $ip, array $query, $active ) {
+		if ( ! $active || ! isset( $query['for'] ) || 'jetpack' !== $query['for'] ) {
+			return false;
+		}
+		foreach ( array( 'token', 'timestamp', 'nonce', 'signature' ) as $field ) {
+			if ( empty( $query[ $field ] ) || ! is_string( $query[ $field ] ) ) {
+				return false;
+			}
+		}
+		return securelite_ip_in_list( (string) $ip, securelite_jetpack_ranges() );
+	}
+
 	public function block_xmlrpc() {
+		// Jetpack (and WooCommerce's Jetpack connection) talks to the site through
+		// xmlrpc.php. A request signed by Jetpack and coming from WordPress.com's
+		// published addresses goes through untouched; everyone else is refused.
+		// Without this, turning XML-RPC off silently broke the Jetpack connection.
+		if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only check of Jetpack's own signed query; nothing is saved.
+			&& self::is_jetpack_request( securelite_client_ip(), wp_unslash( (array) $_GET ), securelite_jetpack_active() ) ) {
+			return;
+		}
+
 		add_filter( 'xmlrpc_enabled', '__return_false' );
 
 		// If THIS request is hitting xmlrpc.php, refuse it before any method runs.

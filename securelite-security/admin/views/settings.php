@@ -260,7 +260,17 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Block XML-RPC', 'securelite-security' ); ?></th>
-				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Disable XML-RPC (recommended unless you use the app/Jetpack)', 'securelite-security' ); ?></span></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Disable XML-RPC (recommended; Jetpack keeps working)', 'securelite-security' ); ?></span></label>
+					<p class="description">
+						<?php
+						if ( securelite_jetpack_active() ) {
+							esc_html_e( 'Jetpack is active on this site. Requests that Jetpack signs and that come from WordPress.com\'s published addresses still get through, so its connection keeps working. Everything else sent to XML-RPC is refused.', 'securelite-security' );
+						} else {
+							esc_html_e( 'If you use Jetpack, its requests from WordPress.com still get through. The WordPress mobile app and other XML-RPC tools stop working while this is on.', 'securelite-security' );
+						}
+						?>
+					</p>
+				</td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Block user enumeration', 'securelite-security' ); ?></th>
