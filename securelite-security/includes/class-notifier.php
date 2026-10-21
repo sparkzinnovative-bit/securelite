@@ -43,6 +43,13 @@ class Notifier {
 	/** At most one immediate alert of a given kind per this many seconds. */
 	const ALERT_COOLDOWN = HOUR_IN_SECONDS;
 
+	/**
+	 * Why the last send() failed, for the caller to show. Empty after a success.
+	 *
+	 * @var string
+	 */
+	private $last_error = '';
+
 	public function hooks() {
 		add_action( self::CRON_DIGEST, array( $this, 'send_digest' ) );
 
@@ -71,7 +78,7 @@ class Notifier {
 	 *
 	 * @return string
 	 */
-	private function mode() {
+	public function mode() {
 		$mode = (string) securelite_setting( 'notify_mode', 'digest' );
 		return in_array( $mode, array( 'digest', 'critical', 'off' ), true ) ? $mode : 'digest';
 	}
@@ -84,17 +91,136 @@ class Notifier {
 	 * @return bool
 	 */
 	private function send( $subject, $body ) {
-		$to = $this->recipient();
+		$this->last_error = '';
+		$to               = $this->recipient();
 		if ( '' === $to ) {
+			$this->last_error = __( 'There is no valid address to send to.', 'securelite-security' );
+			$this->record_failure( $subject );
 			return false;
 		}
 		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 
-		return (bool) wp_mail(
+		// Keep the mailer's own reason. Without it a failed alert is silent: the
+		// owner simply stops hearing from the site and cannot tell why.
+		$error   = '';
+		$capture = function ( $wp_error ) use ( &$error ) {
+			if ( is_wp_error( $wp_error ) ) {
+				$error = $wp_error->get_error_message();
+			}
+		};
+		add_action( 'wp_mail_failed', $capture );
+		$sent = (bool) wp_mail(
 			$to,
 			sprintf( '[%1$s] %2$s', $site, $subject ),
 			$body . "\n\n" . $this->footer()
 		);
+		remove_action( 'wp_mail_failed', $capture );
+
+		if ( $sent ) {
+			State::set( 'mail_last_ok', time() );
+		} else {
+			$this->last_error = '' !== $error ? $error : __( 'The mailer did not say why.', 'securelite-security' );
+			$this->record_failure( $subject );
+		}
+		return $sent;
+	}
+
+	/**
+	 * Remember the most recent failed send, so the Notifications screen and the
+	 * system report can show it instead of the emails just stopping.
+	 *
+	 * @param string $subject What was being sent.
+	 */
+	private function record_failure( $subject ) {
+		State::set(
+			'mail_last_failure',
+			array(
+				'at'    => time(),
+				'what'  => (string) $subject,
+				'error' => substr( (string) $this->last_error, 0, 300 ),
+			)
+		);
+	}
+
+	/**
+	 * Record what the daily summary did when it last ran.
+	 *
+	 * @param string $result sent | quiet | failed.
+	 */
+	private function record_run( $result ) {
+		State::set(
+			'digest_last_run',
+			array(
+				'at'     => time(),
+				'result' => $result,
+			)
+		);
+	}
+
+	/**
+	 * Plain-language status of the emails: when the summary last ran and what
+	 * it did, when it runs next, and the last failure if that was the latest
+	 * outcome. Shown on the Notifications screen and in the system report.
+	 *
+	 * @param callable $fmt Formats a Unix time for display.
+	 * @return string[] Lines.
+	 */
+	public function status_lines( $fmt ) {
+		$lines = array();
+		$mode  = $this->mode();
+
+		if ( 'digest' === $mode ) {
+			$run = State::get( 'digest_last_run', null );
+			if ( is_array( $run ) && ! empty( $run['at'] ) ) {
+				$what = array(
+					'sent'   => __( 'a summary was sent', 'securelite-security' ),
+					'quiet'  => __( 'nothing happened, so no email was needed', 'securelite-security' ),
+					'failed' => __( 'the summary could not be sent', 'securelite-security' ),
+				);
+				$res     = isset( $run['result'], $what[ $run['result'] ] ) ? $what[ $run['result'] ] : (string) ( isset( $run['result'] ) ? $run['result'] : '' );
+				$lines[] = sprintf(
+					/* translators: 1: date and time, 2: what happened */
+					__( 'Daily summary last ran %1$s: %2$s.', 'securelite-security' ),
+					call_user_func( $fmt, (int) $run['at'] ),
+					$res
+				);
+			} else {
+				$lines[] = __( 'Daily summary has not run yet.', 'securelite-security' );
+			}
+
+			$next    = wp_next_scheduled( self::CRON_DIGEST );
+			$lines[] = $next
+				/* translators: %s: date and time */
+				? sprintf( __( 'Next daily summary check: %s.', 'securelite-security' ), call_user_func( $fmt, (int) $next ) )
+				: __( 'Next daily summary check: not scheduled. SecureLite sets it up again on your next visit to the admin area.', 'securelite-security' );
+		} elseif ( 'critical' === $mode ) {
+			$lines[] = __( 'Daily summary: off. Only the two immediate alerts are sent.', 'securelite-security' );
+		} else {
+			$lines[] = __( 'Email is turned off.', 'securelite-security' );
+		}
+
+		$fail = State::get( 'mail_last_failure', null );
+		$ok   = (int) State::get( 'mail_last_ok', 0 );
+		if ( is_array( $fail ) && ! empty( $fail['at'] ) && (int) $fail['at'] >= $ok ) {
+			$lines[] = sprintf(
+				/* translators: 1: date and time, 2: what was being sent, 3: the mailer's error */
+				__( 'The last email failed %1$s (%2$s): %3$s', 'securelite-security' ),
+				call_user_func( $fmt, (int) $fail['at'] ),
+				isset( $fail['what'] ) ? $fail['what'] : '',
+				isset( $fail['error'] ) ? $fail['error'] : ''
+			);
+		}
+
+		$fixed = State::get( 'schedule_repaired', null );
+		if ( is_array( $fixed ) && ! empty( $fixed['at'] ) && time() - (int) $fixed['at'] < 30 * DAY_IN_SECONDS ) {
+			$lines[] = sprintf(
+				/* translators: %s: date and time */
+				__( 'SecureLite\'s scheduled tasks had gone missing and were set up again %s.', 'securelite-security' ),
+				call_user_func( $fmt, (int) $fixed['at'] )
+			);
+		}
+
+		return $lines;
 	}
 
 	/**
@@ -127,14 +253,6 @@ class Notifier {
 			return new \WP_Error( 'norecipient', __( 'There is no valid address to send to. Enter one under Notifications, save, and try again.', 'securelite-security' ) );
 		}
 
-		$error   = '';
-		$capture = function ( $wp_error ) use ( &$error ) {
-			if ( is_wp_error( $wp_error ) ) {
-				$error = $wp_error->get_error_message();
-			}
-		};
-		add_action( 'wp_mail_failed', $capture );
-
 		$modes = array(
 			'digest'   => __( 'a daily summary when something happened, plus an immediate email if malware is found or a watched file changes', 'securelite-security' ),
 			'critical' => __( 'an immediate email if malware is found or a watched file changes (no daily summary)', 'securelite-security' ),
@@ -150,15 +268,11 @@ class Notifier {
 			)
 		);
 
-		remove_action( 'wp_mail_failed', $capture );
-
 		if ( ! $sent ) {
 			return new \WP_Error(
 				'mailfail',
-				'' !== $error
-					/* translators: %s: error message from the mailer */
-					? sprintf( __( 'Your site could not send the email: %s', 'securelite-security' ), $error )
-					: __( 'Your site could not send the email.', 'securelite-security' )
+				/* translators: %s: error message from the mailer */
+				sprintf( __( 'Your site could not send the email: %s', 'securelite-security' ), $this->last_error )
 			);
 		}
 		return $to;
@@ -388,6 +502,7 @@ class Notifier {
 		// and sending one anyway is how a sender gets filtered.
 		if ( ! $lines && ! $moved ) {
 			State::set( 'digest_last_sent', time() );
+			$this->record_run( 'quiet' );
 			return;
 		}
 
@@ -428,6 +543,9 @@ class Notifier {
 		if ( $this->send( __( 'Daily security summary', 'securelite-security' ), $body ) ) {
 			State::set( 'digest_last_posture', $posture );
 			State::set( 'digest_last_sent', time() );
+			$this->record_run( 'sent' );
+		} else {
+			$this->record_run( 'failed' );
 		}
 	}
 }

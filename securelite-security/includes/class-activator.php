@@ -167,6 +167,39 @@ class Activator {
 	}
 
 	/**
+	 * Put back any of SecureLite's scheduled tasks that have gone missing.
+	 *
+	 * Only activation creates them, and deactivating removes them, so a task
+	 * lost any other way (a deactivate/reactivate that did not run the hooks,
+	 * another plugin clearing schedules, a damaged cron option) used to stay
+	 * lost: the daily summary and the scans simply stopped, with nothing to say
+	 * so. Runs on admin requests; when nothing is missing it costs four lookups
+	 * in an option WordPress has already loaded.
+	 *
+	 * @return string[] The hooks that were missing and have been recreated.
+	 */
+	public static function ensure_schedules() {
+		$missing = array();
+		foreach ( array( 'securelite_heartbeat', 'securelite_integrity_sweep', 'securelite_malware_scan', Notifier::CRON_DIGEST ) as $hook ) {
+			if ( ! wp_next_scheduled( $hook ) ) {
+				$missing[] = $hook;
+			}
+		}
+		if ( ! $missing ) {
+			return array();
+		}
+		self::schedule_events();
+		State::set(
+			'schedule_repaired',
+			array(
+				'at'    => time(),
+				'hooks' => $missing,
+			)
+		);
+		return $missing;
+	}
+
+	/**
 	 * Schedule the recurring local jobs.
 	 *
 	 * Note: the 'securelite_heartbeat' hook name is historical — it now drives

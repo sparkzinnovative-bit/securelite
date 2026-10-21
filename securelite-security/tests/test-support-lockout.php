@@ -78,6 +78,10 @@ namespace {
 	require __DIR__ . '/wp-paths-stub.php';
 	require __DIR__ . '/../includes/class-enforcer.php';
 	require __DIR__ . '/../includes/class-support.php';
+	require __DIR__ . '/../includes/class-notifier.php';
+	if ( ! function_exists( 'wp_next_scheduled' ) ) {
+		function wp_next_scheduled( $h ) { return false; }
+	}
 
 	$pass = 0; $fail = 0;
 	function ok( $c, $l ) {
@@ -122,6 +126,7 @@ namespace {
 	ok( false !== strpos( $report, '## Lockout state' ), 'the report has a lockout section' );
 	ok( strpos( $report, '## Lockout state' ) > strpos( $report, '## Results' ), 'it comes after the results' );
 	ok( strpos( $report, '## Lockout state' ) < strpos( $report, '## Environment notes' ), 'and before the environment notes' );
+	ok( false !== strpos( $report, '## Notifications' ) && false !== strpos( $report, 'not scheduled' ), 'the report has a Notifications section that says when the daily summary is not scheduled (0.2.22)' );
 
 	echo "\nStale defaults are gone\n";
 	reset_all();

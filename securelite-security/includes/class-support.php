@@ -272,6 +272,17 @@ class Support {
 		$lines[] = 'Posture score:   ' . ( null === $score ? 'not scanned' : (int) $score . '/100' );
 		$lines[] = '';
 
+		$lines[] = '## Notifications';
+		$lines[] = 'Mode:            ' . ( new Notifier() )->mode();
+		foreach ( ( new Notifier() )->status_lines(
+			function ( $t ) {
+				return gmdate( 'Y-m-d H:i', $t ) . ' UTC';
+			}
+		) as $line ) {
+			$lines[] = $line;
+		}
+		$lines[] = '';
+
 		$lines[] = '## Lockout state';
 		foreach ( $this->lockout_lines() as $line ) {
 			$lines[] = $line;

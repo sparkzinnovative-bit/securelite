@@ -347,6 +347,23 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 					<p class="description"><?php esc_html_e( 'On a quiet day no summary is sent — an email that says nothing happened is how people learn to ignore the sender. Immediate alerts are limited to one per hour and only fire for a finding that is new.', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Status', 'securelite-security' ); ?></th>
+				<td>
+					<?php
+					$sl_notify_status = ( new Notifier() )->status_lines(
+						function ( $t ) {
+							return wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $t );
+						}
+					);
+					?>
+					<ul style="margin:0;">
+						<?php foreach ( $sl_notify_status as $sl_line ) : ?>
+							<li><?php echo esc_html( $sl_line ); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				</td>
+			</tr>
 		</table>
 
 		<h2 class="title"><?php esc_html_e( 'Rate limiting &amp; performance', 'securelite-security' ); ?></h2>

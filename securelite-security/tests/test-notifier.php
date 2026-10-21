@@ -9,6 +9,7 @@ namespace {
 	define( 'ABSPATH', __DIR__ . '/' );
 	define( 'HOUR_IN_SECONDS', 3600 );
 	define( 'MINUTE_IN_SECONDS', 60 );
+	define( 'DAY_IN_SECONDS', 86400 );
 
 	$GLOBALS['opts']       = array();
 	$GLOBALS['state']      = array();
@@ -22,14 +23,29 @@ namespace {
 	function is_email( $e ) { return (bool) filter_var( $e, FILTER_VALIDATE_EMAIL ); }
 	function get_transient( $k ) { return isset( $GLOBALS['transients'][ $k ] ) ? $GLOBALS['transients'][ $k ] : false; }
 	function set_transient( $k, $v, $t ) { $GLOBALS['transients'][ $k ] = $v; return true; }
-	function wp_mail( $to, $subject, $body ) { $GLOBALS['sent'][] = compact( 'to', 'subject', 'body' ); return true; }
+	// The mailer. Set $GLOBALS['mail_fail'] to an error message to make it fail
+	// the way WordPress does: wp_mail() returns false and fires wp_mail_failed.
+	$GLOBALS['mail_fail'] = '';
+	$GLOBALS['hooks']     = array();
+	class WP_Error { private $m; public function __construct( $c = '', $m = '' ) { $this->m = $m; } public function get_error_message() { return $this->m; } }
+	function is_wp_error( $t ) { return $t instanceof WP_Error; }
+	function wp_mail( $to, $subject, $body ) {
+		if ( '' !== $GLOBALS['mail_fail'] ) {
+			foreach ( (array) ( $GLOBALS['hooks']['wp_mail_failed'] ?? array() ) as $cb ) { $cb( new WP_Error( 'wp_mail_failed', $GLOBALS['mail_fail'] ) ); }
+			return false;
+		}
+		$GLOBALS['sent'][] = compact( 'to', 'subject', 'body' );
+		return true;
+	}
+	function wp_next_scheduled( $h ) { return $GLOBALS['next'][ $h ] ?? false; }
 	function get_bloginfo( $k ) { return 'Example Clinic'; }
 	function wp_specialchars_decode( $s, $q = null ) { return $s; }
 	function admin_url( $p = '' ) { return 'https://example.com/wp-admin/' . $p; }
 	function number_format_i18n( $n ) { return number_format( $n ); }
 	function __( $s, $d = null ) { return $s; }
 	function _n( $a, $b, $n, $d = null ) { return 1 === $n ? $a : $b; }
-	function add_action() {}
+	function add_action( $tag, $cb = null ) { if ( 'wp_mail_failed' === $tag ) { $GLOBALS['hooks'][ $tag ][] = $cb; } }
+	function remove_action( $tag, $cb = null ) { $GLOBALS['hooks'][ $tag ] = array_values( array_filter( (array) ( $GLOBALS['hooks'][ $tag ] ?? array() ), function ( $x ) use ( $cb ) { return $x !== $cb; } ) ); }
 	function sanitize_key( $v ) { return strtolower( preg_replace( '/[^a-z0-9_\-]/i', '', (string) $v ) ); }
 }
 
@@ -60,6 +76,9 @@ namespace {
 		$GLOBALS['counts'] = array();
 		$GLOBALS['ips'] = array();
 		$GLOBALS['opts'] = array( 'notify_mode' => $mode, 'notify_email' => '' );
+		$GLOBALS['mail_fail'] = '';
+		$GLOBALS['hooks'] = array();
+		$GLOBALS['next'] = array();
 	}
 	function last_body() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['body'] : ''; }
 	function sent_count() { return count( $GLOBALS['sent'] ); }
@@ -175,6 +194,51 @@ namespace {
 	$GLOBALS['counts'] = array( 'firewall_blocked' => 10 );
 	$n->send_digest();
 	ok( 0 === sent_count(), 'nothing is sent when there is nowhere valid to send' );
+
+	echo "\nThe emails say what happened to them (0.2.22)\n";
+	$fmt = function ( $t ) { return '@' . $t; };
+	reset_all();
+	$n->send_digest();
+	$run = $GLOBALS['state']['digest_last_run'] ?? null;
+	ok( is_array( $run ) && 'quiet' === $run['result'] && 0 === sent_count(), 'a quiet day sends nothing and records "quiet"' );
+	ok( false !== strpos( implode( ' ', $n->status_lines( $fmt ) ), 'nothing happened' ), 'status explains a quiet day in plain words' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 12 );
+	$n->send_digest();
+	ok( 'sent' === ( $GLOBALS['state']['digest_last_run']['result'] ?? '' ) && 1 === sent_count(), 'a summary that went out records "sent"' );
+	ok( ! empty( $GLOBALS['state']['mail_last_ok'] ) && ! isset( $GLOBALS['state']['mail_last_failure'] ), 'a successful send is remembered, and no failure is recorded' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 12 );
+	$GLOBALS['mail_fail'] = 'SMTP Error: Could not authenticate.';
+	$n->send_digest();
+	$f = $GLOBALS['state']['mail_last_failure'] ?? null;
+	ok( 'failed' === ( $GLOBALS['state']['digest_last_run']['result'] ?? '' ), 'a summary the mailer refused records "failed"' );
+	ok( is_array( $f ) && 'SMTP Error: Could not authenticate.' === $f['error'] && 'Daily security summary' === $f['what'], 'the mailer\'s own error is kept, with what was being sent' );
+	$st = implode( ' | ', $n->status_lines( $fmt ) );
+	ok( false !== strpos( $st, 'The last email failed' ) && false !== strpos( $st, 'Could not authenticate' ), 'status shows the failure and its reason' );
+	ok( array() === ( $GLOBALS['hooks']['wp_mail_failed'] ?? array() ), 'the error listener is removed after each send (nothing left hooked)' );
+
+	$GLOBALS['mail_fail'] = '';
+	$GLOBALS['state']['mail_last_failure']['at'] = time() - 10;
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 3 );
+	$n->send_digest();
+	ok( false === strpos( implode( ' ', $n->status_lines( $fmt ) ), 'The last email failed' ), 'once a later email goes through, the old failure is no longer shown' );
+
+	reset_all();
+	$GLOBALS['mail_fail'] = 'Connection timed out';
+	$r = $n->send_test();
+	ok( is_wp_error( $r ) && false !== strpos( $r->get_error_message(), 'Connection timed out' ), 'the test email still reports the mailer\'s error to the person who clicked it' );
+
+	reset_all();
+	ok( false !== strpos( implode( ' ', $n->status_lines( $fmt ) ), 'not scheduled' ), 'a missing daily schedule is shown, not hidden' );
+	$GLOBALS['next'][ SecureLite\Notifier::CRON_DIGEST ] = 1800000000;
+	ok( false !== strpos( implode( ' ', $n->status_lines( $fmt ) ), 'Next daily summary check: @1800000000' ), 'when scheduled, the next run is shown' );
+	$GLOBALS['state']['schedule_repaired'] = array( 'at' => time() - 60, 'hooks' => array( 'securelite_daily_digest' ) );
+	ok( false !== strpos( implode( ' ', $n->status_lines( $fmt ) ), 'set up again' ), 'a recent self-repair of the schedule is reported' );
+	$GLOBALS['opts']['notify_mode'] = 'critical';
+	ok( false !== strpos( implode( ' ', $n->status_lines( $fmt ) ), 'Daily summary: off' ), 'alerts-only mode says the summary is off by choice' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );
