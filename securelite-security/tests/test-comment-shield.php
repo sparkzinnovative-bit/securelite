@@ -43,6 +43,8 @@ namespace SecureLite {
 
 namespace {
 	require __DIR__ . '/../includes/class-comment-shield.php';
+	require __DIR__ . '/../includes/class-stats.php';
+	function __( $s, $d = null ) { return $s; }
 	use SecureLite\Comment_Shield as CS;
 
 	$pass = 0; $fail = 0;
@@ -112,6 +114,26 @@ namespace {
 	echo "\nPingbacks and trackbacks\n";
 	( new CS() )->hooks();
 	ok( in_array( '__return_false', $GLOBALS['filters']['pings_open'] ?? array(), true ), 'trackbacks and pingbacks are switched off' );
+
+	echo "\nWhat SecureLite stopped: exact daily counts\n";
+	ok( 40 === ( SecureLite\Stats::totals( 1 )['comment_blocked'] ?? 0 ), 'every refused comment is in today\'s total (the flood above: 40)' );
+	$rows = SecureLite\Stats::table();
+	ok( 1 === count( $rows ) && 'Spam comments refused' === $rows[0]['label'] && 40 === $rows[0]['today'] && 40 === $rows[0]['month'], 'the dashboard shows one plain line for it, with today, 7 and 30 days' );
+
+	echo "\nPingbacks and trackbacks are counted\n";
+	$GLOBALS['settings'] = array( 'comment_shield' => 1, 'block_xmlrpc' => 1, 'login_protection' => 1 );
+	$_SERVER['REQUEST_METHOD'] = 'POST'; $_SERVER['SCRIPT_NAME'] = '/wp-trackback.php';
+	for ( $i = 0; $i < 3; $i++ ) { CS::count_pings(); }
+	ok( 3 === ( SecureLite\Stats::totals( 1 )['trackback_blocked'] ?? 0 ) && 3 === CS::pings_since( 24 ), 'three trackbacks to wp-trackback.php: counted 3 times, and in the daily summary' );
+	$_SERVER['SCRIPT_NAME'] = '/index.php';
+	CS::count_pings();
+	ok( 3 === ( SecureLite\Stats::totals( 1 )['trackback_blocked'] ?? 0 ), 'an ordinary POST elsewhere is not counted as a trackback' );
+	$GLOBALS['settings']['comment_shield'] = 0;
+	$_SERVER['SCRIPT_NAME'] = '/wp-trackback.php';
+	CS::count_pings();
+	ok( 3 === ( SecureLite\Stats::totals( 1 )['trackback_blocked'] ?? 0 ), 'with the shield off trackbacks are not refused, so they are not counted either' );
+	$rows = array_column( SecureLite\Stats::table(), 'today', 'label' );
+	ok( 3 === ( $rows['Pingbacks and trackbacks refused'] ?? 0 ), 'the dashboard line for pingbacks and trackbacks shows 3' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

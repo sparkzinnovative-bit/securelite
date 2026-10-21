@@ -52,6 +52,12 @@ class Queue {
 			return;
 		}
 
+		// Daily totals for "What SecureLite stopped". Kept apart from the log,
+		// which is capped and trims its oldest rows.
+		if ( in_array( $type, Stats::FROM_LOG, true ) ) {
+			Stats::bump( $type );
+		}
+
 		// Trim the oldest rows if we're over the cap (cheap backpressure).
 		$count = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', self::table() ) );
 		if ( $count >= self::MAX_ROWS ) {

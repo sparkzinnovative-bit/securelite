@@ -58,6 +58,11 @@ class Plugin {
 		if ( securelite_setting( 'comment_shield', 1 ) ) {
 			( new Comment_Shield() )->hooks();
 		}
+		// Count refused pingbacks and trackbacks so the owner can see them.
+		if ( securelite_setting( 'comment_shield', 1 ) || securelite_setting( 'block_xmlrpc' ) ) {
+			add_action( 'init', array( 'SecureLite\\Comment_Shield', 'count_pings' ), 0 );
+			add_action( 'template_redirect', array( 'SecureLite\\Comment_Shield', 'count_routed_trackback' ), 0 );
+		}
 
 		// Hardening modules (toggleable).
 		if ( ! empty( $this->settings['login_protection'] ) ) {

@@ -79,6 +79,7 @@ namespace {
 	require __DIR__ . '/../includes/class-enforcer.php';
 	require __DIR__ . '/../includes/class-support.php';
 	require __DIR__ . '/../includes/class-notifier.php';
+	require __DIR__ . '/../includes/class-stats.php';
 	if ( ! function_exists( 'wp_next_scheduled' ) ) {
 		function wp_next_scheduled( $h ) { return false; }
 	}

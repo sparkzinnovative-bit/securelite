@@ -496,12 +496,18 @@ class Notifier {
 
 		// Refused spam comments are counted exactly in State (the log keeps one
 		// entry per address per hour, so a flood cannot crowd out other events).
-		$spam = class_exists( __NAMESPACE__ . '\\Comment_Shield' ) ? Comment_Shield::refused_since( 24 ) : 0;
-		if ( $spam > 0 ) {
-			$line      = sprintf( '  %s  %s', str_pad( number_format_i18n( $spam ), 7, ' ', STR_PAD_LEFT ), __( 'spam comments refused', 'securelite-security' ) );
-			$lines[]   = $line;
-			$handled[] = $line;
-			$total    += $spam;
+		$extra = array();
+		if ( class_exists( __NAMESPACE__ . '\\Comment_Shield' ) ) {
+			$extra[ __( 'spam comments refused', 'securelite-security' ) ]            = Comment_Shield::refused_since( 24 );
+			$extra[ __( 'pingbacks and trackbacks refused', 'securelite-security' ) ] = Comment_Shield::pings_since( 24 );
+		}
+		foreach ( $extra as $label => $n ) {
+			if ( $n > 0 ) {
+				$line      = sprintf( '  %s  %s', str_pad( number_format_i18n( $n ), 7, ' ', STR_PAD_LEFT ), $label );
+				$lines[]   = $line;
+				$handled[] = $line;
+				$total    += $n;
+			}
 		}
 
 		$posture  = (int) State::get( 'posture_score', 0 );

@@ -220,7 +220,90 @@ class Comment_Shield {
 	 * @param string $reason limit | decoy | no_form.
 	 */
 	public static function count_refusal( $ip, $reason ) {
-		$hours = State::get( self::COUNT_KEY, array() );
+		self::hour_bump( self::COUNT_KEY );
+		Stats::bump( 'comment_blocked' );
+
+		$seen = 'securelite_csl_' . md5( (string) $ip );
+		if ( false === get_transient( $seen ) ) {
+			set_transient( $seen, 1, HOUR_IN_SECONDS );
+			Queue::add( 'comment_blocked', array( 'reason' => sanitize_key( $reason ) ), 1 );
+		}
+	}
+
+	/** State key: hourly counts of refused pingbacks and trackbacks. */
+	const PING_KEY = 'ping_blocked_hours';
+
+	/**
+	 * Count pingbacks and trackbacks that are refused, so the owner can see
+	 * them. Pingbacks are refused when this shield or XML-RPC protection is on;
+	 * trackbacks when this shield is on (it closes pings everywhere).
+	 */
+	public static function count_pings() {
+		$shield = (bool) securelite_setting( 'comment_shield', 1 );
+		$xmlrpc = securelite_setting( 'block_xmlrpc' ) && securelite_setting( 'login_protection' );
+
+		if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+			// xmlrpc.php reads the request body into this global before WordPress loads.
+			global $HTTP_RAW_POST_DATA;
+			$raw = is_string( $HTTP_RAW_POST_DATA ) ? substr( $HTTP_RAW_POST_DATA, 0, 4096 ) : '';
+			if ( ( $shield || $xmlrpc ) && false !== strpos( $raw, 'pingback.ping' ) ) {
+				self::count_ping( 'pingback' );
+			}
+			return;
+		}
+		if ( $shield && self::is_post_to( 'wp-trackback.php' ) ) {
+			self::count_ping( 'trackback' );
+		}
+	}
+
+	/**
+	 * Trackbacks sent to a post's /trackback/ address are routed through
+	 * index.php, so they are recognised once WordPress knows the request.
+	 */
+	public static function count_routed_trackback() {
+		if ( securelite_setting( 'comment_shield', 1 ) && function_exists( 'is_trackback' ) && is_trackback() && self::is_post_to( '' ) ) {
+			self::count_ping( 'trackback' );
+		}
+	}
+
+	/**
+	 * @param string $kind pingback | trackback.
+	 */
+	private static function count_ping( $kind ) {
+		self::hour_bump( self::PING_KEY );
+		Stats::bump( $kind . '_blocked' );
+		$ip   = securelite_client_ip();
+		$seen = 'securelite_pgl_' . md5( (string) $ip );
+		if ( false === get_transient( $seen ) ) {
+			set_transient( $seen, 1, HOUR_IN_SECONDS );
+			Queue::add( 'ping_blocked', array( 'kind' => sanitize_key( $kind ) ), 1 );
+		}
+	}
+
+	/**
+	 * Is this a POST, to the given script ('' = any)?
+	 *
+	 * @param string $script Script file name.
+	 * @return bool
+	 */
+	private static function is_post_to( $script ) {
+		if ( ! isset( $_SERVER['REQUEST_METHOD'] ) || 'POST' !== strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) ) {
+			return false;
+		}
+		if ( '' === $script ) {
+			return true;
+		}
+		$name = isset( $_SERVER['SCRIPT_NAME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_NAME'] ) ) : '';
+		return $script === basename( $name );
+	}
+
+	/**
+	 * Add one to this hour's count under a State key (kept two days).
+	 *
+	 * @param string $key State key.
+	 */
+	private static function hour_bump( $key ) {
+		$hours = State::get( $key, array() );
 		$hours = is_array( $hours ) ? $hours : array();
 		$hour  = (int) ( floor( time() / HOUR_IN_SECONDS ) * HOUR_IN_SECONDS );
 		$hours[ $hour ] = ( isset( $hours[ $hour ] ) ? (int) $hours[ $hour ] : 0 ) + 1;
@@ -229,13 +312,34 @@ class Comment_Shield {
 				unset( $hours[ $h ] );
 			}
 		}
-		State::set( self::COUNT_KEY, $hours );
+		State::set( $key, $hours );
+	}
 
-		$seen = 'securelite_csl_' . md5( (string) $ip );
-		if ( false === get_transient( $seen ) ) {
-			set_transient( $seen, 1, HOUR_IN_SECONDS );
-			Queue::add( 'comment_blocked', array( 'reason' => sanitize_key( $reason ) ), 1 );
+	/**
+	 * Refused pingbacks and trackbacks in the last N hours.
+	 *
+	 * @param int $hours Window.
+	 * @return int
+	 */
+	public static function pings_since( $hours = 24 ) {
+		return self::hours_total( self::PING_KEY, $hours );
+	}
+
+	/**
+	 * @param string $key   State key.
+	 * @param int    $hours Window.
+	 * @return int
+	 */
+	private static function hours_total( $key, $hours ) {
+		$all   = State::get( $key, array() );
+		$since = time() - (int) $hours * HOUR_IN_SECONDS;
+		$n     = 0;
+		foreach ( is_array( $all ) ? $all : array() as $h => $c ) {
+			if ( (int) $h + HOUR_IN_SECONDS > $since ) {
+				$n += (int) $c;
+			}
 		}
+		return $n;
 	}
 
 	/**
@@ -245,14 +349,6 @@ class Comment_Shield {
 	 * @return int
 	 */
 	public static function refused_since( $hours = 24 ) {
-		$all   = State::get( self::COUNT_KEY, array() );
-		$since = time() - (int) $hours * HOUR_IN_SECONDS;
-		$n     = 0;
-		foreach ( is_array( $all ) ? $all : array() as $h => $c ) {
-			if ( (int) $h + HOUR_IN_SECONDS > $since ) {
-				$n += (int) $c;
-			}
-		}
-		return $n;
+		return self::hours_total( self::COUNT_KEY, $hours );
 	}
 }
