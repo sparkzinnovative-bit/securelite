@@ -79,7 +79,15 @@ class Rate_Limiter {
 			$max = max( 5, (int) floor( $max / 4 ) );
 		}
 
+		// A rolling window: this window's count plus the part of the previous
+		// window still inside the last $window seconds. A fixed window restarts
+		// at its boundary, so a flood timed across it got up to twice the limit
+		// through; measured on a test site, 300 requests in 10 s were let
+		// through entirely when they straddled the minute.
 		$count = $this->hit( $ip, $window );
+		$prev  = $this->peek( $ip, $window, -1 );
+		$share = 1 - ( ( time() % $window ) / $window );
+		$count = $count + (int) floor( $prev * $share );
 		if ( $count <= $max ) {
 			return;
 		}
@@ -93,13 +101,15 @@ class Rate_Limiter {
 			return;
 		}
 
-		// Log once, on the request that crosses the threshold.
-		if ( $count === $max + 1 ) {
+		// Log once per address per window, however the count arrives there.
+		$flag = 'securelite_rl_logged_' . md5( $ip . '|' . (int) floor( time() / $window ) );
+		if ( false === get_transient( $flag ) ) {
+			set_transient( $flag, 1, $window );
 			Queue::add( 'rate_limited', array( 'count' => $count, 'window' => $window ), 2 );
 			$this->record( $ip, $count );
 		}
 
-		if ( 'block' === securelite_setting( 'rate_mode', 'monitor' ) ) {
+		if ( 'block' === securelite_setting( 'rate_mode', 'block' ) ) {
 			if ( ! headers_sent() ) {
 				// A client claiming to be a crawler that did not verify is most
 				// likely an impostor — but if it is a real crawler we could not
@@ -325,13 +335,14 @@ class Rate_Limiter {
 	private function hit( $ip, $window ) {
 		$bucket = (int) floor( time() / $window );
 		$key    = 'securelite_rl_' . md5( $ip . '|' . $bucket );
+		$ttl    = 2 * $window; // Kept into the next window, which reads it.
 
 		// 1. APCu — in-memory, atomic, no DB.
 		if ( function_exists( 'apcu_enabled' ) && apcu_enabled() ) {
 			$ok  = false;
 			$new = apcu_inc( $key, 1, $ok );
 			if ( ! $ok || false === $new ) {
-				apcu_store( $key, 1, $window );
+				apcu_store( $key, 1, $ttl );
 				return 1;
 			}
 			return (int) $new;
@@ -341,7 +352,7 @@ class Rate_Limiter {
 		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
 			$n = (int) wp_cache_get( $key, 'securelite' );
 			$n = $n ? $n + 1 : 1;
-			wp_cache_set( $key, $n, 'securelite', $window );
+			wp_cache_set( $key, $n, 'securelite', $ttl );
 			return $n;
 		}
 
@@ -349,8 +360,27 @@ class Rate_Limiter {
 		// floods a persistent object cache or the edge is strongly preferred.
 		$n = (int) get_transient( $key );
 		$n = $n ? $n + 1 : 1;
-		set_transient( $key, $n, $window );
+		set_transient( $key, $n, $ttl );
 		return $n;
+	}
+
+	/**
+	 * Read (without counting) this IP's total for a neighbouring window.
+	 *
+	 * @param string $ip     Client IP.
+	 * @param int    $window Window length (seconds).
+	 * @param int    $offset -1 for the previous window.
+	 * @return int
+	 */
+	private function peek( $ip, $window, $offset ) {
+		$key = 'securelite_rl_' . md5( $ip . '|' . ( (int) floor( time() / $window ) + (int) $offset ) );
+		if ( function_exists( 'apcu_enabled' ) && apcu_enabled() ) {
+			return (int) apcu_fetch( $key );
+		}
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
+			return (int) wp_cache_get( $key, 'securelite' );
+		}
+		return (int) get_transient( $key );
 	}
 
 	/**

@@ -234,12 +234,13 @@ class Support {
 
 		$lines[] = '## Protections';
 		$lines[] = 'Agent enabled:   ' . $flag( $get( 'enabled', 1 ) );
-		$lines[] = 'Firewall:        ' . $flag( $get( 'firewall' ) ) . ' (' . ( 'block' === $get( 'firewall_mode', 'monitor' ) ? 'block' : 'monitor' ) . ')';
-		$lines[] = 'Rate limiting:   ' . $flag( $get( 'rate_limit' ) ) . ' (' . ( 'block' === $get( 'rate_mode', 'monitor' ) ? 'block' : 'monitor' ) . ', ' . (int) $get( 'rate_max', 240 ) . '/' . (int) $get( 'rate_window', 60 ) . 's)';
+		$lines[] = 'Firewall:        ' . $flag( $get( 'firewall' ) ) . ' (' . ( 'block' === $get( 'firewall_mode', 'block' ) ? 'block' : 'monitor' ) . ')';
+		$lines[] = 'Rate limiting:   ' . $flag( $get( 'rate_limit' ) ) . ' (' . ( 'block' === $get( 'rate_mode', 'block' ) ? 'block' : 'monitor' ) . ', ' . (int) $get( 'rate_max', 240 ) . '/' . (int) $get( 'rate_window', 60 ) . 's)';
 		$lines[] = 'Login lockout:   ' . $flag( $get( 'login_protection' ) ) . ' (' . (int) $get( 'max_attempts', 5 ) . ' attempts, ' . (int) $get( 'lockout_minutes', 15 ) . ' min)';
 		$lines[] = 'Two-factor:      ' . $flag( $get( 'two_factor' ) );
 		$lines[] = 'Hide login:      ' . $flag( $get( 'hide_login' ) );
 		$lines[] = 'Protect XML-RPC: ' . $flag( $get( 'block_xmlrpc' ) );
+		$lines[] = 'Comment shield:  ' . $flag( $get( 'comment_shield', 1 ) ) . ' (' . (int) $get( 'comment_limit', 5 ) . '/hour per address, form ' . ( get_option( 'securelite_comment_form_seen' ) ? 'seen' : 'not seen yet' ) . ')';
 		$lines[] = 'Block user enum: ' . $flag( $get( 'disable_user_enum' ) );
 		$lines[] = 'Malware scan:    ' . $flag( $get( 'malware_scan' ) );
 		$lines[] = 'File integrity:  ' . $flag( $get( 'file_integrity' ) );

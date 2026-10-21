@@ -54,6 +54,11 @@ class Plugin {
 		// database — nothing is sent anywhere.
 		( new Signal_Collector() )->hooks();
 
+		// Comment spam from bots, refused from install.
+		if ( securelite_setting( 'comment_shield', 1 ) ) {
+			( new Comment_Shield() )->hooks();
+		}
+
 		// Hardening modules (toggleable).
 		if ( ! empty( $this->settings['login_protection'] ) ) {
 			( new Enforcer() )->hooks();

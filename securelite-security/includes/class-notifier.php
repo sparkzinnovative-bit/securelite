@@ -454,7 +454,7 @@ class Notifier {
 		// limiting in Monitor mode — is listed apart from what was stopped. Telling
 		// someone "no action is needed" about requests that went through would be
 		// the plugin reporting a protection that was not switched on.
-		$rate_monitor = 'block' !== securelite_setting( 'rate_mode', 'monitor' );
+		$rate_monitor = 'block' !== securelite_setting( 'rate_mode', 'block' );
 		if ( $rate_monitor ) {
 			$labels['rate_limited'] = __( 'clients over the rate limit (monitor mode, not limited)', 'securelite-security' );
 		}
@@ -492,6 +492,16 @@ class Notifier {
 			} else {
 				$handled[] = $line;
 			}
+		}
+
+		// Refused spam comments are counted exactly in State (the log keeps one
+		// entry per address per hour, so a flood cannot crowd out other events).
+		$spam = class_exists( __NAMESPACE__ . '\\Comment_Shield' ) ? Comment_Shield::refused_since( 24 ) : 0;
+		if ( $spam > 0 ) {
+			$line      = sprintf( '  %s  %s', str_pad( number_format_i18n( $spam ), 7, ' ', STR_PAD_LEFT ), __( 'spam comments refused', 'securelite-security' ) );
+			$lines[]   = $line;
+			$handled[] = $line;
+			$total    += $spam;
 		}
 
 		$posture  = (int) State::get( 'posture_score', 0 );

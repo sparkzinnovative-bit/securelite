@@ -29,7 +29,7 @@ if ( ! is_array( $rl_recent ) ) {
 }
 
 $fw_on        = securelite_setting( 'firewall' );
-$fw_mode      = ( 'block' === securelite_setting( 'firewall_mode', 'monitor' ) ) ? 'block' : 'monitor';
+$fw_mode      = ( 'block' === securelite_setting( 'firewall_mode', 'block' ) ) ? 'block' : 'monitor';
 $fw_recent    = State::get( 'firewall_recent', array() );
 if ( ! is_array( $fw_recent ) ) {
 	$fw_recent = array();
@@ -308,7 +308,7 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			<?php elseif ( 'block' === $rl_mode ) : ?>
 				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Blocking floods', 'securelite-security' ); ?></span>
 			<?php else : ?>
-				<span class="securelite-sev sev-1" style="background:#fbf1e2;color:#a8620a;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Monitoring (logging only)', 'securelite-security' ); ?></span>
+				<span class="securelite-sev sev-1" style="background:#fbf1e2;color:#a8620a;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Watch only (not blocking)', 'securelite-security' ); ?></span>
 			<?php endif; ?>
 			<?php if ( $rl_on ) : ?>
 				<span class="description"><?php echo esc_html( sprintf( /* translators: 1: request count, 2: seconds */ __( '(limit: %1$d requests / %2$ds per IP)', 'securelite-security' ), (int) securelite_setting( 'rate_max', 120 ), (int) securelite_setting( 'rate_window', 60 ) ) ); ?></span>
@@ -346,11 +346,11 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			<?php elseif ( 'block' === $fw_mode ) : ?>
 				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Blocking', 'securelite-security' ); ?></span>
 			<?php else : ?>
-				<span class="securelite-sev sev-1" style="background:#fbf1e2;color:#a8620a;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Monitoring (logging only)', 'securelite-security' ); ?></span>
+				<span class="securelite-sev sev-1" style="background:#fbf1e2;color:#a8620a;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Watch only (not blocking)', 'securelite-security' ); ?></span>
 			<?php endif; ?>
 		</p>
 		<?php if ( $fw_on && 'monitor' === $fw_mode ) : ?>
-			<p class="description"><?php esc_html_e( 'Review the matches below. If nothing here is legitimate traffic, switch the firewall to Block mode in Settings.', 'securelite-security' ); ?></p>
+			<p class="description"><?php esc_html_e( 'The firewall is in watch-only mode: attacks below were recorded but not stopped. Switch it back to Block in Settings once you have checked them.', 'securelite-security' ); ?></p>
 		<?php endif; ?>
 
 		<?php if ( empty( $fw_recent ) ) : ?>

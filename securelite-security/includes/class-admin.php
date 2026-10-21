@@ -389,7 +389,7 @@ class Admin {
 	public function sanitize( $input ) {
 		$out = get_option( 'securelite_settings', array() );
 
-		$checkboxes = array( 'enabled', 'behind_proxy', 'proxy_cloudflare', 'login_protection', 'block_xmlrpc', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit', 'password_policy', 'revert_on_deactivate' );
+		$checkboxes = array( 'enabled', 'behind_proxy', 'proxy_cloudflare', 'login_protection', 'block_xmlrpc', 'comment_shield', 'disable_user_enum', 'two_factor', 'file_integrity', 'firewall', 'malware_scan', 'rate_limit', 'tame_heartbeat', 'hide_login', 'allow_file_edit', 'password_policy', 'revert_on_deactivate' );
 		foreach ( $checkboxes as $key ) {
 			$out[ $key ] = empty( $input[ $key ] ) ? 0 : 1;
 		}
@@ -430,10 +430,11 @@ class Admin {
 			$out['hide_login'] = 0;
 		}
 
-		$out['firewall_mode'] = ( isset( $input['firewall_mode'] ) && 'block' === $input['firewall_mode'] ) ? 'block' : 'monitor';
-		$out['rate_mode']     = ( isset( $input['rate_mode'] ) && 'block' === $input['rate_mode'] ) ? 'block' : 'monitor';
+		$out['firewall_mode'] = ( isset( $input['firewall_mode'] ) && 'monitor' === $input['firewall_mode'] ) ? 'monitor' : 'block';
+		$out['rate_mode']     = ( isset( $input['rate_mode'] ) && 'monitor' === $input['rate_mode'] ) ? 'monitor' : 'block';
 		$out['rate_max']      = isset( $input['rate_max'] ) ? max( 10, min( 5000, (int) $input['rate_max'] ) ) : 240;
 		$out['rate_window']   = isset( $input['rate_window'] ) ? max( 5, min( 3600, (int) $input['rate_window'] ) ) : 60;
+		$out['comment_limit'] = isset( $input['comment_limit'] ) ? max( 1, min( 100, (int) $input['comment_limit'] ) ) : 5;
 
 		// Notifications. A blank address is valid and means "use the site
 		// administrator" — it must not be coerced into something else.

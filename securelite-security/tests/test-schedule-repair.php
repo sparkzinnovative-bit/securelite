@@ -21,6 +21,9 @@ namespace {
 	$GLOBALS['state'] = array();
 	$GLOBALS['added'] = array();
 
+	$GLOBALS['wpopts'] = array();
+	function get_option( $k, $d = false ) { return $GLOBALS['wpopts'][ $k ] ?? $d; }
+	function update_option( $k, $v, $a = null ) { $GLOBALS['wpopts'][ $k ] = $v; return true; }
 	function wp_next_scheduled( $hook ) { return $GLOBALS['cron'][ $hook ]['at'] ?? false; }
 	function wp_schedule_event( $at, $recurrence, $hook ) {
 		$GLOBALS['cron'][ $hook ] = array( 'at' => $at, 'every' => $recurrence );
@@ -77,6 +80,18 @@ namespace {
 	echo "\nIt is wired to admin visits\n";
 	$main = file_get_contents( __DIR__ . '/../securelite-security.php' );
 	ok( false !== strpos( $main, "add_action( 'admin_init', array( 'SecureLite\\\\Activator', 'ensure_schedules' )" ), 'ensure_schedules runs on admin_init' );
+
+	echo "\nUpdating to 0.2.22 switches protection to Block\n";
+	$mig = new ReflectionMethod( 'SecureLite\\Activator', 'run_migrations' ); $mig->setAccessible( true );
+	$GLOBALS['wpopts']['securelite_settings'] = array( 'firewall' => 1, 'firewall_mode' => 'monitor', 'rate_limit' => 0, 'rate_mode' => 'monitor', 'notify_mode' => 'digest' );
+	$mig->invoke( null, '0.2.21' );
+	$o = $GLOBALS['wpopts']['securelite_settings'];
+	ok( 'block' === $o['firewall_mode'] && 'block' === $o['rate_mode'], 'an existing site in watch-only mode is switched to Block' );
+	ok( 1 === $o['firewall'] && 0 === $o['rate_limit'] && 'digest' === $o['notify_mode'], 'what the owner switched on or off stays exactly as it was' );
+	ok( ! empty( $GLOBALS['state']['switched_to_block_at'] ), 'the switch is recorded' );
+	$GLOBALS['wpopts']['securelite_settings']['firewall_mode'] = 'monitor';
+	$mig->invoke( null, '0.2.22' );
+	ok( 'monitor' === $GLOBALS['wpopts']['securelite_settings']['firewall_mode'], 'after that, an owner who chooses watch-only for troubleshooting keeps it' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

@@ -131,7 +131,7 @@ namespace {
 	echo "\nStale defaults are gone\n";
 	reset_all();
 	$report = ( new SecureLite\Support() )->system_report();
-	ok( false !== strpos( $report, 'monitor, 240/60s' ), 'rate limiting reports the shipped defaults, not the old ones' );
+	ok( false !== strpos( $report, 'block, 240/60s' ), 'rate limiting reports the shipped defaults (Block since 0.2.22), not the old ones' );
 	ok( false === strpos( $report, '120/60s' ), 'the superseded 120/min default is not reported' );
 
 	echo "\nA clean install\n";

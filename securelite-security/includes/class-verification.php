@@ -54,6 +54,7 @@ class Verification {
 		'user_enum'         => 'user_enum',
 		'bruteforce'        => 'login',
 		'xmlrpc'            => 'xmlrpc',
+		'comment_spam'      => 'comment_shield',
 		'scanner'           => 'malware_scan',
 	);
 
@@ -104,6 +105,7 @@ class Verification {
 			'upload_malicious'  => array( __( 'Malicious upload (PHP as .jpg)', 'securelite-security' ), __( 'Showing the upload rule PHP disguised as an image…', 'securelite-security' ) ),
 			'upload_executable' => array( __( 'Executable upload (.php)', 'securelite-security' ), __( 'Showing the upload rule a .php file…', 'securelite-security' ) ),
 			'xmlrpc'            => array( __( 'XML-RPC protection', 'securelite-security' ), __( 'Checking XML-RPC is closed to password bots…', 'securelite-security' ) ),
+			'comment_spam'      => array( __( 'Comment spam from bots', 'securelite-security' ), __( 'Showing the comment shield a bot\'s spam comment…', 'securelite-security' ) ),
 			'bot'               => array( __( 'Bot / scanner signature', 'securelite-security' ), __( 'Running a known attack tool\'s signature through the firewall…', 'securelite-security' ) ),
 			'scanner'           => array( __( 'Malware scanner detection', 'securelite-security' ), __( 'Showing the scanner a backdoor and an injection sample…', 'securelite-security' ) ),
 			'uploads_exec'      => array( __( 'PHP execution blocked in uploads', 'securelite-security' ), __( 'Checking whether PHP runs in your uploads folder…', 'securelite-security' ) ),
@@ -145,6 +147,8 @@ class Verification {
 				return $this->firewall_check( 'upload_executable', $label, array( 'files' => array( array( 'sl-selftest.php', 'SECURELITE-SELFTEST' ) ) ) );
 			case 'xmlrpc':
 				return $this->xmlrpc_check( $label );
+			case 'comment_spam':
+				return $this->comment_check( $label );
 			case 'bot':
 				return $this->firewall_check( 'bot', $label, array( 'ua' => 'sqlmap/1.7' ) );
 			case 'scanner':
@@ -780,6 +784,9 @@ class Verification {
 			case 'malware_scan':
 				$o['malware_scan'] = 1;
 				break;
+			case 'comment_shield':
+				$o['comment_shield'] = 1;
+				break;
 			default:
 				return;
 		}
@@ -1019,6 +1026,55 @@ class Verification {
 		}
 
 		return $this->result( 'xmlrpc', $label, 'passed', __( 'On XML-RPC, account passwords would be refused and pingbacks are off. Application passwords and services\' own keys, such as Jetpack\'s, still work.', 'securelite-security' ) );
+	}
+
+	/**
+	 * Comment spam: show the real comment shield what bots send, in memory.
+	 * Nothing is posted and nothing is written.
+	 *
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function comment_check( $label ) {
+		if ( empty( securelite_setting( 'comment_shield', 1 ) ) ) {
+			return $this->result( 'comment_spam', $label, 'not_enabled', __( 'The comment shield is off — enable it in Settings.', 'securelite-security' ) );
+		}
+		if ( ! self::find_callback( 'init', 'SecureLite\\Comment_Shield', 'check_submission' ) || ! self::find_callback( 'comment_form_field_comment', 'SecureLite\\Comment_Shield', 'shield_field' ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'The comment shield is switched on but is not attached to your comment form — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+		}
+
+		$seen  = (int) get_option( Comment_Shield::SEEN_OPTION, 0 );
+		$limit = (int) securelite_setting( 'comment_limit', Comment_Shield::DEFAULT_LIMIT );
+		$now   = time();
+		$field = Comment_Shield::field_name();
+		$spam  = 'Cheap pills online https://example.invalid/';
+
+		// The per-address limit applies on every site.
+		if ( 'refuse:limit' !== Comment_Shield::decide( array( $field => 'hi', Comment_Shield::MARKER => '1' ), $seen, $now, $limit, $limit, false ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A flood of comments from one address would not be stopped.', 'securelite-security' ) );
+		}
+
+		if ( ! $seen ) {
+			return $this->result( 'comment_spam', $label, 'passed', __( 'Floods from one address are refused. No comment form has been shown on this site yet (comments may be closed everywhere, which stops bots too); the form check starts the first time one is shown.', 'securelite-security' ) );
+		}
+
+		$direct = Comment_Shield::decide( array( 'comment' => $spam, 'author' => 'bot' ), $seen, $now, 0, $limit, false );
+		$decoy  = Comment_Shield::decide( array( $field => $spam, 'comment' => $spam, Comment_Shield::MARKER => '1' ), $seen, $now, 0, $limit, false );
+		$human  = Comment_Shield::decide( array( $field => 'Thank you, this helped.', 'comment' => '', Comment_Shield::MARKER => '1' ), $seen, $now, 0, $limit, false );
+
+		if ( 'allow' !== $human ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A normal comment from your form would not get through. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( 0 !== strpos( $decoy, 'refuse:' ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot filling in the hidden box would not be stopped.', 'securelite-security' ) );
+		}
+		if ( 'hold' === $direct ) {
+			return $this->result( 'comment_spam', $label, 'passed', __( 'Bots filling the form are refused, and so are floods from one address. For the first week, a comment sent without your current form is held for your approval instead of refused, because some pages may still be cached from before; after that it is refused.', 'securelite-security' ) );
+		}
+		if ( 0 !== strpos( $direct, 'refuse:' ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot posting straight to WordPress, without your form, would not be stopped.', 'securelite-security' ) );
+		}
+		return $this->result( 'comment_spam', $label, 'passed', __( 'Bots posting without your form, bots filling the hidden box and floods from one address are all refused. A normal comment gets through.', 'securelite-security' ) );
 	}
 
 	/**

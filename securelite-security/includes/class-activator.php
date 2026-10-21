@@ -72,6 +72,22 @@ class Activator {
 			update_option( 'securelite_needs_baseline', 1, false );
 		}
 
+		// 0.2.22: protection starts blocking. The firewall and rate limiting used
+		// to ship in watch-only mode, so a site with SecureLite installed still
+		// let attacks and floods through until someone changed a setting. The
+		// free plugin stops attacks; watching from outside is what Cloud adds.
+		// Existing sites are switched too, and the changelog and upgrade notice
+		// say so. On/off switches are left exactly as the owner set them.
+		if ( '' !== $from && version_compare( $from, '0.2.22', '<' ) ) {
+			$opts = get_option( 'securelite_settings', array() );
+			if ( is_array( $opts ) ) {
+				$opts['firewall_mode'] = 'block';
+				$opts['rate_mode']     = 'block';
+				update_option( 'securelite_settings', $opts );
+				State::set( 'switched_to_block_at', time() );
+			}
+		}
+
 		// 0.2.8 stopped trusting forwarded IP headers from any connection. An
 		// existing site with proxy mode on is overwhelmingly a Cloudflare site;
 		// without the preset its visitors would suddenly share Cloudflare's
@@ -134,6 +150,8 @@ class Activator {
 			'proxy_cloudflare'  => 0,
 			'trusted_proxies'   => '',
 			'login_protection'  => 1,
+			'comment_shield'    => 1,
+			'comment_limit'     => 5,
 			'max_attempts'      => 5,
 			'totp_max_attempts' => 10,
 			'lockout_minutes'   => 15,
@@ -149,10 +167,10 @@ class Activator {
 			'two_factor'        => 0,
 			'file_integrity'    => 1,
 			'firewall'          => 1,
-			'firewall_mode'     => 'monitor',
+			'firewall_mode'     => 'block',
 			'malware_scan'      => 1,
 			'rate_limit'        => 1,
-			'rate_mode'         => 'monitor',
+			'rate_mode'         => 'block',
 			'rate_max'          => 240,
 			'rate_window'       => 60,
 			'tame_heartbeat'    => 1,

@@ -38,7 +38,7 @@ namespace {
 	$GLOBALS['caps']      = array( 'manage_options' ); // the run happens inside an admin's request
 	$_SERVER['REMOTE_ADDR'] = '203.0.113.7';            // the administrator running it
 
-	function get_option( $k, $d = false ) { return 'securelite_settings' === $k ? $GLOBALS['opts'] : $d; }
+	function get_option( $k, $d = false ) { return 'securelite_settings' === $k ? $GLOBALS['opts'] : ( $GLOBALS['options'][ $k ] ?? $d ); }
 	function wp_unslash( $v ) { return $v; }
 	function sanitize_text_field( $s ) { return trim( (string) $s ); }
 	function sanitize_key( $s ) { return strtolower( preg_replace( '/[^a-z0-9_\-]/i', '', (string) $s ) ); }
@@ -191,6 +191,8 @@ namespace {
 	require __DIR__ . '/../includes/class-firewall.php';
 	require __DIR__ . '/../includes/class-enforcer.php';
 	require __DIR__ . '/../includes/class-verification.php';
+	require __DIR__ . '/../includes/class-comment-shield.php';
+	if ( ! defined( 'NONCE_SALT' ) ) { define( 'NONCE_SALT', 'sim-test-salt' ); }
 
 	set_error_handler( function ( $no, $msg, $file, $line ) { global $fail; $fail++; echo "  FAIL  PHP warning: $msg ($file:$line)\n"; return true; } );
 	$pass = 0; $fail = 0;
@@ -205,6 +207,7 @@ namespace {
 		add_filter( 'authenticate', 'wp_authenticate_email_password', 20, 3 );
 		if ( ! empty( $opts['login_protection'] ) ) { ( new SecureLite\Enforcer() )->hooks(); }
 		if ( ! empty( $opts['firewall'] ) ) { ( new SecureLite\Firewall() )->hooks(); }
+		if ( $opts['comment_shield'] ?? 1 ) { ( new SecureLite\Comment_Shield() )->hooks(); }
 	}
 	$all_on = array(
 		'enabled'           => 1,
@@ -225,7 +228,7 @@ namespace {
 	$run = function ( $key, $base = 'https://example.com/' ) use ( $v, $check ) {
 		return $check->invoke( $v, $key, 'tok3n-for-this-run-0123456789abc', $base );
 	};
-	$attack_keys = array( 'sqli', 'xss', 'lfi', 'user_enum', 'bruteforce', 'upload_malicious', 'upload_executable', 'xmlrpc', 'bot', 'scanner' );
+	$attack_keys = array( 'sqli', 'xss', 'lfi', 'user_enum', 'bruteforce', 'upload_malicious', 'upload_executable', 'xmlrpc', 'comment_spam', 'bot', 'scanner' );
 
 	// ------------------------------------------------------------------ 1
 	echo "\n1. A full run sends no attack and no login\n";
@@ -253,7 +256,7 @@ namespace {
 	ok( ! $GLOBALS['requests'] && null === $base_prop->getValue( $fresh ), 'a run that only re-tests attack checks never asks the server anything, not even for the home page' );
 	$fcheck->invoke( $fresh, 'uploads_exec', 'tok3n-for-this-run-0123456789abc' );
 	ok( 'https://example.com/' === $base_prop->getValue( $fresh ) && 'https://example.com/' === $GLOBALS['requests'][0]['url'], 'the first server check finds the base URL then, and later steps reuse it' );
-	ok( array() === $attack_requests, 'the ten attack checks make no network request at all' . ( $attack_requests ? ' (sent: ' . implode( ', ', $attack_requests ) . ')' : '' ) );
+	ok( array() === $attack_requests, 'the eleven attack checks make no network request at all' . ( $attack_requests ? ' (sent: ' . implode( ', ', $attack_requests ) . ')' : '' ) );
 
 	$GLOBALS['requests'] = array();
 	foreach ( array_keys( $v->checks() ) as $key ) { $run( $key ); }
@@ -470,6 +473,25 @@ namespace {
 	foreach ( array( 'wpforms/index.php', 'evil/index.php', '2025/08/index.php' ) as $f ) { unlink( $upl . '/' . $f ); }
 	foreach ( array( 'wpforms', 'evil', '2025/08', '2025' ) as $d ) { rmdir( $upl . '/' . $d ); }
 	unset( $GLOBALS['uploads_mode'] );
+
+	echo "\n4d. Comment spam from bots (in memory: nothing posted, nothing written)\n";
+	boot( $all_on );
+	$GLOBALS['options'] = array();
+	$r = $run( 'comment_spam' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'No comment form has been shown' ), 'no form shown yet: floods are refused, and it says the form check starts when a form is shown' );
+	$GLOBALS['options'][ SecureLite\Comment_Shield::SEEN_OPTION ] = time() - 30 * DAY_IN_SECONDS;
+	$r = $run( 'comment_spam' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'without your form' ), 'form shown a month ago: direct-post bots, hidden-box bots and floods all refused' );
+	$GLOBALS['options'][ SecureLite\Comment_Shield::SEEN_OPTION ] = time() - DAY_IN_SECONDS;
+	$r = $run( 'comment_spam' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'held for your approval' ), 'first week: says old-form comments are held for approval, not refused' );
+	boot( array_merge( $all_on, array( 'comment_shield' => 0 ) ) );
+	$r = $run( 'comment_spam' );
+	ok( 'not_enabled' === $r['status'] && isset( SecureLite\Verification::FIXABLE['comment_spam'] ), 'shield off: "not enabled", with Enable & re-test' );
+	boot( $all_on );
+	$GLOBALS['wp_filter']['init'] = array();
+	ok( 'failed' === $run( 'comment_spam' )['status'], 'shield on but unhooked from submissions: "failed"' );
+	$GLOBALS['options'] = array();
 
 	echo "\n5. Real requests reach SecureLite (one harmless request)\n";
 	boot( $all_on );

@@ -318,9 +318,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Mode', 'securelite-security' ); ?></th>
 				<td>
-					<?php $mode = ( 'block' === $g( 'firewall_mode', 'monitor' ) ) ? 'block' : 'monitor'; ?>
-					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[firewall_mode]" value="monitor" <?php checked( $mode, 'monitor' ); ?> /> <?php esc_html_e( 'Monitor — log matches only (recommended first; watch the dashboard for false positives)', 'securelite-security' ); ?></label>
-					<label style="display:block;"><input type="radio" name="securelite_settings[firewall_mode]" value="block" <?php checked( $mode, 'block' ); ?> /> <?php esc_html_e( 'Block — reject matching requests with 403 (enable once monitor logs look clean)', 'securelite-security' ); ?></label>
+					<?php $mode = ( 'monitor' === $g( 'firewall_mode', 'block' ) ) ? 'monitor' : 'block'; ?>
+					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[firewall_mode]" value="block" <?php checked( $mode, 'block' ); ?> /> <?php esc_html_e( 'Block — refuse attacks (recommended)', 'securelite-security' ); ?></label>
+					<label style="display:block;"><input type="radio" name="securelite_settings[firewall_mode]" value="monitor" <?php checked( $mode, 'monitor' ); ?> /> <?php esc_html_e( 'Watch only — log matches but let them through. Use only while you check a request you think was blocked by mistake.', 'securelite-security' ); ?></label>
+					<p class="description"><?php esc_html_e( 'Administrators are never blocked, and editors and authors saving content are not checked against attack patterns.', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
 		</table>
@@ -368,6 +369,25 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 		</table>
 
+		<h2 class="title"><?php esc_html_e( 'Comment spam', 'securelite-security' ); ?></h2>
+		<p class="description"><?php esc_html_e( 'Stops automated spam comments without any outside service: nothing about your visitors or their comments is sent anywhere. People see no change to the comment form.', 'securelite-security' ); ?></p>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Comment shield', 'securelite-security' ); ?></th>
+				<td>
+					<label class="sl-toggle"><input type="checkbox" name="securelite_settings[comment_shield]" value="1" <?php checked( $g( 'comment_shield', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Refuse comments from bots, and switch off trackbacks and pingbacks', 'securelite-security' ); ?></span></label>
+					<p class="description"><?php esc_html_e( 'Bots that post without loading your comment form, or that fill in a hidden box people never see, are refused. Logged-in users are not checked. Works with page caching; comments sent from pages cached before this was switched on are held for your approval for the first week, never lost.', 'securelite-security' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="sl_climit"><?php esc_html_e( 'Comments per hour', 'securelite-security' ); ?></label></th>
+				<td>
+					<input id="sl_climit" type="number" min="1" max="100" class="small-text" name="securelite_settings[comment_limit]" value="<?php echo esc_attr( (int) $g( 'comment_limit', 5 ) ); ?>" />
+					<span class="description"><?php esc_html_e( 'from one address. A person rarely posts more than one or two; a spam bot posts hundreds.', 'securelite-security' ); ?></span>
+				</td>
+			</tr>
+		</table>
+
 		<h2 class="title"><?php esc_html_e( 'Rate limiting &amp; performance', 'securelite-security' ); ?></h2>
 		<p class="description"><?php esc_html_e( 'Throttles abusive clients early (before the page renders) to cut CPU load from floods and aggressive bots. Logged-in users are never limited. Note: a PHP plugin cannot stop a true volumetric DDoS — pair this with Cloudflare or server-level rate limiting for large attacks.', 'securelite-security' ); ?></p>
 		<table class="form-table" role="presentation">
@@ -378,10 +398,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Mode', 'securelite-security' ); ?></th>
 				<td>
-					<?php $rmode = ( 'block' === $g( 'rate_mode', 'monitor' ) ) ? 'block' : 'monitor'; ?>
-					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[rate_mode]" value="monitor" <?php checked( $rmode, 'monitor' ); ?> /> <?php esc_html_e( 'Monitor — log what would be limited, do not block (recommended to start)', 'securelite-security' ); ?></label>
-					<label style="display:block;"><input type="radio" name="securelite_settings[rate_mode]" value="block" <?php checked( $rmode, 'block' ); ?> /> <?php esc_html_e( 'Block — refuse requests over the limit (gives CPU relief)', 'securelite-security' ); ?></label>
-					<p class="description"><?php esc_html_e( 'Run in Monitor for a few days and check the dashboard first. A per-IP cap also counts everyone sharing one address — an office, a school, a mobile network — so the log tells you whether the limit fits your traffic before it starts turning people away.', 'securelite-security' ); ?></p>
+					<?php $rmode = ( 'monitor' === $g( 'rate_mode', 'block' ) ) ? 'monitor' : 'block'; ?>
+					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[rate_mode]" value="block" <?php checked( $rmode, 'block' ); ?> /> <?php esc_html_e( 'Block — refuse clients over the limit, so floods do not load your server (recommended)', 'securelite-security' ); ?></label>
+					<label style="display:block;"><input type="radio" name="securelite_settings[rate_mode]" value="monitor" <?php checked( $rmode, 'monitor' ); ?> /> <?php esc_html_e( 'Watch only — log who would be limited but let them through', 'securelite-security' ); ?></label>
+					<p class="description"><?php esc_html_e( 'Logged-in users are never limited, and genuine Google and Bing crawlers are checked and let through. The default limit is far above what a person browsing can reach; only page requests count, not images or styles. If many people share one address (a large office), raise the limit rather than switching to watch only.', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
 			<tr>
