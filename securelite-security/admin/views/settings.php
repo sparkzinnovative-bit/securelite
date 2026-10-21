@@ -26,16 +26,20 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 	<form method="post" action="options.php">
 		<?php settings_fields( 'securelite_settings_group' ); ?>
 
+		<h2 class="title"><?php esc_html_e( 'Bot protection', 'securelite-security' ); ?></h2>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Smart protection', 'securelite-security' ); ?></th>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[smart_protection]" value="1" <?php checked( $g( 'smart_protection', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Smart protection (recommended)', 'securelite-security' ); ?></span></label>
+				<p class="description"><?php esc_html_e( 'Stops spam bots, password-guessing bots and traffic floods without punishing real visitors. When SecureLite is not sure a visitor is a person, it checks their browser instead of refusing them: a real browser passes in a moment, usually without the person noticing; a bot is stopped before WordPress does any work. No puzzles, no outside service.', 'securelite-security' ); ?></p></td>
+			</tr>
+		</table>
+
 		<h2 class="title"><?php esc_html_e( 'General', 'securelite-security' ); ?></h2>
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Agent enabled', 'securelite-security' ); ?></th>
 				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[enabled]" value="1" <?php checked( $g( 'enabled', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Run the SecureLite agent', 'securelite-security' ); ?></span></label></td>
-			</tr>
-			<tr>
-				<th scope="row"><?php esc_html_e( 'Smart protection', 'securelite-security' ); ?></th>
-				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[smart_protection]" value="1" <?php checked( $g( 'smart_protection', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Check the browser, not the person (recommended)', 'securelite-security' ); ?></span></label>
-				<p class="description"><?php esc_html_e( 'When SecureLite is not sure a visitor is a person — a login or comment sent without your page, or a visitor going over the traffic limit — it checks their browser instead of refusing them. A real browser passes in a moment, usually without the person noticing. Bots that do not run a real browser are stopped before WordPress does any work. No puzzles, no outside service.', 'securelite-security' ); ?></p></td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Behind a proxy/CDN', 'securelite-security' ); ?></th>
