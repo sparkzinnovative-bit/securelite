@@ -350,7 +350,7 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			<?php endif; ?>
 		</p>
 		<?php if ( $fw_on && 'monitor' === $fw_mode ) : ?>
-			<p class="description"><?php esc_html_e( 'The firewall is in watch-only mode: attacks below were recorded but not stopped. Switch it back to Block in Settings once you have checked them.', 'securelite-security' ); ?></p>
+			<p class="description"><?php esc_html_e( 'The firewall is set to watch only, so the attacks below were recorded but not stopped. Switch it back to Block in Settings once you have checked them.', 'securelite-security' ); ?></p>
 		<?php endif; ?>
 
 		<?php if ( empty( $fw_recent ) ) : ?>

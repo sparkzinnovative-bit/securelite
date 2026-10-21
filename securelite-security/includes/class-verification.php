@@ -1025,7 +1025,7 @@ class Verification {
 			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite could not take account passwords off XML-RPC: they are attached in a way it cannot remove, usually by another plugin. Tell SecureLite support.', 'securelite-security' ) );
 		}
 
-		return $this->result( 'xmlrpc', $label, 'passed', __( 'On XML-RPC, account passwords would be refused and pingbacks are off. Application passwords and services\' own keys, such as Jetpack\'s, still work.', 'securelite-security' ) );
+		return $this->result( 'xmlrpc', $label, 'passed', __( 'Password guessing through XML-RPC is blocked, and pingbacks are off. Jetpack, and apps that use an application password, still work.', 'securelite-security' ) );
 	}
 
 	/**
@@ -1037,7 +1037,7 @@ class Verification {
 	 */
 	private function comment_check( $label ) {
 		if ( empty( securelite_setting( 'comment_shield', 1 ) ) ) {
-			return $this->result( 'comment_spam', $label, 'not_enabled', __( 'The comment shield is off — enable it in Settings.', 'securelite-security' ) );
+			return $this->result( 'comment_spam', $label, 'not_enabled', __( 'Spam comment blocking is off — enable it in Settings.', 'securelite-security' ) );
 		}
 		if ( ! self::find_callback( 'init', 'SecureLite\\Comment_Shield', 'check_submission' ) || ! self::find_callback( 'comment_form_field_comment', 'SecureLite\\Comment_Shield', 'shield_field' ) ) {
 			return $this->result( 'comment_spam', $label, 'failed', __( 'The comment shield is switched on but is not attached to your comment form — something removed it. Tell SecureLite support.', 'securelite-security' ) );
@@ -1055,7 +1055,7 @@ class Verification {
 		}
 
 		if ( ! $seen ) {
-			return $this->result( 'comment_spam', $label, 'passed', __( 'Floods from one address are refused. No comment form has been shown on this site yet (comments may be closed everywhere, which stops bots too); the form check starts the first time one is shown.', 'securelite-security' ) );
+			return $this->result( 'comment_spam', $label, 'passed', __( 'Floods of comments from one visitor are refused. Your comment form has not been shown yet (comments may be closed, which stops bots too); the full check starts the first time it is.', 'securelite-security' ) );
 		}
 
 		$direct = Comment_Shield::decide( array( 'comment' => $spam, 'author' => 'bot' ), $seen, $now, 0, $limit, false );
@@ -1069,12 +1069,12 @@ class Verification {
 			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot filling in the hidden box would not be stopped.', 'securelite-security' ) );
 		}
 		if ( 'hold' === $direct ) {
-			return $this->result( 'comment_spam', $label, 'passed', __( 'Bots filling the form are refused, and so are floods from one address. For the first week, a comment sent without your current form is held for your approval instead of refused, because some pages may still be cached from before; after that it is refused.', 'securelite-security' ) );
+			return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. In this first week, some comments may wait for your approval instead of being refused; after that they are refused.', 'securelite-security' ) );
 		}
 		if ( 0 !== strpos( $direct, 'refuse:' ) ) {
 			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot posting straight to WordPress, without your form, would not be stopped.', 'securelite-security' ) );
 		}
-		return $this->result( 'comment_spam', $label, 'passed', __( 'Bots posting without your form, bots filling the hidden box and floods from one address are all refused. A normal comment gets through.', 'securelite-security' ) );
+		return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. A normal comment gets through.', 'securelite-security' ) );
 	}
 
 	/**

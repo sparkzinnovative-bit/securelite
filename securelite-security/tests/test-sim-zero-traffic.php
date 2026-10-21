@@ -308,7 +308,7 @@ namespace {
 		add_filter( 'authenticate', $core_auth, 20, 3 ); // core's login chain, as default-filters.php sets it
 	}
 	$r = $run( 'xmlrpc' );
-	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'Application passwords' ), 'XML-RPC protection on: passed, and the result says application passwords and service keys still work' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'application password' ), 'XML-RPC protection on: passed, and the result says application passwords and service keys still work' );
 	$intact = true;
 	foreach ( array( 'wp_authenticate_username_password', 'wp_authenticate_email_password', 'wp_authenticate_application_password' ) as $core_auth ) {
 		if ( 20 !== has_filter( 'authenticate', $core_auth ) ) { $intact = false; }
@@ -478,13 +478,13 @@ namespace {
 	boot( $all_on );
 	$GLOBALS['options'] = array();
 	$r = $run( 'comment_spam' );
-	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'No comment form has been shown' ), 'no form shown yet: floods are refused, and it says the form check starts when a form is shown' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'has not been shown yet' ), 'no form shown yet: floods are refused, and it says the form check starts when a form is shown' );
 	$GLOBALS['options'][ SecureLite\Comment_Shield::SEEN_OPTION ] = time() - 30 * DAY_IN_SECONDS;
 	$r = $run( 'comment_spam' );
-	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'without your form' ), 'form shown a month ago: direct-post bots, hidden-box bots and floods all refused' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'A normal comment gets through' ), 'form shown a month ago: direct-post bots, hidden-box bots and floods all refused' );
 	$GLOBALS['options'][ SecureLite\Comment_Shield::SEEN_OPTION ] = time() - DAY_IN_SECONDS;
 	$r = $run( 'comment_spam' );
-	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'held for your approval' ), 'first week: says old-form comments are held for approval, not refused' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'wait for your approval' ), 'first week: says old-form comments are held for approval, not refused' );
 	boot( array_merge( $all_on, array( 'comment_shield' => 0 ) ) );
 	$r = $run( 'comment_spam' );
 	ok( 'not_enabled' === $r['status'] && isset( SecureLite\Verification::FIXABLE['comment_spam'] ), 'shield off: "not enabled", with Enable & re-test' );
