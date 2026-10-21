@@ -1058,7 +1058,7 @@ class Verification {
 			return $this->result( 'comment_spam', $label, 'passed', __( 'Floods of comments from one visitor are refused. Your comment form has not been shown yet (comments may be closed, which stops bots too); the full check starts the first time it is.', 'securelite-security' ) );
 		}
 
-		$direct = Comment_Shield::decide( array( 'comment' => $spam, 'author' => 'bot' ), $seen, $now, 0, $limit, false );
+		$direct = Comment_Shield::decide( array( 'comment' => $spam, 'author' => 'bot' ), $seen, $now, 0, $limit, false, 0, false );
 		$decoy  = Comment_Shield::decide( array( $field => $spam, 'comment' => $spam, Comment_Shield::MARKER => '1' ), $seen, $now, 0, $limit, false );
 		$human  = Comment_Shield::decide( array( $field => 'Thank you, this helped.', 'comment' => '', Comment_Shield::MARKER => '1' ), $seen, $now, 0, $limit, false );
 
@@ -1068,11 +1068,11 @@ class Verification {
 		if ( 0 !== strpos( $decoy, 'refuse:' ) ) {
 			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot filling in the hidden box would not be stopped.', 'securelite-security' ) );
 		}
-		if ( 'hold' === $direct ) {
-			return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. In this first week, some comments may wait for your approval instead of being refused; after that they are refused.', 'securelite-security' ) );
-		}
 		if ( 0 !== strpos( $direct, 'refuse:' ) ) {
 			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot posting straight to WordPress, without your form, would not be stopped.', 'securelite-security' ) );
+		}
+		if ( $now - $seen < Comment_Shield::GRACE ) {
+			return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. In this first week, a few comments sent from copies of your pages saved before SecureLite (by a cache) may wait for your approval instead; none are published without you.', 'securelite-security' ) );
 		}
 		return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. A normal comment gets through.', 'securelite-security' ) );
 	}

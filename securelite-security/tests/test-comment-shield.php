@@ -32,6 +32,8 @@ namespace {
 	function securelite_setting( $k, $d = null ) { return $GLOBALS['settings'][ $k ] ?? $d; }
 	function add_filter( $t, $cb, $p = 10, $a = 1 ) { $GLOBALS['filters'][ $t ][] = $cb; }
 	function add_action( $t, $cb, $p = 10, $a = 1 ) { add_filter( $t, $cb, $p, $a ); }
+	function home_url( $p = '' ) { return 'https://www.example.org' . $p; }
+	function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }
 	class Died extends Exception {}
 	function wp_die( $m, $t = '', $a = array() ) { $GLOBALS['died'] = array( $m, $a ); throw new Died( $m ); }
 }
@@ -73,6 +75,12 @@ namespace {
 	ok( 'allow' === $D( array( 'comment' => 'hello' ), 0 ), 'theme without the standard form: only the hourly limit applies, comments get through' );
 	ok( 'hold' === $D( array( 'comment' => 'hello from an old cached page' ), $now - 2 * DAY_IN_SECONDS ), 'old cached form in the first week: held for approval, not lost' );
 
+	$two = $now - 2 * DAY_IN_SECONDS;
+	$old = array( 'comment' => 'hello from an old cached page' );
+	ok( 'refuse:no_form' === CS::decide( $old, $two, $now, 0, 5, false, 0, false ), 'first week, but not sent from one of the site\'s pages (a bot posting directly): refused, not held' );
+	ok( 'hold' === CS::decide( $old, $two, $now, 0, 5, false, 2, true ), 'first week, from the site\'s own page: held (third this hour)' );
+	ok( 'refuse:no_form' === CS::decide( $old, $two, $now, 0, 5, false, 3, true ), 'first week, but three already held this hour across the site: refused, so a flood cannot fill the queue' );
+
 	echo "\nBots are refused\n";
 	ok( 'refuse:no_form' === $D( array( 'comment' => 'buy pills', 'author' => 'Bob', 'email' => 'b@x.ru' ) ), 'posting straight to wp-comments-post.php without the form: refused' );
 	ok( 'refuse:decoy' === $D( array( $F => 'buy pills', 'comment' => 'buy pills', 'securelite_cs' => '1' ) ), 'filling the hidden decoy: refused' );
@@ -104,21 +112,40 @@ namespace {
 	( new CS() )->check_submission();
 	ok( null === $GLOBALS['died'], 'only POSTs to wp-comments-post.php are checked' );
 
+	echo "\nFirst week: a flood from old cached pages\n";
+	$GLOBALS['opts'][ CS::SEEN_OPTION ] = time() - 2 * DAY_IN_SECONDS;
+	$_SERVER['REQUEST_METHOD'] = 'POST'; $_SERVER['SCRIPT_NAME'] = '/wp-comments-post.php';
+	$before = CS::refused_since( 24 ); $held = 0; $refused = 0;
+	for ( $i = 0; $i < 30; $i++ ) {
+		$GLOBALS['ip'] = '198.51.100.' . $i;
+		$_SERVER['HTTP_REFERER'] = 0 === $i % 2 ? 'https://example.org/hello-world/' : '';
+		$_POST = array( 'comment' => 'buy pills', 'comment_post_ID' => '7' );
+		try { ( new CS() )->check_submission(); $held++; } catch ( Died $e ) { $refused++; }
+	}
+	ok( 3 === $held && 27 === $refused && 3 === CS::held_since( 24 ) && $before + 27 === CS::refused_since( 24 ), '30 old-form comments in the first week: 3 held for approval, 27 refused (no referring page, or over the hourly hold limit)' );
+	ok( false === CS::quiet_hold( true, 5 ), 'a held comment sends no moderation email (the daily summary counts them instead)' );
+	$_SERVER['HTTP_REFERER'] = 'https://evil.example/';
+	ok( false === CS::from_site(), 'a referring page on another site does not count as this site' );
+	$_SERVER['HTTP_REFERER'] = 'http://example.org/post/';
+	ok( true === CS::from_site(), 'this site, with or without www, http or https, counts' );
+	unset( $_SERVER['HTTP_REFERER'] );
+
 	echo "\nHeld comments go to moderation\n";
 	$r = new ReflectionProperty( 'SecureLite\\Comment_Shield', 'hold' ); $r->setAccessible( true );
 	$r->setValue( null, true );
 	ok( 0 === CS::maybe_hold( 1 ) && 'spam' === CS::maybe_hold( 'spam' ), 'a held comment is pending even if the site auto-approves; spam stays spam' );
 	$r->setValue( null, false );
 	ok( 1 === CS::maybe_hold( 1 ), 'other comments keep the site\'s own approval setting' );
+	ok( true === CS::quiet_hold( true, 5 ), 'and other comments keep the site\'s own email setting' );
 
 	echo "\nPingbacks and trackbacks\n";
 	( new CS() )->hooks();
 	ok( in_array( '__return_false', $GLOBALS['filters']['pings_open'] ?? array(), true ), 'trackbacks and pingbacks are switched off' );
 
 	echo "\nWhat SecureLite stopped: exact daily counts\n";
-	ok( 40 === ( SecureLite\Stats::totals( 1 )['comment_blocked'] ?? 0 ), 'every refused comment is in today\'s total (the flood above: 40)' );
+	ok( 67 === ( SecureLite\Stats::totals( 1 )['comment_blocked'] ?? 0 ), 'every refused comment is in today\'s total (the floods above: 40 + 27)' );
 	$rows = SecureLite\Stats::table();
-	ok( 1 === count( $rows ) && 'Spam comments refused' === $rows[0]['label'] && 40 === $rows[0]['today'] && 40 === $rows[0]['month'], 'the dashboard shows one plain line for it, with today, 7 and 30 days' );
+	ok( 1 === count( $rows ) && 'Spam comments refused' === $rows[0]['label'] && 67 === $rows[0]['today'] && 67 === $rows[0]['month'], 'the dashboard shows one plain line for it, with today, 7 and 30 days' );
 
 	echo "\nPingbacks and trackbacks are counted\n";
 	$GLOBALS['settings'] = array( 'comment_shield' => 1, 'block_xmlrpc' => 1, 'login_protection' => 1 );

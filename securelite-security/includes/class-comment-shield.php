@@ -21,8 +21,14 @@
  * Works with page caching: the field name never changes, so a cached form
  * stays valid. Pages cached before SecureLite started changing the form hold
  * the old form for a while, so for the first week after the form is first
- * seen, a comment from an old form is held for moderation rather than refused
- * — a person's comment is never lost, and a bot's is never published.
+ * seen, a comment from an old form is held for moderation rather than refused,
+ * and never published automatically. Only a few are held an hour across the
+ * whole site, and only when sent from one of the site's own pages (a browser
+ * sends the page it came from; bots posting straight to wp-comments-post.php
+ * usually do not): the rest are refused, so a bot flood on day one does not
+ * fill the moderation queue. Held comments send no email each; the daily
+ * summary counts them — a flood of moderation emails is what uses up a
+ * host's mail allowance and silences every other email from the site.
  * Logged-in users are not checked.
  *
  * @package SecureLite
@@ -45,6 +51,12 @@ class Comment_Shield {
 	/** Old cached forms are held, not refused, for this long after first seen. */
 	const GRACE = 7 * DAY_IN_SECONDS;
 
+	/** Comments held an hour across the whole site during the first week. */
+	const HOLD_CAP = 3;
+
+	/** State key: hourly counts of held comments. */
+	const HELD_KEY = 'comment_held_hours';
+
 	/** Default comments per address per hour. */
 	const DEFAULT_LIMIT = 5;
 
@@ -62,6 +74,7 @@ class Comment_Shield {
 		add_filter( 'comment_form_field_comment', array( $this, 'shield_field' ), 99 );
 		add_action( 'init', array( $this, 'check_submission' ), 0 );
 		add_filter( 'pre_comment_approved', array( __CLASS__, 'maybe_hold' ), 99, 2 );
+		add_filter( 'notify_moderator', array( __CLASS__, 'quiet_hold' ), 99, 2 );
 		add_filter( 'pings_open', '__return_false', 99 );
 	}
 
@@ -109,9 +122,11 @@ class Comment_Shield {
 	 * @param int   $recent    Comments from this address in the last hour.
 	 * @param int   $limit     Allowed comments per address per hour.
 	 * @param bool  $logged_in Whether the visitor is logged in.
+	 * @param int   $held      Comments held across the site in the last hour.
+	 * @param bool  $from_site Whether the browser says it came from this site.
 	 * @return string allow | hold | refuse:<reason>
 	 */
-	public static function decide( array $post, $seen_at, $now, $recent, $limit, $logged_in ) {
+	public static function decide( array $post, $seen_at, $now, $recent, $limit, $logged_in, $held = 0, $from_site = true ) {
 		if ( $logged_in ) {
 			return 'allow';
 		}
@@ -133,7 +148,7 @@ class Comment_Shield {
 		}
 		// No marker and no real box: a bot posting directly, or a page cached
 		// before the form was shielded.
-		if ( (int) $now - (int) $seen_at < self::GRACE ) {
+		if ( (int) $now - (int) $seen_at < self::GRACE && $from_site && (int) $held < self::HOLD_CAP ) {
 			return 'hold';
 		}
 		return 'refuse:no_form';
@@ -153,7 +168,7 @@ class Comment_Shield {
 		$recent = (int) get_transient( $key );
 		$limit  = (int) securelite_setting( 'comment_limit', self::DEFAULT_LIMIT );
 
-		$verdict = self::decide( (array) $post, (int) get_option( self::SEEN_OPTION, 0 ), time(), $recent, $limit, is_user_logged_in() );
+		$verdict = self::decide( (array) $post, (int) get_option( self::SEEN_OPTION, 0 ), time(), $recent, $limit, is_user_logged_in(), self::hours_total( self::HELD_KEY, 1 ), self::from_site() );
 
 		if ( 0 === strpos( $verdict, 'refuse:' ) ) {
 			self::count_refusal( $ip, substr( $verdict, 7 ) );
@@ -181,7 +196,49 @@ class Comment_Shield {
 
 		if ( 'hold' === $verdict ) {
 			self::$hold = true;
+			self::hour_bump( self::HELD_KEY );
 		}
+	}
+
+	/**
+	 * Did the browser say it came from one of this site's pages? Browsers send
+	 * the page a form was on; bots posting directly usually send nothing, or
+	 * another site.
+	 *
+	 * @return bool
+	 */
+	public static function from_site() {
+		$ref = isset( $_SERVER['HTTP_REFERER'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
+		if ( '' === $ref || ! function_exists( 'home_url' ) ) {
+			return false;
+		}
+		$strip = function ( $host ) {
+			$host = strtolower( (string) $host );
+			return 0 === strpos( $host, 'www.' ) ? substr( $host, 4 ) : $host;
+		};
+		$from = $strip( wp_parse_url( $ref, PHP_URL_HOST ) );
+		return '' !== $from && $from === $strip( wp_parse_url( home_url(), PHP_URL_HOST ) );
+	}
+
+	/**
+	 * No moderation email for each held comment: the daily summary counts them.
+	 *
+	 * @param bool $notify     Whether to notify.
+	 * @param int  $comment_id Comment.
+	 * @return bool
+	 */
+	public static function quiet_hold( $notify, $comment_id = 0 ) {
+		return self::$hold ? false : $notify;
+	}
+
+	/**
+	 * Comments held for approval in the last N hours, for the daily summary.
+	 *
+	 * @param int $hours Window.
+	 * @return int
+	 */
+	public static function held_since( $hours = 24 ) {
+		return self::hours_total( self::HELD_KEY, $hours );
 	}
 
 	/**
@@ -330,7 +387,7 @@ class Comment_Shield {
 	 * @param int    $hours Window.
 	 * @return int
 	 */
-	private static function hours_total( $key, $hours ) {
+	public static function hours_total( $key, $hours ) {
 		$all   = State::get( $key, array() );
 		$since = time() - (int) $hours * HOUR_IN_SECONDS;
 		$n     = 0;

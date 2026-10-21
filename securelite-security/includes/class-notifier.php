@@ -510,6 +510,11 @@ class Notifier {
 			}
 		}
 
+		$held = class_exists( __NAMESPACE__ . '\\Comment_Shield' ) ? Comment_Shield::held_since( 24 ) : 0;
+		if ( $held > 0 ) {
+			$lines[] = 'held';
+		}
+
 		$posture  = (int) State::get( 'posture_score', 0 );
 		$previous = (int) State::get( 'digest_last_posture', $posture );
 		$moved    = ( $posture !== $previous );
@@ -539,6 +544,11 @@ class Notifier {
 				$body .= '  - ' . __( 'Rate limiting is in Monitor mode. Switch it to Block under Settings to refuse clients over the limit.', 'securelite-security' ) . "\n";
 			}
 			$body .= "\n";
+		}
+
+		if ( $held > 0 ) {
+			$body .= sprintf( '  %s  %s', str_pad( number_format_i18n( $held ), 7, ' ', STR_PAD_LEFT ), __( 'comments waiting for your approval', 'securelite-security' ) ) . "\n\n";
+			$body .= __( 'These were sent from copies of your pages saved before SecureLite protected your comment form (by a cache), so they could be from people or from bots. None were published. Approve or delete them under Comments.', 'securelite-security' ) . "\n" . admin_url( 'edit-comments.php?comment_status=moderated' ) . "\n\n";
 		}
 
 		if ( ! $lines ) {
