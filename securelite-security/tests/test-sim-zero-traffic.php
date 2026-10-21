@@ -61,7 +61,7 @@ namespace {
 	function rest_get_url_prefix() { return 'wp-json'; }
 	function add_query_arg( $k, $v, $u ) { return $u . ( false === strpos( $u, '?' ) ? '?' : '&' ) . rawurlencode( $k ) . '=' . rawurlencode( $v ); }
 	function wp_generate_password( $n = 12, $s = true ) { return substr( str_repeat( 'abc123XYZ9', 5 ), 0, $n ); }
-	function wp_get_upload_dir() { return array( 'error' => false, 'basedir' => ABSPATH . 'wp-content/uploads', 'baseurl' => 'https://example.com/wp-content/uploads' ); }
+	function wp_get_upload_dir() { return array( 'error' => false, 'basedir' => ABSPATH . 'wp-content/uploads', 'baseurl' => $GLOBALS['upload_baseurl'] ?? 'https://example.com/wp-content/uploads' ); }
 	function get_transient( $k ) { return isset( $GLOBALS['transient'][ $k ] ) ? $GLOBALS['transient'][ $k ] : false; }
 	function set_transient( $k, $v, $t = 0 ) { $GLOBALS['transient'][ $k ] = $v; return true; }
 	function delete_transient( $k ) { unset( $GLOBALS['transient'][ $k ] ); return true; }
@@ -115,6 +115,10 @@ namespace {
 			if ( 'firewall' === $m || 'wordpress' === $m ) { $h['x-securelite-selftest-seen'] = '1'; }
 			if ( 'firewall' === $m ) { $h['x-securelite-firewall-seen'] = '1'; }
 			return array( 'response' => array( 'code' => 'refused' === $m ? 444 : 200 ), 'headers' => $h, 'body' => '' );
+		}
+		if ( ! empty( $GLOBALS['redirect_http'] ) && 0 === strpos( $url, 'http://' ) ) {
+			$to = 'home' === $GLOBALS['redirect_http'] ? 'https://example.com/' : 'https://' . substr( $url, 7 );
+			return array( 'response' => array( 'code' => 301 ), 'headers' => array( 'location' => $to ), 'body' => '' );
 		}
 		$php = (bool) preg_match( '/\.php$/', (string) wp_parse_url( $url, PHP_URL_PATH ) );
 		return array(
@@ -361,6 +365,30 @@ namespace {
 	ok( 'error' === $run( 'exposure_vcs', '' )['status'] && ! $GLOBALS['requests'], 'site cannot reach itself: "could not test", and no request is tried' );
 	ok( 'error' === $run( 'uploads_exec', '' )['status'], 'the uploads check says it could not test instead of failing the run' );
 	ok( 'passed' === $run( 'sqli', '' )['status'], 'and the attack checks still run without loopback' );
+
+	echo "\n4b. The uploads check follows the host's https/www redirect, and nothing else\n";
+	$F = function ( $a, $b ) { return SecureLite\Verification::same_file_redirect( $a, $b ); };
+	$u = 'http://example.com/wp-content/uploads/x.php';
+	ok( 'https://example.com/wp-content/uploads/x.php' === $F( $u, 'https://example.com/wp-content/uploads/x.php' ), 'http to https, same file: followed' );
+	ok( 'https://www.example.com/wp-content/uploads/x.php' === $F( $u, 'https://www.example.com/wp-content/uploads/x.php' ), 'adding www: followed' );
+	ok( 'http://example.com/wp-content/uploads/x.php' === $F( 'http://www.example.com/wp-content/uploads/x.php', '/wp-content/uploads/x.php' ) || 'http://www.example.com/wp-content/uploads/x.php' === $F( 'http://www.example.com/wp-content/uploads/x.php', '/wp-content/uploads/x.php' ), 'a relative Location is resolved against the request' );
+	ok( '' === $F( $u, 'https://evil.test/wp-content/uploads/x.php' ), 'another host: not followed' );
+	ok( '' === $F( $u, 'https://example.com/' ), 'redirect to the home page: not followed (it says nothing about the file)' );
+	ok( '' === $F( $u, 'https://example.com/wp-login.php' ), 'redirect to a login screen: not followed' );
+	ok( '' === $F( $u, 'ftp://example.com/wp-content/uploads/x.php' ) && '' === $F( $u, '' ), 'odd schemes and empty Location: not followed' );
+
+	// End to end: uploads baseurl is http, the server forces https (Hostinger, Cloudflare "Always use HTTPS").
+	boot( $all_on );
+	$GLOBALS['upload_baseurl'] = 'http://example.com/wp-content/uploads';
+	$GLOBALS['redirect_http']  = true;
+	$GLOBALS['requests']       = array();
+	$r = $run( 'uploads_exec' );
+	$hit_https = array_filter( $GLOBALS['requests'], function ( $q ) { return 0 === strpos( $q['url'], 'https://example.com/wp-content/uploads/' ) && preg_match( '/\.php$/', $q['url'] ); } );
+	ok( $hit_https && false === strpos( $r['detail'], 'Inconclusive' ) && false === strpos( $r['detail'], 'HTTP 301' ), 'an http uploads URL behind a forced-https 301 is followed and reaches the folder' . ( $hit_https ? '' : ' (no https request made: ' . $r['detail'] . ')' ) );
+	$GLOBALS['redirect_http'] = 'home';
+	$r = $run( 'uploads_exec' );
+	ok( 'error' === $r['status'] && false !== strpos( $r['detail'], 'redirected' ) && false !== strpos( $r['detail'], 'test.php' ), 'a redirect elsewhere says it never reached the folder and gives the manual check' );
+	unset( $GLOBALS['upload_baseurl'], $GLOBALS['redirect_http'] );
 
 	echo "\n5. Real requests reach SecureLite (one harmless request)\n";
 	boot( $all_on );

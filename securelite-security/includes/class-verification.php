@@ -1446,7 +1446,10 @@ class Verification {
 		}
 
 		$url = trailingslashit( (string) $up['baseurl'] ) . 'securelite-probe-' . strtolower( wp_generate_password( 12, false ) ) . '.php';
-		$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
+		// Follow a redirect that only changes http/https or www — the host
+		// canonicalising the address. Without this, a site that forces HTTPS
+		// answers 301 and the check never reaches the uploads folder at all.
+		$res = $this->probe_same_file( $url, $token );
 		if ( is_wp_error( $res ) ) {
 			return $this->result( $key, $label, 'error', $res->get_error_message() );
 		}
@@ -1463,7 +1466,7 @@ class Verification {
 		// harmless .txt in the same folder tells the two apart.
 		if ( ! $wordpress && $code >= 400 && 404 !== $code ) {
 			$control_url = trailingslashit( (string) $up['baseurl'] ) . 'securelite-probe-' . strtolower( wp_generate_password( 12, false ) ) . '.txt';
-			$control     = $this->probe( $control_url, $token, array( 'method' => 'GET' ) );
+			$control     = $this->probe_same_file( $control_url, $token );
 			$c_code      = is_wp_error( $control ) ? 0 : (int) wp_remote_retrieve_response_code( $control );
 			$c_normal    = ! is_wp_error( $control ) && ( 404 === $c_code || self::reached_wordpress( $control ) );
 
@@ -1492,6 +1495,26 @@ class Verification {
 					0 === $c_code ? __( 'connection dropped', 'securelite-security' ) : 'HTTP ' . $c_code
 				)
 			);
+		}
+
+		if ( ! $wordpress && $code >= 300 && $code < 400 ) {
+			// Still a redirect: it went to another site or another address,
+			// so this request never reached the uploads folder.
+			$to = (string) wp_remote_retrieve_header( $res, 'location' );
+			$r  = $this->result(
+				$key,
+				$label,
+				'error',
+				sprintf(
+					/* translators: 1: HTTP status code, 2: redirect target, 3: uploads folder */
+					__( 'Could not test: the server redirected the request for %3$s (HTTP %1$d to %2$s) instead of answering it, so this check never reached the folder. To check by hand: upload a file named test.php containing <?php echo "RAN"; to that folder and open it in your browser. "RAN" means PHP runs there; "403 Forbidden" means it is blocked. Delete the file afterwards.', 'securelite-security' ),
+					$code,
+					'' === $to ? __( 'an unnamed address', 'securelite-security' ) : $to,
+					$where
+				)
+			);
+			$r['rule_present'] = $rule;
+			return $r;
 		}
 
 		if ( ! $wordpress && 404 !== $code ) {
@@ -1655,6 +1678,75 @@ class Verification {
 		}
 		$this->host_header = '';
 		return '';
+	}
+
+	/**
+	 * GET a file, following redirects only while they point at the same file:
+	 * same host give or take "www.", same path, http or https. Anything else —
+	 * another site, the home page, a login screen — is returned as-is, because
+	 * what answers there says nothing about the file asked for.
+	 *
+	 * @param string $url   URL.
+	 * @param string $token Token.
+	 * @return array|\WP_Error Final response.
+	 */
+	private function probe_same_file( $url, $token ) {
+		$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
+		for ( $hop = 0; $hop < 3; $hop++ ) {
+			if ( is_wp_error( $res ) || self::reached_wordpress( $res ) ) {
+				break;
+			}
+			$code = (int) wp_remote_retrieve_response_code( $res );
+			if ( ! in_array( $code, array( 301, 302, 303, 307, 308 ), true ) ) {
+				break;
+			}
+			$next = self::same_file_redirect( $url, (string) wp_remote_retrieve_header( $res, 'location' ) );
+			if ( '' === $next || $next === $url ) {
+				break;
+			}
+			$url = $next;
+			$res = $this->probe( $url, $token, array( 'method' => 'GET' ) );
+		}
+		return $res;
+	}
+
+	/**
+	 * The redirect target if it is the same file at a canonical address, else ''.
+	 *
+	 * @param string $from     Requested URL.
+	 * @param string $location Location header.
+	 * @return string
+	 */
+	public static function same_file_redirect( $from, $location ) {
+		$location = trim( (string) $location );
+		if ( '' === $location ) {
+			return '';
+		}
+		$a = wp_parse_url( $from );
+		if ( empty( $a['host'] ) ) {
+			return '';
+		}
+		if ( 0 === strpos( $location, '//' ) ) {
+			$location = ( isset( $a['scheme'] ) ? $a['scheme'] : 'https' ) . ':' . $location;
+		} elseif ( 0 === strpos( $location, '/' ) ) {
+			$location = ( isset( $a['scheme'] ) ? $a['scheme'] : 'https' ) . '://' . $a['host'] . ( isset( $a['port'] ) ? ':' . $a['port'] : '' ) . $location;
+		}
+		$b = wp_parse_url( $location );
+		if ( empty( $b['host'] ) || empty( $b['scheme'] ) || ! in_array( strtolower( $b['scheme'] ), array( 'http', 'https' ), true ) ) {
+			return '';
+		}
+		$bare = function ( $h ) {
+			return preg_replace( '/^www\./', '', strtolower( (string) $h ) );
+		};
+		if ( $bare( $a['host'] ) !== $bare( $b['host'] ) ) {
+			return '';
+		}
+		$pa = isset( $a['path'] ) ? $a['path'] : '/';
+		$pb = isset( $b['path'] ) ? $b['path'] : '/';
+		if ( $pa !== $pb ) {
+			return '';
+		}
+		return $location;
 	}
 
 	/**
