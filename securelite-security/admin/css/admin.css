@@ -373,9 +373,6 @@
 .securelite-wrap .sl-recovery-copy { display: flex; gap: 6px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
 .securelite-wrap .sl-recovery-copy input { width: min(100%, 440px); font-size: 12px; }
 
-/* Dashboard: a problem only the host can fix (0.2.23). */
-.securelite-wrap .securelite-card.sl-urgent { border-left: 4px solid var(--sl-warn); background: var(--sl-warn-bg); }
-
 /* Settings: status line, and "Show all settings" (0.2.23). */
 .securelite-wrap .sl-settings-status {
 	max-width: 860px; margin: 8px 0 18px; padding: 10px 16px;

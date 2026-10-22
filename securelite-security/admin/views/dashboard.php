@@ -120,39 +120,14 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 	// never move it — see Posture's class docblock.
 	$sl_scored     = array();
 	$sl_advisories = array();
-	$sl_urgent     = array();
 	foreach ( (array) $findings as $sl_f ) {
-		if ( ! empty( $sl_f['urgent'] ) ) {
-			$sl_urgent[] = $sl_f;
-		} elseif ( empty( $sl_f['scored'] ) ) {
+		if ( empty( $sl_f['scored'] ) ) {
 			$sl_advisories[] = $sl_f;
 		} else {
 			$sl_scored[] = $sl_f;
 		}
 	}
 	?>
-	<?php if ( $sl_urgent ) : ?>
-		<div class="securelite-card sl-urgent">
-			<h2><?php esc_html_e( 'Needs your host', 'securelite-security' ); ?></h2>
-			<p class="description" style="max-width:74ch;"><?php esc_html_e( 'A security problem in your server\'s software, which only your hosting company (or you, in your hosting panel) can fix. It does not change your posture score, because your host may already have fixed it without changing the version number — but please check today.', 'securelite-security' ); ?></p>
-			<table class="widefat striped">
-				<thead><tr>
-					<th style="width:110px;"><?php esc_html_e( 'Severity', 'securelite-security' ); ?></th>
-					<th><?php esc_html_e( 'Finding', 'securelite-security' ); ?></th>
-					<th><?php esc_html_e( 'What to do', 'securelite-security' ); ?></th>
-				</tr></thead>
-				<tbody>
-				<?php foreach ( $sl_urgent as $f ) : ?>
-					<tr>
-						<td><span class="securelite-sev sev-2"><?php esc_html_e( 'Critical', 'securelite-security' ); ?></span></td>
-						<td><?php echo esc_html( $f['message'] ); ?></td>
-						<td><?php echo esc_html( $f['fix'] ); ?></td>
-					</tr>
-				<?php endforeach; ?>
-				</tbody>
-			</table>
-		</div>
-	<?php endif; ?>
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Posture findings', 'securelite-security' ); ?></h2>
 		<?php if ( empty( $sl_scored ) ) : ?>

@@ -36,30 +36,6 @@ class Posture {
 	 */
 	const PHP_RECOMMENDED = '8.3';
 
-	/**
-	 * Critical flaws in PHP itself, with the first fixed version of each
-	 * supported line. A security plugin cannot block these (PHP is attacked
-	 * before WordPress runs); it can only tell the owner their PHP is missing
-	 * the fix. Shipped with each release; SecureLite Cloud keeps the list
-	 * current between releases. Hosts sometimes backport a fix without changing
-	 * the version number, so the wording is "may be missing", never a verdict.
-	 *
-	 * Lines older than the oldest listed got no fix from PHP itself.
-	 */
-	const PHP_ADVISORIES = array(
-		array(
-			'name'  => 'PHP2Shell',
-			'cves'  => 'CVE-2026-109618, CVE-2026-109619',
-			'date'  => '2026-10-21',
-			'fixed' => array(
-				'8.2' => '8.2.35',
-				'8.3' => '8.3.36',
-				'8.4' => '8.4.27',
-				'8.5' => '8.5.12',
-			),
-		),
-	);
-
 	public function hooks() {
 		add_action( 'securelite_heartbeat', array( $this, 'run_scan' ) );
 		add_action( 'admin_init', array( $this, 'observe_proxy' ) );
@@ -148,17 +124,8 @@ class Posture {
 			);
 		}
 
-		// A0. A known critical flaw in this PHP build. Said first, and instead of
-		// the general "behind the recommended version" note.
-		$php_fix = self::php_advisory_findings( PHP_VERSION );
-		foreach ( $php_fix as $f ) {
-			$row           = $this->finding( $f['id'], 2, $f['message'], $f['fix'], false );
-			$row['urgent'] = true; // Shown on its own, first — not among "when you get the chance".
-			$findings[]    = $row;
-		}
-
 		// A1. PHP behind the recommended version. The host usually controls this.
-		if ( ! $php_fix && version_compare( PHP_VERSION, self::PHP_RECOMMENDED, '<' ) ) {
+		if ( version_compare( PHP_VERSION, self::PHP_RECOMMENDED, '<' ) ) {
 			$findings[] = $this->finding(
 				'php_version',
 				1,
@@ -378,60 +345,6 @@ class Posture {
 	 *                         False for environment/maintenance advice.
 	 * @return array
 	 */
-	/**
-	 * Which listed PHP flaws this PHP version may be missing the fix for.
-	 *
-	 * @param string $version PHP version, e.g. "8.3.35".
-	 * @return array<int,array{id:string,message:string,fix:string}>
-	 */
-	public static function php_advisory_findings( $version ) {
-		if ( ! preg_match( '/^(\d+)\.(\d+)\.(\d+)/', (string) $version, $m ) ) {
-			return array();
-		}
-		$line = $m[1] . '.' . $m[2];
-		$ver  = $m[1] . '.' . $m[2] . '.' . $m[3];
-		$out  = array();
-		foreach ( self::PHP_ADVISORIES as $adv ) {
-			$lines  = array_keys( $adv['fixed'] );
-			$oldest = $lines[0];
-			$id     = 'php_advisory_' . sanitize_key( strtolower( $adv['name'] ) );
-			if ( isset( $adv['fixed'][ $line ] ) ) {
-				if ( version_compare( $ver, $adv['fixed'][ $line ], '<' ) ) {
-					$out[] = array(
-						'id'      => $id,
-						'message' => sprintf(
-							/* translators: 1: PHP version, 2: flaw name, 3: CVE numbers */
-							__( 'Your PHP %1$s may be missing the fix for %2$s (%3$s), a critical flaw in PHP itself that lets attackers take over the server. No WordPress plugin can block it.', 'securelite-security' ),
-							$ver,
-							$adv['name'],
-							$adv['cves']
-						),
-						'fix'     => sprintf(
-							/* translators: 1: first fixed version, 2: PHP version line */
-							__( 'Ask your host to update PHP to %1$s or newer, or to confirm their %2$s build already includes the fix. If your hosting panel lets you choose the PHP version, a newer line also works once it shows the fixed version.', 'securelite-security' ),
-							$adv['fixed'][ $line ],
-							$line
-						),
-					);
-				}
-			} elseif ( version_compare( $line, $oldest, '<' ) ) {
-				$out[] = array(
-					'id'      => $id,
-					'message' => sprintf(
-						/* translators: 1: PHP version, 2: flaw name, 3: CVE numbers, 4: oldest fixed line */
-						__( 'Your PHP %1$s no longer gets security fixes from PHP itself. %2$s (%3$s), a critical flaw that lets attackers take over the server, was fixed only for PHP %4$s and newer. No WordPress plugin can block it.', 'securelite-security' ),
-						$ver,
-						$adv['name'],
-						$adv['cves'],
-						$oldest
-					),
-					'fix'     => __( 'Ask your host whether their build includes the fix, and move the site to a supported PHP version (8.3 or newer) as soon as you can.', 'securelite-security' ),
-				);
-			}
-		}
-		return $out;
-	}
-
 	private function finding( $id, $severity, $message, $fix, $scored = true ) {
 		return array(
 			'id'       => $id,

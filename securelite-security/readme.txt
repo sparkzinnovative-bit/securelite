@@ -220,8 +220,8 @@ SecureLite does not send telemetry and does not require an account or an API key
 == Changelog ==
 
 = 0.2.23 =
+* Changed: the "malware removal service" and "server hardening" links shown with malware findings and failed checks now open the PixelGravitas request form directly (three fields), with the matching issue already chosen, instead of the top of a long page. The link carries only which SecureLite screen it came from — nothing about your site.
 * Changed: Attack Simulation's "PHP execution blocked in uploads" check no longer shows "Skipped" on hosts such as Hostinger when there is no PHP file in the uploads folder to test with. If the rule that stops PHP there is in place and the web server is LiteSpeed or Apache (which follow it), the check passes and says it was checked from the server's setup; on nginx, which ignores that kind of rule, it says the folder is not protected. It still never creates a file.
-* New: the security score says when your site's PHP may be missing the fix for a known critical flaw in PHP itself — starting with PHP2Shell (CVE-2026-109618, CVE-2026-109619, October 2026), fixed in PHP 8.2.35, 8.3.36, 8.4.27 and 8.5.12. No WordPress plugin can block a flaw in PHP, because PHP is attacked before WordPress runs; this tells you to ask your host. Hosts sometimes add the fix without changing the version number, so it asks them to confirm rather than claiming the site is unsafe.
 * Improved: visitors on IPv6 are counted by their network block (the first half of the address, a /64) for rate limiting, the hourly comment limits and login lockouts. An IPv6 connection comes with a whole block of addresses, and devices change the rest of the address by themselves, so a bot could get around a per-address limit by using a fresh address for every request. The security log still shows each full address.
 * Improved: when you add your own address to Trusted IPs, or to wp-config.php from the "3 ways back in" box, SecureLite offers your IPv6 block instead of the exact address, so it keeps matching after your device changes its address.
 * Changed: the Settings page shows the essentials first — Smart protection, how to get back in if you are ever locked out, two-factor and notifications — and everything else is under "Show all settings". A line at the top says whether your settings match what is recommended and names anything that gives less protection, with a link to it; when something under "Show all settings" is set that way, the section opens by itself. No setting was removed, renamed or moved to another page.
@@ -408,7 +408,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 == Upgrade Notice ==
 
 = 0.2.23 =
-Tells you if your PHP may be missing the PHP2Shell fix. A simpler Settings page that says if anything is below recommended, and IPv6 visitors are counted by network block so bots cannot dodge limits.
+A simpler Settings page that says plainly if anything is below recommended, the uploads check no longer shows "Skipped" on LiteSpeed hosts, and IPv6 visitors are counted by network block so bots cannot dodge limits.
 
 = 0.2.22 =
 SecureLite now blocks from install: firewall and rate limiting switch to Block, and new comment spam protection and Smart protection stop bots without puzzles. XML-RPC protection no longer breaks Jetpack. Cloudflare is recognised automatically.
