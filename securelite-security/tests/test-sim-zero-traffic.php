@@ -134,6 +134,11 @@ namespace {
 			return array( 'response' => array( 'code' => 403 ), 'headers' => array(), 'body' => '' );
 		}
 		$php = (bool) preg_match( '/\.php$/', $path );
+		// LiteSpeed and Apache with WordPress's rewrite rules hand a missing
+		// file to WordPress, which answers 404.
+		if ( $php && ! empty( $GLOBALS['missing_to_wp'] ) && 0 === strpos( $path, '/wp-content/uploads/' ) ) {
+			return array( 'response' => array( 'code' => 404 ), 'headers' => array( 'x-securelite-selftest-seen' => '1' ), 'body' => '' );
+		}
 		return array(
 			'response' => array( 'code' => $php ? 403 : 404 ),
 			'headers'  => array(),
@@ -177,7 +182,7 @@ namespace SecureLite {
 		public static function uploads() { return ABSPATH . 'wp-content/uploads/'; }
 		public static function relative( $p ) { return 'wp-content/uploads/'; }
 	}
-	class Hardening { public function is_protected() { return false; } }
+	class Hardening { public function is_protected() { return ! empty( $GLOBALS['rule_present'] ); } }
 	class Malware_Scanner {
 		public function is_scannable_path( $p ) { return true; }
 		public function scan_content( $b, $e ) { return array( 'severity' => 2 ); }
@@ -475,6 +480,25 @@ namespace {
 	foreach ( array( 'wpforms/index.php', 'evil/index.php', '2025/08/index.php' ) as $f ) { unlink( $upl . '/' . $f ); }
 	foreach ( array( 'wpforms', 'evil', '2025/08', '2025' ) as $d ) { rmdir( $upl . '/' . $d ); }
 	unset( $GLOBALS['uploads_mode'] );
+
+	echo "\n4e. No PHP file to test with (Hostinger / LiteSpeed): decided from the server's setup\n";
+	boot( $all_on );
+	$GLOBALS['missing_to_wp'] = true; $GLOBALS['rule_present'] = true;
+	$_SERVER['SERVER_SOFTWARE'] = 'LiteSpeed';
+	$r = $run( 'uploads_exec' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'LiteSpeed' ) && false !== strpos( $r['detail'], 'Checked from your server' ), 'rule found + LiteSpeed: PASSED, saying it was checked from the setup (pinebox.epictest2.com\'s case)' );
+	ok( false === strpos( $r['detail'], 'RAN' ) && strlen( $r['detail'] ) < 260, 'in plain, short words — no do-it-yourself test, no jargon wall' );
+	$_SERVER['SERVER_SOFTWARE'] = 'Apache/2.4.62 (Unix)';
+	ok( 'passed' === $run( 'uploads_exec' )['status'], 'rule found + Apache: PASSED' );
+	$_SERVER['SERVER_SOFTWARE'] = 'nginx/1.26.2';
+	$r = $run( 'uploads_exec' );
+	ok( 'failed' === $r['status'] && false !== strpos( $r['detail'], 'ignores' ), 'rule found + nginx: NOT protected — nginx ignores the rule, no false green tick' );
+	$_SERVER['SERVER_SOFTWARE'] = '';
+	$r = $run( 'uploads_exec' );
+	ok( 'error' === $r['status'] && false !== strpos( $r['detail'], 'could not tell which web server' ), 'server unknown: says so in one plain sentence' );
+	$_SERVER['SERVER_SOFTWARE'] = 'LiteSpeed'; $GLOBALS['rule_present'] = false;
+	ok( 'failed' === $run( 'uploads_exec' )['status'], 'no rule at all: NOT protected, whatever the server' );
+	unset( $GLOBALS['missing_to_wp'], $GLOBALS['rule_present'], $_SERVER['SERVER_SOFTWARE'] );
 
 	echo "\n4d. Comment spam from bots (in memory: nothing posted, nothing written)\n";
 	boot( $all_on );
