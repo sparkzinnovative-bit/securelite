@@ -47,7 +47,6 @@ class Support {
 	public function hooks() {
 		// Priority 99 so this lands last in the submenu.
 		add_action( 'admin_menu', array( $this, 'menu' ), 99 );
-		add_action( 'admin_footer', array( $this, 'help_dialog' ) );
 	}
 
 	public function menu() {
@@ -98,7 +97,7 @@ class Support {
 	/* ---------------------------------------------------------- help lines */
 
 	/** Tags allowed in a help line. */
-	const HELP_KSES = array( 'a' => array( 'href' => true, 'target' => true, 'rel' => true, 'data-sl-help' => true ) );
+	const HELP_KSES = array( 'a' => array( 'href' => true, 'target' => true, 'rel' => true ) );
 
 	/** PixelGravitas pages, one per kind of problem. */
 	const HELP_PAGES = array(
@@ -112,12 +111,8 @@ class Support {
 	 * the plugin cannot fix itself, and the Support screen.
 	 *
 	 * When the site has a support contact (an agency looking after it), the
-	 * line points to them instead, never to PixelGravitas.
-	 *
-	 * The PixelGravitas links open a short request form inside wp-admin (see
-	 * help_dialog()), filled in with the site address, the user's email and
-	 * what SecureLite showed. Nothing is sent until the person presses Send;
-	 * without JavaScript the link simply opens the PixelGravitas form.
+	 * line points to them instead, never to PixelGravitas. Nothing is sent
+	 * anywhere; it is an ordinary link the person may choose to open.
 	 *
 	 * @param string $context 'malware', 'server' or 'support'.
 	 * @return string Safe HTML, or '' when there is nothing to add.
@@ -137,8 +132,8 @@ class Support {
 			return sprintf( esc_html__( 'If you are unsure what to do next, contact %s.', 'securelite-security' ), $who );
 		}
 
-		$malware = self::help_anchor( self::help_url( 'malware', $context ), __( 'malware removal service', 'securelite-security' ), $context . ':malware' );
-		$server  = self::help_anchor( self::help_url( 'server', $context ), __( 'server hardening', 'securelite-security' ), $context . ':server' );
+		$malware = self::help_anchor( self::help_url( 'malware', $context ), __( 'malware removal service', 'securelite-security' ) );
+		$server  = self::help_anchor( self::help_url( 'server', $context ), __( 'server hardening', 'securelite-security' ) );
 
 		switch ( $context ) {
 			case 'malware':
@@ -156,7 +151,7 @@ class Support {
 
 	/** The issue each kind of help pre-selects in the PixelGravitas form. */
 	const HELP_NEED = array(
-		'malware' => 'security',
+		'malware' => 'hacked',
 		'server'  => 'security',
 	);
 
@@ -187,143 +182,10 @@ class Support {
 	 *
 	 * @param string $href URL.
 	 * @param string $text Link text.
-	 * @param string $form 'context:page' — opens the request form when set.
 	 * @return string
 	 */
-	private static function help_anchor( $href, $text, $form = '' ) {
-		$data = '' !== $form ? ' data-sl-help="' . esc_attr( $form ) . '"' : '';
-		return '<a href="' . esc_url( $href ) . '" target="_blank" rel="noopener noreferrer"' . $data . '>' . esc_html( $text ) . '</a>';
-	}
-
-	/* ------------------------------------------------------ request form */
-
-	/** Where the request form posts: the PixelGravitas assessment form handler. */
-	const HELP_FORM = 'https://pixelgravitas.com/assessment-submit.php';
-
-	/** PixelGravitas privacy policy, linked from the form. */
-	const HELP_PRIVACY = 'https://pixelgravitas.com/privacy/';
-
-	/** The issue sent with a request. Neutral: a finding is not proof of a hack. */
-	const HELP_ISSUE = 'Security concern or a hack';
-
-	/**
-	 * The request form behind the PixelGravitas help links, printed once at
-	 * the foot of SecureLite's own screens. Everything that will be sent is
-	 * visible and editable in the form, and it goes from the person's browser
-	 * straight to PixelGravitas only when they press Send — the plugin itself
-	 * makes no connection.
-	 */
-	public function help_dialog() {
-		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( ! $screen || false === strpos( (string) $screen->id, 'securelite' ) || ! current_user_can( 'manage_options' ) ) {
-			return;
-		}
-		if ( $this->contact() ) {
-			return; // Help lines point to the site's own support contact instead.
-		}
-
-		$user     = wp_get_current_user();
-		$email    = ( $user && is_email( $user->user_email ) ) ? $user->user_email : (string) get_option( 'admin_email' );
-		$messages = array(
-			'malware' => self::help_details( 'malware' ),
-			'server'  => self::help_details( 'server' ),
-			'support' => self::help_details( 'support' ),
-		);
-		?>
-		<dialog id="sl-help-dialog" class="sl-help-dialog" aria-labelledby="sl-help-title" data-messages="<?php echo esc_attr( (string) wp_json_encode( $messages ) ); ?>">
-			<form method="post" action="<?php echo esc_url( self::HELP_FORM ); ?>" target="_blank" class="sl-help-form">
-				<h2 id="sl-help-title"><?php esc_html_e( 'Get help from PixelGravitas', 'securelite-security' ); ?></h2>
-				<p class="sl-help-intro"><?php esc_html_e( 'An engineer looks at what SecureLite found and replies by email within one business day, with a fixed quote before any work starts.', 'securelite-security' ); ?></p>
-				<div class="sl-help-hp" aria-hidden="true"><label for="sl-help-hp"><?php esc_html_e( 'Leave this empty', 'securelite-security' ); ?></label><input id="sl-help-hp" name="company_website" type="text" tabindex="-1" autocomplete="off" /></div>
-				<input type="hidden" name="need" value="<?php echo esc_attr( self::HELP_ISSUE ); ?>" />
-				<input type="hidden" name="src" value="" />
-				<p>
-					<label for="sl-help-url"><?php esc_html_e( 'Website', 'securelite-security' ); ?></label>
-					<input id="sl-help-url" name="url" type="text" class="regular-text" required value="<?php echo esc_attr( home_url( '/' ) ); ?>" />
-				</p>
-				<p>
-					<label for="sl-help-email"><?php esc_html_e( 'Your email', 'securelite-security' ); ?></label>
-					<input id="sl-help-email" name="email" type="email" class="regular-text" required value="<?php echo esc_attr( $email ); ?>" />
-				</p>
-				<p>
-					<label for="sl-help-message"><?php esc_html_e( 'What SecureLite showed (you can edit this)', 'securelite-security' ); ?></label>
-					<textarea id="sl-help-message" name="message" rows="8" class="large-text"></textarea>
-				</p>
-				<p class="description">
-					<?php
-					printf(
-						/* translators: %s: linked words "privacy policy" */
-						esc_html__( 'Send opens PixelGravitas in a new tab and gives them only what is in this form. Nothing is sent before you press it. Their %s.', 'securelite-security' ),
-						'<a href="' . esc_url( self::HELP_PRIVACY ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'privacy policy', 'securelite-security' ) . '</a>'
-					);
-					?>
-				</p>
-				<p class="sl-help-buttons">
-					<button type="submit" class="button button-primary"><?php esc_html_e( 'Send request', 'securelite-security' ); ?></button>
-					<button type="button" class="button" data-sl-help-close><?php esc_html_e( 'Cancel', 'securelite-security' ); ?></button>
-				</p>
-			</form>
-			<div class="sl-help-sent" hidden>
-				<h2><?php esc_html_e( 'Request sent', 'securelite-security' ); ?></h2>
-				<p><?php esc_html_e( 'PixelGravitas opened in a new tab. They will reply to the email you gave.', 'securelite-security' ); ?></p>
-				<p class="sl-help-buttons"><button type="button" class="button button-primary" data-sl-help-close><?php esc_html_e( 'Close', 'securelite-security' ); ?></button></p>
-			</div>
-		</dialog>
-		<?php
-	}
-
-	/**
-	 * What the request form is pre-filled with: what SecureLite is showing on
-	 * the screen the link came from, so whoever answers knows why they were
-	 * contacted. Plain text, shown to the person before anything is sent.
-	 *
-	 * @param string $context 'malware', 'server' or 'support'.
-	 * @return string
-	 */
-	public static function help_details( $context ) {
-		$lines = array();
-
-		if ( 'malware' === $context ) {
-			$found = (array) State::get( 'malware_findings', array() );
-			if ( $found ) {
-				$lines[] = sprintf(
-					/* translators: %d: number of items the malware scan flagged */
-					_n( 'SecureLite\'s malware scan flagged %d item:', 'SecureLite\'s malware scan flagged %d items:', count( $found ), 'securelite-security' ),
-					count( $found )
-				);
-				foreach ( array_slice( $found, 0, 15 ) as $f ) {
-					$where   = (string) ( $f['path'] ?? '' ) . ( ! empty( $f['line'] ) ? ':' . (int) $f['line'] : '' );
-					$lines[] = '- ' . ( 2 === (int) ( $f['severity'] ?? 0 ) ? __( 'Critical', 'securelite-security' ) : __( 'Suspicious', 'securelite-security' ) )
-						. ': ' . $where . ' (' . implode( ', ', (array) ( $f['rules'] ?? array() ) ) . ')';
-				}
-				if ( count( $found ) > 15 ) {
-					/* translators: %d: number of further items not listed */
-					$lines[] = sprintf( __( '…and %d more.', 'securelite-security' ), count( $found ) - 15 );
-				}
-			}
-		} elseif ( 'server' === $context ) {
-			$failed = array();
-			foreach ( (array) State::get( 'verification_results', array() ) as $r ) {
-				if ( is_array( $r ) && 'failed' === ( $r['status'] ?? '' ) ) {
-					$failed[] = '- ' . ( $r['label'] ?? $r['key'] ?? '' ) . ': ' . Verification::display_detail( $r );
-				}
-			}
-			if ( $failed ) {
-				$lines[] = __( 'Attack Simulation checks that failed:', 'securelite-security' );
-				$lines   = array_merge( $lines, $failed );
-			}
-		}
-
-		if ( $lines ) {
-			$lines[] = '';
-		}
-		$lines[] = sprintf(
-			/* translators: 1: SecureLite version, 2: WordPress version */
-			__( 'Sent from SecureLite %1$s on WordPress %2$s.', 'securelite-security' ),
-			SECURELITE_VERSION,
-			get_bloginfo( 'version' )
-		);
-		return implode( "\n", $lines );
+	private static function help_anchor( $href, $text ) {
+		return '<a href="' . esc_url( $href ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $text ) . '</a>';
 	}
 
 	/**
