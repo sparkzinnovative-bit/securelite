@@ -511,3 +511,76 @@
 		}
 	} );
 }() );
+
+/**
+ * Settings: "Show all settings" (0.2.23). Opens by itself when a link, the
+ * address bar or the browser's own form check points at something inside it;
+ * otherwise remembers the visitor's choice in this browser.
+ */
+( function () {
+	var adv = document.getElementById( 'securelite-advanced' );
+	if ( ! adv ) {
+		return;
+	}
+	var KEY    = 'securelite_settings_advanced';
+	var forced = adv.hasAttribute( 'data-sl-forced' );
+	function remembered() {
+		try {
+			return window.localStorage.getItem( KEY );
+		} catch ( e ) {
+			return null;
+		}
+	}
+	function remember( v ) {
+		try {
+			window.localStorage.setItem( KEY, v );
+		} catch ( e ) {}
+	}
+	if ( ! forced && '1' === remembered() ) {
+		adv.open = true;
+	}
+	adv.addEventListener( 'toggle', function () {
+		if ( ! forced ) {
+			remember( adv.open ? '1' : '0' );
+		}
+	} );
+	function reveal( id ) {
+		var el = id ? document.getElementById( id ) : null;
+		if ( ! el ) {
+			return;
+		}
+		if ( adv.contains( el ) ) {
+			adv.open = true;
+		}
+		el.scrollIntoView( { block: 'center' } );
+		if ( 'TR' === el.tagName ) {
+			el.classList.add( 'sl-flash' );
+			setTimeout( function () {
+				el.classList.remove( 'sl-flash' );
+			}, 2200 );
+		}
+	}
+	function fromHash() {
+		var id = '';
+		try {
+			id = decodeURIComponent( ( window.location.hash || '' ).slice( 1 ) );
+		} catch ( e ) {}
+		reveal( id );
+	}
+	window.addEventListener( 'hashchange', fromHash );
+	fromHash();
+	document.addEventListener( 'click', function ( ev ) {
+		var a = ev.target.closest ? ev.target.closest( '.sl-settings-status a[href^="#"]' ) : null;
+		if ( a ) {
+			ev.preventDefault();
+			reveal( a.getAttribute( 'href' ).slice( 1 ) );
+		}
+	} );
+	// A setting with a value the browser refuses cannot be focused while the
+	// section is closed, and the form would silently not save.
+	document.addEventListener( 'invalid', function ( ev ) {
+		if ( adv.contains( ev.target ) ) {
+			adv.open = true;
+		}
+	}, true );
+}() );

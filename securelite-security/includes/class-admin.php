@@ -200,7 +200,8 @@ class Admin {
 		}
 		check_admin_referer( 'securelite_trust_ip_config' );
 
-		$ip     = securelite_client_ip();
+		// IPv6: trust the /64 block, because the address changes by itself.
+		$ip     = securelite_ip_bucket( securelite_client_ip() );
 		$notice = array();
 		$shared = securelite_shared_ip_reason();
 
@@ -350,6 +351,56 @@ class Admin {
 	 * @param array $input Raw input.
 	 * @return array
 	 */
+	/**
+	 * Settings that give less protection than recommended, in plain words,
+	 * keyed by the anchor of their row on the Settings page. Only weaker
+	 * choices count: turning on something extra (two-factor, hide login) is
+	 * never flagged.
+	 *
+	 * "visible" are on the short page; "advanced" are under "Show all
+	 * settings", which opens by itself when any of these is set, so nothing
+	 * changed on purpose is ever hidden.
+	 *
+	 * @param array $o Saved settings.
+	 * @return array{visible:array<string,string>,advanced:array<string,string>}
+	 */
+	public static function weaker_than_recommended( $o ) {
+		$o   = is_array( $o ) ? $o : array();
+		$on  = function ( $k, $d = 1 ) use ( $o ) {
+			return ! empty( isset( $o[ $k ] ) ? $o[ $k ] : $d );
+		};
+		$is  = function ( $k, $d ) use ( $o ) {
+			return isset( $o[ $k ] ) ? (string) $o[ $k ] : $d;
+		};
+		$out = array(
+			'visible'  => array(),
+			'advanced' => array(),
+		);
+		if ( ! $on( 'smart_protection' ) ) {
+			$out['visible']['sl-row-smart_protection'] = __( 'Smart protection is off', 'securelite-security' );
+		}
+		$adv = array(
+			'sl-row-enabled'           => array( ! $on( 'enabled' ), __( 'SecureLite is switched off', 'securelite-security' ) ),
+			'sl-row-firewall'          => array( ! $on( 'firewall' ), __( 'The firewall is off', 'securelite-security' ) ),
+			'sl-row-firewall_mode'     => array( $on( 'firewall' ) && 'block' !== $is( 'firewall_mode', 'block' ), __( 'The firewall only watches (it does not block)', 'securelite-security' ) ),
+			'sl-row-login_protection'  => array( ! $on( 'login_protection' ), __( 'Locking out password guessers is off', 'securelite-security' ) ),
+			'sl-row-block_xmlrpc'      => array( ! $on( 'block_xmlrpc' ), __( 'XML-RPC protection is off', 'securelite-security' ) ),
+			'sl-row-disable_user_enum' => array( ! $on( 'disable_user_enum' ), __( 'Hiding your usernames from bots is off', 'securelite-security' ) ),
+			'sl-row-comment_shield'    => array( ! $on( 'comment_shield' ), __( 'Comment spam protection is off', 'securelite-security' ) ),
+			'sl-row-rate_limit'        => array( ! $on( 'rate_limit' ), __( 'Rate limiting is off', 'securelite-security' ) ),
+			'sl-row-rate_mode'         => array( $on( 'rate_limit' ) && 'block' !== $is( 'rate_mode', 'block' ), __( 'Rate limiting only watches (it does not limit)', 'securelite-security' ) ),
+			'sl-row-malware_scan'      => array( ! $on( 'malware_scan' ), __( 'The malware scanner is off', 'securelite-security' ) ),
+			'sl-row-file_integrity'    => array( ! $on( 'file_integrity' ), __( 'Watching important files for changes is off', 'securelite-security' ) ),
+			'sl-row-allow_file_edit'   => array( $on( 'allow_file_edit', 0 ), __( 'Editing theme and plugin code from wp-admin is allowed', 'securelite-security' ) ),
+		);
+		foreach ( $adv as $anchor => $row ) {
+			if ( $row[0] ) {
+				$out['advanced'][ $anchor ] = $row[1];
+			}
+		}
+		return $out;
+	}
+
 	/**
 	 * Is this slug already the address of a post, page or term?
 	 *

@@ -373,6 +373,32 @@
 .securelite-wrap .sl-recovery-copy { display: flex; gap: 6px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
 .securelite-wrap .sl-recovery-copy input { width: min(100%, 440px); font-size: 12px; }
 
+/* Settings: status line, and "Show all settings" (0.2.23). */
+.securelite-wrap .sl-settings-status {
+	max-width: 860px; margin: 8px 0 18px; padding: 10px 16px;
+	border: 1px solid var(--sl-border); border-left: 4px solid var(--sl-ok);
+	border-radius: 10px; background: var(--sl-ok-bg); color: var(--sl-ink);
+}
+.securelite-wrap .sl-settings-status.is-changed { border-left-color: var(--sl-warn); background: var(--sl-warn-bg); }
+.securelite-wrap .sl-settings-status p { margin: 4px 0; }
+.securelite-wrap .sl-settings-status ul { margin: 4px 0 4px 1.2em; list-style: disc; }
+.securelite-wrap .sl-settings-status li { margin: 2px 0; }
+.securelite-wrap .sl-advanced { margin: 24px 0 8px; max-width: 100%; }
+.securelite-wrap .sl-advanced > summary {
+	cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+	padding: 12px 16px; border: 1px solid var(--sl-border-s); border-radius: 10px;
+	background: var(--sl-surface); font-weight: 600; color: var(--sl-ink); max-width: 860px; box-sizing: border-box;
+}
+.securelite-wrap .sl-advanced > summary::-webkit-details-marker { display: none; }
+.securelite-wrap .sl-advanced > summary::before { content: "\25B8"; color: var(--sl-muted); }
+.securelite-wrap .sl-advanced[open] > summary::before { content: "\25BE"; }
+.securelite-wrap .sl-advanced > summary .description { font-weight: 400; font-size: 12.5px; color: var(--sl-muted); flex-basis: 100%; padding-left: 18px; }
+.securelite-wrap .sl-advanced .sl-advanced-hide,
+.securelite-wrap .sl-advanced[open] .sl-advanced-show { display: none; }
+.securelite-wrap .sl-advanced[open] .sl-advanced-hide { display: inline; }
+.securelite-wrap .sl-advanced-body { padding-top: 4px; }
+.securelite-wrap tr.sl-flash > th, .securelite-wrap tr.sl-flash > td { background: var(--sl-warn-bg); transition: background 1.2s; }
+
 /* ---------------------------------------------------------------------------
  * Live Attack Simulation
  * ------------------------------------------------------------------------- */

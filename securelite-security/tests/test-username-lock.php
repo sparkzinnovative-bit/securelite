@@ -57,6 +57,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require_once __DIR__ . '/_ip-bucket.php';
 	require __DIR__ . '/../includes/class-enforcer.php';
 
 	$pass = 0; $fail = 0;

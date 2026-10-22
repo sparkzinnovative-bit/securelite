@@ -186,10 +186,10 @@ class Comment_Shield {
 
 		// Per person: the same name and email from one address.
 		$who     = strtolower( trim( isset( $post['email'] ) && is_string( $post['email'] ) ? $post['email'] : '' ) ) . '|' . strtolower( trim( isset( $post['author'] ) && is_string( $post['author'] ) ? $post['author'] : '' ) );
-		$who_key = 'securelite_csw_' . md5( $ip . '|' . $who );
+		$who_key = 'securelite_csw_' . md5( securelite_ip_bucket( $ip ) . '|' . $who );
 		// Per address, whoever they claim to be (not applied when every visitor
 		// shares the address of a proxy SecureLite cannot see past).
-		$key       = 'securelite_cs_' . md5( $ip );
+		$key       = 'securelite_cs_' . md5( securelite_ip_bucket( $ip ) );
 		$by_who    = (int) get_transient( $who_key );
 		$by_ip     = $shared ? 0 : (int) get_transient( $key );
 		$over      = $by_who >= $limit || $by_ip >= max( self::ADDRESS_LIMIT, 4 * $limit );
@@ -433,7 +433,7 @@ class Comment_Shield {
 		self::hour_bump( self::COUNT_KEY );
 		Stats::bump( 'comment_blocked' );
 
-		$seen = 'securelite_csl_' . md5( (string) $ip );
+		$seen = 'securelite_csl_' . md5( securelite_ip_bucket( $ip ) );
 		if ( false === get_transient( $seen ) ) {
 			set_transient( $seen, 1, HOUR_IN_SECONDS );
 			Queue::add( 'comment_blocked', array( 'reason' => sanitize_key( $reason ) ), 1 );
@@ -483,7 +483,7 @@ class Comment_Shield {
 		self::hour_bump( self::PING_KEY );
 		Stats::bump( $kind . '_blocked' );
 		$ip   = securelite_client_ip();
-		$seen = 'securelite_pgl_' . md5( (string) $ip );
+		$seen = 'securelite_pgl_' . md5( securelite_ip_bucket( $ip ) );
 		if ( false === get_transient( $seen ) ) {
 			set_transient( $seen, 1, HOUR_IN_SECONDS );
 			Queue::add( 'ping_blocked', array( 'kind' => sanitize_key( $kind ) ), 1 );

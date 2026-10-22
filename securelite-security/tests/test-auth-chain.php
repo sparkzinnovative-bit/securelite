@@ -83,6 +83,7 @@ namespace SecureLite {
 	class Queue { public static function add() {} }
 }
 namespace {
+	require_once __DIR__ . '/_ip-bucket.php';
 	require __DIR__ . '/../includes/class-enforcer.php';
 
 	set_error_handler( function ( $no, $msg ) { if ( ! ( error_reporting() & $no ) ) { return false; } global $fail; $fail++; echo "  FAIL  PHP warning: $msg\n"; return true; } );

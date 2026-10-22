@@ -1224,7 +1224,7 @@ class Verification {
 		// Start clean: a run that died before its cleanup must not read as a
 		// lock that tripped after zero attempts.
 		foreach ( array( 'lockout_ip_', 'lockout_totp_', 'lockout_strikes_' ) as $prefix ) {
-			State::delete( $prefix . md5( $ip ) );
+			State::delete( $prefix . md5( securelite_ip_bucket( $ip ) ) );
 		}
 		foreach ( array( $user, $fresh ) as $name ) {
 			State::delete( 'lockout_user_' . md5( strtolower( $name ) ) );
@@ -1430,7 +1430,7 @@ class Verification {
 		$ip = isset( $pending['ip'] ) ? (string) $pending['ip'] : '';
 		if ( 0 === strpos( $ip, '192.0.2.' ) ) {
 			foreach ( array( 'lockout_ip_', 'lockout_totp_', 'lockout_strikes_' ) as $prefix ) {
-				State::delete( $prefix . md5( $ip ) );
+				State::delete( $prefix . md5( securelite_ip_bucket( $ip ) ) );
 			}
 		}
 		foreach ( (array) ( isset( $pending['users'] ) ? $pending['users'] : array() ) as $name ) {

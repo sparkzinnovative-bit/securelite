@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.22
+Stable tag: 0.2.23
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,11 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.23 =
+* Improved: visitors on IPv6 are counted by their network block (the first half of the address, a /64) for rate limiting, the hourly comment limits and login lockouts. An IPv6 connection comes with a whole block of addresses, and devices change the rest of the address by themselves, so a bot could get around a per-address limit by using a fresh address for every request. The security log still shows each full address.
+* Improved: when you add your own address to Trusted IPs, or to wp-config.php from the "3 ways back in" box, SecureLite offers your IPv6 block instead of the exact address, so it keeps matching after your device changes its address.
+* Changed: the Settings page shows the essentials first — Smart protection, how to get back in if you are ever locked out, two-factor and notifications — and everything else is under "Show all settings". A line at the top says whether your settings match what is recommended and names anything that gives less protection, with a link to it; when something under "Show all settings" is set that way, the section opens by itself. No setting was removed, renamed or moved to another page.
+
 = 0.2.22 =
 * Changed: SecureLite now blocks from the moment it is installed. The firewall and rate limiting used to start in watch-only mode, so attacks and floods still got through until someone changed a setting. Both now start in Block, and sites already using SecureLite are switched to Block by this update; protections you had switched off stay off. Administrators are never filtered, editors and authors saving content are not checked against attack patterns, logged-in users are never rate limited, and genuine Google and Bing crawlers are verified and let through. Watch-only stays available in Settings for checking a request.
 * New: comment spam protection, on by default. Bots that post without loading your comment form, or that fill in a hidden box people never see, are refused, and one person (same name and email from one address) can post 5 comments an hour by default, and one address 20, so people sharing an office, college or mobile network address are not refused for each other. Logged-in users are not checked. Nothing is sent to any outside service. It works with page caching: SecureLite clears the page cache of common caching plugins (LiteSpeed, WP Rocket, W3 Total Cache, WP Super Cache, SiteGround, Breeze, Cache Enabler) once when it starts, and for the first week up to 10 comments an hour sent from copies of your pages cached before the update are held for your approval rather than refused, without an email for each one; the rest are refused. Trackbacks and pingbacks are switched off. Refused and held comments are counted in the daily summary, so a spam flood no longer sends you an email per comment and uses up your host's email allowance.
@@ -399,6 +404,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 * Initial release: login hardening, TOTP two-factor, signal collection, file-integrity monitoring, posture scoring, heartbeat.
 
 == Upgrade Notice ==
+
+= 0.2.23 =
+A simpler Settings page that says plainly if anything is below recommended, and IPv6 visitors are counted by their network block so bots cannot get around limits by changing address.
 
 = 0.2.22 =
 SecureLite now blocks from install: firewall and rate limiting switch to Block, and new comment spam protection and Smart protection stop bots without puzzles. XML-RPC protection no longer breaks Jetpack. Cloudflare is recognised automatically.

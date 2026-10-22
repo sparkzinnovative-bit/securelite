@@ -279,7 +279,7 @@ class Smart {
 	 * @param string $ip Address.
 	 */
 	public static function mark_blocked( $ip ) {
-		$key = 'securelite_bad_' . md5( (string) $ip );
+		$key = 'securelite_bad_' . md5( securelite_ip_bucket( $ip ) );
 		if ( false === get_transient( $key ) ) {
 			set_transient( $key, 1, HOUR_IN_SECONDS );
 		}
@@ -290,7 +290,7 @@ class Smart {
 	 * @return bool
 	 */
 	public static function recently_blocked( $ip ) {
-		return false !== get_transient( 'securelite_bad_' . md5( (string) $ip ) );
+		return false !== get_transient( 'securelite_bad_' . md5( securelite_ip_bucket( $ip ) ) );
 	}
 
 	/* ------------------------------------------------------------ the pages */

@@ -116,7 +116,7 @@ class Rate_Limiter {
 		}
 
 		// Log once per address per window, however the count arrives there.
-		$flag = 'securelite_rl_logged_' . md5( $ip . '|' . (int) floor( time() / $window ) );
+		$flag = 'securelite_rl_logged_' . md5( securelite_ip_bucket( $ip ) . '|' . (int) floor( time() / $window ) );
 		if ( false === get_transient( $flag ) ) {
 			set_transient( $flag, 1, $window );
 			Queue::add( 'rate_limited', array( 'count' => $count, 'window' => $window ), 2 );
@@ -361,7 +361,7 @@ class Rate_Limiter {
 	 */
 	private function hit( $ip, $window ) {
 		$bucket = (int) floor( time() / $window );
-		$key    = 'securelite_rl_' . md5( $ip . '|' . $bucket );
+		$key    = 'securelite_rl_' . md5( securelite_ip_bucket( $ip ) . '|' . $bucket );
 		$ttl    = 2 * $window; // Kept into the next window, which reads it.
 
 		// 1. APCu — in-memory, atomic, no DB.
@@ -400,7 +400,7 @@ class Rate_Limiter {
 	 * @return int
 	 */
 	private function peek( $ip, $window, $offset ) {
-		$key = 'securelite_rl_' . md5( $ip . '|' . ( (int) floor( time() / $window ) + (int) $offset ) );
+		$key = 'securelite_rl_' . md5( securelite_ip_bucket( $ip ) . '|' . ( (int) floor( time() / $window ) + (int) $offset ) );
 		if ( function_exists( 'apcu_enabled' ) && apcu_enabled() ) {
 			return (int) apcu_fetch( $key );
 		}
