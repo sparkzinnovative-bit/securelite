@@ -40,6 +40,36 @@ function securelite_client_ip() {
 }
 
 /**
+ * The visitor an address belongs to, for counting limits and lockouts.
+ *
+ * An IPv4 address is one connection, so it counts on its own. An IPv6
+ * connection is normally given a whole /64 block (the first four groups), and
+ * devices change the rest by themselves, often daily, for privacy. A bot can
+ * use a fresh address from its block for every request, so limits counted per
+ * full IPv6 address would never be reached. Limits and lockouts therefore
+ * count per /64; the security log still records the full address.
+ *
+ * IPv4 written in IPv6 form (::ffff:203.0.113.5) is IPv4.
+ *
+ * @param string $ip Address.
+ * @return string The IPv4 address, or the IPv6 block as "2001:db8:1:2::/64".
+ */
+function securelite_ip_bucket( $ip ) {
+	$ip = (string) $ip;
+	if ( false === strpos( $ip, ':' ) ) {
+		return $ip;
+	}
+	$bin = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an invalid address simply counts as itself.
+	if ( false === $bin || 16 !== strlen( $bin ) ) {
+		return $ip;
+	}
+	if ( str_repeat( "\0", 10 ) . "\xff\xff" === substr( $bin, 0, 12 ) ) {
+		return (string) inet_ntop( substr( $bin, 12 ) );
+	}
+	return inet_ntop( substr( $bin, 0, 8 ) . str_repeat( "\0", 8 ) ) . '/64';
+}
+
+/**
  * Is the visitor hidden behind a proxy SecureLite cannot see past?
  *
  * True when the connection comes from a private or local network address (a
@@ -428,7 +458,8 @@ function securelite_ip_in_range( $ip, $entry ) {
  * @return array{define:string,folder:string,folder_off:string,cli:string}
  */
 function securelite_recovery_instructions( $ip ) {
-	$ip     = filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '203.0.113.45';
+	// An IPv6 address changes by itself; its /64 block keeps matching.
+	$ip     = filter_var( $ip, FILTER_VALIDATE_IP ) ? securelite_ip_bucket( $ip ) : '203.0.113.45';
 	$folder = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-security';
 	return array(
 		'define'     => "define( 'SECURELITE_ALLOW_IP', '" . $ip . "' );",

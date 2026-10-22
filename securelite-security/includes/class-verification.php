@@ -1224,7 +1224,7 @@ class Verification {
 		// Start clean: a run that died before its cleanup must not read as a
 		// lock that tripped after zero attempts.
 		foreach ( array( 'lockout_ip_', 'lockout_totp_', 'lockout_strikes_' ) as $prefix ) {
-			State::delete( $prefix . md5( $ip ) );
+			State::delete( $prefix . md5( securelite_ip_bucket( $ip ) ) );
 		}
 		foreach ( array( $user, $fresh ) as $name ) {
 			State::delete( 'lockout_user_' . md5( strtolower( $name ) ) );
@@ -1430,7 +1430,7 @@ class Verification {
 		$ip = isset( $pending['ip'] ) ? (string) $pending['ip'] : '';
 		if ( 0 === strpos( $ip, '192.0.2.' ) ) {
 			foreach ( array( 'lockout_ip_', 'lockout_totp_', 'lockout_strikes_' ) as $prefix ) {
-				State::delete( $prefix . md5( $ip ) );
+				State::delete( $prefix . md5( securelite_ip_bucket( $ip ) ) );
 			}
 		}
 		foreach ( (array) ( isset( $pending['users'] ) ? $pending['users'] : array() ) as $name ) {
@@ -1697,18 +1697,50 @@ class Verification {
 		}
 
 		if ( $rule && $wordpress ) {
-			// The rule is in the file, but the request for the missing test file
-			// was handed to WordPress. LiteSpeed (Hostinger and many other hosts)
-			// sends requests for missing files to WordPress before it applies the
-			// uploads rule, so this read-only test cannot tell whether the rule
-			// would stop a real file. Say so, and how to check by hand.
+			// The rule is in the file, and the request for the missing test file
+			// was handed to WordPress — LiteSpeed (Hostinger and many others) and
+			// Apache with WordPress's rewrite rules do this for any missing file,
+			// so a live answer is not possible without a PHP file to ask for, and
+			// SecureLite creates none. Like the .git and readme checks, decide
+			// from the server's own setup instead: whether the web server is one
+			// that follows .htaccess rules at all.
+			$follows = self::server_follows_htaccess();
+			if ( 'yes' === $follows ) {
+				$r = $this->result(
+					$key,
+					$label,
+					'passed',
+					sprintf(
+						/* translators: 1: uploads folder, 2: web server name */
+						__( 'The rule that stops PHP running in %1$s is in place, and your server (%2$s) follows this kind of rule. Checked from your server\'s setup: there is no PHP file in that folder to test with live.', 'securelite-security' ),
+						$where,
+						self::server_name()
+					)
+				);
+				$r['rule_present'] = true;
+				return $r;
+			}
+			if ( 'no' === $follows ) {
+				$r = $this->result(
+					$key,
+					$label,
+					'failed',
+					sprintf(
+						/* translators: %s: uploads folder */
+						__( 'The rule is in %s, but your server (nginx) ignores this kind of rule, so it does not stop PHP there. Ask your host to add the nginx rule shown on the SecureLite dashboard.', 'securelite-security' ),
+						$where
+					)
+				);
+				$r['rule_present'] = true;
+				return $r;
+			}
 			$r = $this->result(
 				$key,
 				$label,
 				'error',
 				sprintf(
 					/* translators: %s: uploads folder */
-					__( 'Could not confirm. The rule refusing PHP is in %s, but the test request there was answered by WordPress, and this test never creates a PHP file, so it cannot tell whether the rule would stop a real one. Some servers, LiteSpeed in particular, pass requests for missing files to WordPress before applying the rule. To check by hand: upload a file named test.php containing <?php echo "RAN"; to that folder and open it in your browser. "RAN" means PHP runs there; "403 Forbidden" means the rule works. Delete the file afterwards.', 'securelite-security' ),
+					__( 'The rule that stops PHP running in %s is in place, but SecureLite could not tell which web server this is, so it cannot say whether the rule is followed. Your host can confirm in a minute.', 'securelite-security' ),
 					$where
 				)
 			);
@@ -1740,6 +1772,39 @@ class Verification {
 		);
 		$r['rule_present'] = false;
 		return $r;
+	}
+
+	/**
+	 * Does this web server follow .htaccess rules? Read from what the server
+	 * tells PHP about itself on every request.
+	 *
+	 * @return string yes (Apache, LiteSpeed/OpenLiteSpeed) | no (nginx) | unknown.
+	 */
+	public static function server_follows_htaccess() {
+		$sw = isset( $_SERVER['SERVER_SOFTWARE'] ) ? strtolower( sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) ) : '';
+		if ( false !== strpos( $sw, 'litespeed' ) || 0 === strpos( $sw, 'apache' ) ) {
+			return 'yes';
+		}
+		if ( 0 === strpos( $sw, 'nginx' ) || 0 === strpos( $sw, 'openresty' ) ) {
+			return 'no';
+		}
+		return 'unknown';
+	}
+
+	/**
+	 * The web server's plain name, for result wording.
+	 *
+	 * @return string
+	 */
+	private static function server_name() {
+		$sw = isset( $_SERVER['SERVER_SOFTWARE'] ) ? strtolower( sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) ) : '';
+		if ( false !== strpos( $sw, 'openlitespeed' ) ) {
+			return 'OpenLiteSpeed';
+		}
+		if ( false !== strpos( $sw, 'litespeed' ) ) {
+			return 'LiteSpeed';
+		}
+		return 'Apache';
 	}
 
 	/**

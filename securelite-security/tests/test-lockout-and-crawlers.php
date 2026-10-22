@@ -67,6 +67,8 @@ class Verification {
 
 namespace {
 
+require_once __DIR__ . '/_ip-bucket.php';
+
 require __DIR__ . '/../includes/class-enforcer.php';
 require __DIR__ . '/../includes/class-rate-limiter.php';
 

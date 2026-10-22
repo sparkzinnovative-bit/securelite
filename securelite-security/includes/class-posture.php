@@ -39,6 +39,101 @@ class Posture {
 	public function hooks() {
 		add_action( 'securelite_heartbeat', array( $this, 'run_scan' ) );
 		add_action( 'admin_init', array( $this, 'observe_proxy' ) );
+
+		// The unused plugin/theme advisories must clear the moment the owner
+		// acts on them, not on the next scheduled scan — otherwise the score
+		// reads 100 while the notice stays up. WordPress's own actions cover
+		// removals and switches made in wp-admin (including the AJAX delete
+		// on the Plugins screen) and WP-CLI…
+		foreach ( array( 'deleted_plugin', 'activated_plugin', 'deactivated_plugin', 'deleted_theme', 'switch_theme', 'upgrader_process_complete' ) as $hook ) {
+			add_action( $hook, array( __CLASS__, 'rescan_later' ) );
+		}
+		// …and SecureLite's own pages check for anything removed outside
+		// WordPress (FTP, the host's file manager), before reading the findings.
+		add_action( 'admin_init', array( $this, 'rescan_if_extensions_changed' ) );
+	}
+
+	/**
+	 * Re-run the scan once, at the end of this request, after WordPress has
+	 * finished changing the plugin or theme list.
+	 */
+	public static function rescan_later() {
+		static $queued = false;
+		if ( $queued ) {
+			return;
+		}
+		$queued = true;
+		add_action(
+			'shutdown',
+			static function () {
+				self::forget_extension_lists();
+				( new Posture() )->run_scan();
+			}
+		);
+	}
+
+	/**
+	 * On SecureLite's own pages, re-scan straight away when the installed or
+	 * active plugins and themes differ from what the last scan saw. This is
+	 * what catches removals made outside WordPress (FTP, the host's file
+	 * manager, WP-CLI), which fire no action.
+	 */
+	public function rescan_if_extensions_changed() {
+		if ( wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only: which admin page is open.
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		if ( 0 !== strpos( $page, 'securelite' ) ) {
+			return;
+		}
+		if ( null === State::get( 'posture_scanned_at', null ) ) {
+			return; // Never scanned yet; the first scan has its own trigger.
+		}
+		self::forget_extension_lists();
+		if ( State::get( 'posture_extensions', '' ) !== self::extensions_fingerprint() ) {
+			$this->run_scan();
+		}
+	}
+
+	/**
+	 * WordPress keeps the plugin and theme lists cached — within the request
+	 * that deleted something, and for up to half an hour (longer with an
+	 * object cache) when files are removed outside WordPress. Drop those
+	 * copies so the scan counts what is installed now.
+	 */
+	private static function forget_extension_lists() {
+		if ( ! function_exists( 'wp_clean_plugins_cache' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		wp_clean_plugins_cache( false );
+		if ( function_exists( 'search_theme_directories' ) ) {
+			search_theme_directories( true );
+		}
+	}
+
+	/**
+	 * A short fingerprint of what is installed and what is active.
+	 *
+	 * @return string
+	 */
+	public static function extensions_fingerprint() {
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$plugins = array_keys( (array) get_plugins() );
+		$themes  = function_exists( 'search_theme_directories' ) ? array_keys( (array) search_theme_directories() ) : array();
+		sort( $plugins );
+		sort( $themes );
+		$parts = array(
+			$plugins,
+			$themes,
+			(array) get_option( 'active_plugins', array() ),
+			is_multisite() ? array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) : array(),
+			(string) get_option( 'stylesheet' ),
+			(string) get_option( 'template' ),
+		);
+		return md5( (string) wp_json_encode( $parts ) );
 	}
 
 	/**
@@ -206,6 +301,7 @@ class Posture {
 		State::set( 'posture_findings', $findings );
 		State::set( 'posture_score', $score );
 		State::set( 'posture_scanned_at', time() );
+		State::set( 'posture_extensions', self::extensions_fingerprint() );
 
 		if ( ! empty( $findings ) ) {
 			Queue::add(

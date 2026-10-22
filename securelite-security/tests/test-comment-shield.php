@@ -54,6 +54,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require_once __DIR__ . '/_ip-bucket.php';
 	require __DIR__ . '/../includes/class-comment-shield.php';
 	require __DIR__ . '/../includes/class-stats.php';
 	function __( $s, $d = null ) { return $s; }

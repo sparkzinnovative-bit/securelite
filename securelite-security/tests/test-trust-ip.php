@@ -54,6 +54,7 @@ namespace {
 	$base = "<?php\ndefine( 'DB_NAME', 'wp' );\n\n/* That's all, stop editing! */\nrequire_once ABSPATH . 'wp-settings.php';\n";
 	function reset_cfg( $body ) { $GLOBALS['state'] = array(); @chmod( ABSPATH . 'wp-config.php', 0644 ); file_put_contents( ABSPATH . 'wp-config.php', $body ); }
 	$h = new SecureLite\Hardening();
+	function securelite_ip_in_config_constant_test( $ip ) { preg_match( "/SECURELITE_ALLOW_IP', '([^']*)'/", cfg(), $m ); return securelite_ip_in_list( $ip, preg_split( '/[\s,]+/', $m[1] ?? '', -1, PREG_SPLIT_NO_EMPTY ) ); }
 
 	echo "Fresh wp-config.php\n";
 	reset_cfg( $base );
@@ -68,6 +69,16 @@ namespace {
 	ok( 'added' === $h->trust_ip_in_wp_config( '2001:db8::5' ), 'IPv6 added' );
 	ok( false !== strpos( cfg(), "define( 'SECURELITE_ALLOW_IP', '203.0.113.7, 2001:db8::5' );" ), 'both addresses kept in one define' );
 	ok( 1 === substr_count( cfg(), 'SECURELITE_ALLOW_IP' ), 'still one define' );
+
+	echo "\nIPv6: the /64 block, which keeps matching when the address changes (0.2.23)\n";
+	reset_cfg( $base );
+	ok( 'added' === $h->trust_ip_in_wp_config( securelite_ip_bucket( '2406:7400:1c3:ae3:cd9a:2003:2688:9195' ) ), 'the block is written' );
+	ok( false !== strpos( cfg(), "define( 'SECURELITE_ALLOW_IP', '2406:7400:1c3:ae3::/64' );" ), 'as 2406:7400:1c3:ae3::/64' );
+	ok( 'already' === $h->trust_ip_in_wp_config( securelite_ip_bucket( '2406:7400:1c3:ae3:1111:2222:3333:4444' ) ), 'tomorrow\'s new address in the same block: already trusted' );
+	ok( securelite_ip_in_config_constant_test( '2406:7400:1c3:ae3:aaaa::1' ), 'and the lockout check sees it as trusted' );
+	reset_cfg( str_replace( "/* That's all", "define( 'SECURELITE_ALLOW_IP', '2406:7400:1c3:ae3:cd9a:2003:2688:9195' );\n/* That's all", $base ) );
+	ok( 'added' === $h->trust_ip_in_wp_config( '2406:7400:1c3:ae3::/64' ) && false !== strpos( cfg(), "'2406:7400:1c3:ae3:cd9a:2003:2688:9195, 2406:7400:1c3:ae3::/64'" ), 'an old exact IPv6 entry is kept and the block added beside it' );
+	ok( is_wp_error( $h->trust_ip_in_wp_config( '2406:7400:1c3:ae3::/0' ) ), 'a "/0" block that would trust everyone is refused' );
 
 	echo "\nOwner already had a define\n";
 	reset_cfg( "<?php\ndefine('SECURELITE_ALLOW_IP', \"198.51.100.0/24\");\n/* That's all, stop editing! */\n" );

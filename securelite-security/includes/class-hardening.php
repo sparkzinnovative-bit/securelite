@@ -230,7 +230,8 @@ class Hardening {
 		$name = 'SECURELITE_ALLOW_IP';
 		$line = "define( '" . $name . "', '" . $ip . "' );";
 
-		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+		// An address, or (for IPv6) the visitor's /64 block — see securelite_ip_bucket().
+		if ( ! securelite_valid_ip_entry( $ip ) ) {
 			return new \WP_Error( 'badip', __( 'SecureLite could not work out your IP address, so there is nothing safe to add.', 'securelite-security' ) );
 		}
 
@@ -314,8 +315,9 @@ class Hardening {
 			);
 		}
 
+		$probe = strtok( $ip, '/' );
 		foreach ( $existing as $entry ) {
-			if ( securelite_ip_in_range( $ip, $entry ) ) {
+			if ( $entry === $ip || ( false === strpos( $ip, '/' ) && securelite_ip_in_range( $probe, $entry ) ) || ( false !== strpos( $ip, '/' ) && false !== strpos( $entry, '/' ) && securelite_ip_in_range( $probe, $entry ) && (int) substr( strrchr( $entry, '/' ), 1 ) <= (int) substr( strrchr( $ip, '/' ), 1 ) ) ) {
 				return 'already';
 			}
 		}

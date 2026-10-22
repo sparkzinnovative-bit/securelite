@@ -86,7 +86,7 @@ class Enforcer {
 	 * -------------------------------------------------------------------- */
 
 	private function ip_key( $ip ) {
-		return 'lockout_ip_' . md5( (string) $ip );
+		return 'lockout_ip_' . md5( securelite_ip_bucket( $ip ) );
 	}
 
 	private function user_key( $username ) {
@@ -106,7 +106,7 @@ class Enforcer {
 	 * @return string
 	 */
 	private function totp_key( $ip ) {
-		return 'lockout_totp_' . md5( (string) $ip );
+		return 'lockout_totp_' . md5( securelite_ip_bucket( $ip ) );
 	}
 
 	/**
@@ -116,7 +116,7 @@ class Enforcer {
 	 * @return string
 	 */
 	private function strike_key( $ip ) {
-		return 'lockout_strikes_' . md5( (string) $ip );
+		return 'lockout_strikes_' . md5( securelite_ip_bucket( $ip ) );
 	}
 
 	/**

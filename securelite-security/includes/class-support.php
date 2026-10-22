@@ -149,10 +149,17 @@ class Support {
 		return '';
 	}
 
+	/** The issue each kind of help pre-selects in the PixelGravitas form. */
+	const HELP_NEED = array(
+		'malware' => 'security',
+		'server'  => 'security',
+	);
+
 	/**
-	 * PixelGravitas page for a kind of problem, tagged with where the link was
-	 * shown so we can tell which help line is useful. The tag names the screen
-	 * only — nothing about the site.
+	 * PixelGravitas page for a kind of problem, opened straight at its short
+	 * request form (#final) with the matching issue pre-selected, and tagged
+	 * with where the link was shown so we can tell which help line is useful.
+	 * The tag names the screen only — nothing about the site.
 	 *
 	 * @param string $page    Key of HELP_PAGES.
 	 * @param string $context Where the link appears.
@@ -164,9 +171,10 @@ class Support {
 				'utm_source'   => 'securelite',
 				'utm_medium'   => 'plugin',
 				'utm_campaign' => sanitize_key( $context ),
+				'need'         => self::HELP_NEED[ $page ],
 			),
 			self::HELP_PAGES[ $page ]
-		);
+		) . '#final';
 	}
 
 	/**
