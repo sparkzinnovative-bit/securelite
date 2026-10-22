@@ -151,7 +151,7 @@ class Support {
 
 	/** The issue each kind of help pre-selects in the PixelGravitas form. */
 	const HELP_NEED = array(
-		'malware' => 'hacked',
+		'malware' => 'security',
 		'server'  => 'security',
 	);
 

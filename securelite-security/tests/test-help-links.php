@@ -29,7 +29,7 @@ namespace {
 
 	$h = $href( Support::help_line( 'malware' ) );
 	ok( 1 === count( $h ) && 0 === strpos( $h[0], 'https://pixelgravitas.com/website-maintenance/malware-removal/?' ) && '#final' === substr( $h[0], -6 ), 'malware findings: the malware removal page, opened at its request form (#final)' );
-	ok( false !== strpos( $h[0], 'need=hacked' ) && false !== strpos( $h[0], 'utm_campaign=malware' ), '"My site is hacked right now" is pre-selected; the link says which screen it came from' );
+	ok( false !== strpos( $h[0], 'need=security' ) && false !== strpos( $h[0], 'utm_campaign=malware' ), 'the neutral "Security concern or a hack" is pre-selected (a finding is not proof of a hack); the link says which screen it came from' );
 	$h = $href( Support::help_line( 'server' ) );
 	ok( 1 === count( $h ) && false !== strpos( $h[0], '/website-security/?' ) && false !== strpos( $h[0], 'need=security' ) && '#final' === substr( $h[0], -6 ), 'a check the plugin cannot fix: the security page, at its form, with the security issue pre-selected' );
 	$h = $href( Support::help_line( 'support' ) );
