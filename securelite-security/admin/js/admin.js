@@ -10,6 +10,69 @@
 	'use strict';
 
 	/**
+	 * PixelGravitas help links: open the request form (printed by
+	 * Support::help_dialog()) filled in with what this screen is showing.
+	 * Without the form, or without <dialog> support, the link opens the
+	 * PixelGravitas page as before.
+	 */
+	( function () {
+		var dlg = document.getElementById( 'sl-help-dialog' );
+		if ( ! dlg || 'function' !== typeof dlg.showModal ) {
+			return;
+		}
+		var form = dlg.querySelector( 'form' ),
+			sent = dlg.querySelector( '.sl-help-sent' ),
+			msgs = {};
+		try {
+			msgs = JSON.parse( dlg.getAttribute( 'data-messages' ) || '{}' );
+		} catch ( e ) {}
+
+		document.addEventListener( 'click', function ( ev ) {
+			var a = ev.target.closest ? ev.target.closest( 'a[data-sl-help]' ) : null;
+			if ( ! a ) {
+				return;
+			}
+			ev.preventDefault();
+			var where = a.getAttribute( 'data-sl-help' ).split( ':' )[ 0 ],
+				text = msgs[ where ] || '';
+
+			// A check that just ran on this page: describe that row, which is
+			// newer than anything saved.
+			var row = a.closest( '.sl-sim-row' );
+			if ( row ) {
+				var label = row.querySelector( '.sl-sim-label' ),
+					detail = row.querySelector( '.sl-sim-detail' ),
+					tail = text.split( '\n' ).pop();
+				text = 'Attack Simulation check that failed:\n- ' + ( label ? label.textContent.trim() : '' ) +
+					( detail ? ': ' + detail.textContent.trim() : '' ) + '\n\n' + tail;
+			}
+
+			form.elements.message.value = text;
+			// Tell PixelGravitas which help link was used (no site details).
+			var u = a.href.split( '#' )[ 0 ];
+			form.elements.src.value = u;
+			form.hidden = false;
+			sent.hidden = true;
+			dlg.showModal();
+			form.elements.email.focus();
+		} );
+
+		form.addEventListener( 'submit', function () {
+			// The browser posts the form to the new tab; this page stays put.
+			window.setTimeout( function () {
+				form.hidden = true;
+				sent.hidden = false;
+			}, 50 );
+		} );
+
+		dlg.addEventListener( 'click', function ( ev ) {
+			if ( ev.target.hasAttribute( 'data-sl-help-close' ) || ev.target === dlg ) {
+				dlg.close();
+			}
+		} );
+	}() );
+
+	/**
 	 * Add or remove the admin's own address in the trusted-IP textarea.
 	 *
 	 * The button flips function rather than disappearing once the address is on
