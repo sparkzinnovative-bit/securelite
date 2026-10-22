@@ -54,6 +54,23 @@ class Plugin {
 		// database — nothing is sent anywhere.
 		( new Signal_Collector() )->hooks();
 
+		// Smart protection: check the browser, not the person, when unsure.
+		if ( Smart::enabled() ) {
+			( new Smart() )->hooks();
+		}
+
+		// Comment spam from bots, refused from install.
+		if ( securelite_setting( 'comment_shield', 1 ) ) {
+			( new Comment_Shield() )->hooks();
+		}
+		// Clear page caches once when it starts, so old copies of the form go.
+		add_action( 'admin_init', array( 'SecureLite\\Comment_Shield', 'maybe_clear_caches' ), 3 );
+		// Count refused pingbacks and trackbacks so the owner can see them.
+		if ( securelite_setting( 'comment_shield', 1 ) || securelite_setting( 'block_xmlrpc' ) ) {
+			add_action( 'init', array( 'SecureLite\\Comment_Shield', 'count_pings' ), 0 );
+			add_action( 'template_redirect', array( 'SecureLite\\Comment_Shield', 'count_routed_trackback' ), 0 );
+		}
+
 		// Hardening modules (toggleable).
 		if ( ! empty( $this->settings['login_protection'] ) ) {
 			( new Enforcer() )->hooks();

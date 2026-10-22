@@ -38,7 +38,7 @@ namespace {
 	$GLOBALS['caps']      = array( 'manage_options' ); // the run happens inside an admin's request
 	$_SERVER['REMOTE_ADDR'] = '203.0.113.7';            // the administrator running it
 
-	function get_option( $k, $d = false ) { return 'securelite_settings' === $k ? $GLOBALS['opts'] : $d; }
+	function get_option( $k, $d = false ) { return 'securelite_settings' === $k ? $GLOBALS['opts'] : ( $GLOBALS['options'][ $k ] ?? $d ); }
 	function wp_unslash( $v ) { return $v; }
 	function sanitize_text_field( $s ) { return trim( (string) $s ); }
 	function sanitize_key( $s ) { return strtolower( preg_replace( '/[^a-z0-9_\-]/i', '', (string) $s ) ); }
@@ -191,6 +191,9 @@ namespace {
 	require __DIR__ . '/../includes/class-firewall.php';
 	require __DIR__ . '/../includes/class-enforcer.php';
 	require __DIR__ . '/../includes/class-verification.php';
+	require __DIR__ . '/../includes/class-comment-shield.php';
+	require __DIR__ . '/../includes/class-smart.php';
+	if ( ! defined( 'NONCE_SALT' ) ) { define( 'NONCE_SALT', 'sim-test-salt' ); }
 
 	set_error_handler( function ( $no, $msg, $file, $line ) { global $fail; $fail++; echo "  FAIL  PHP warning: $msg ($file:$line)\n"; return true; } );
 	$pass = 0; $fail = 0;
@@ -205,6 +208,8 @@ namespace {
 		add_filter( 'authenticate', 'wp_authenticate_email_password', 20, 3 );
 		if ( ! empty( $opts['login_protection'] ) ) { ( new SecureLite\Enforcer() )->hooks(); }
 		if ( ! empty( $opts['firewall'] ) ) { ( new SecureLite\Firewall() )->hooks(); }
+		if ( $opts['comment_shield'] ?? 1 ) { ( new SecureLite\Comment_Shield() )->hooks(); }
+		if ( $opts['smart_protection'] ?? 1 ) { ( new SecureLite\Smart() )->hooks(); }
 	}
 	$all_on = array(
 		'enabled'           => 1,
@@ -225,7 +230,7 @@ namespace {
 	$run = function ( $key, $base = 'https://example.com/' ) use ( $v, $check ) {
 		return $check->invoke( $v, $key, 'tok3n-for-this-run-0123456789abc', $base );
 	};
-	$attack_keys = array( 'sqli', 'xss', 'lfi', 'user_enum', 'bruteforce', 'upload_malicious', 'upload_executable', 'xmlrpc', 'bot', 'scanner' );
+	$attack_keys = array( 'sqli', 'xss', 'lfi', 'user_enum', 'bruteforce', 'upload_malicious', 'upload_executable', 'xmlrpc', 'comment_spam', 'smart', 'bot', 'scanner' );
 
 	// ------------------------------------------------------------------ 1
 	echo "\n1. A full run sends no attack and no login\n";
@@ -253,7 +258,7 @@ namespace {
 	ok( ! $GLOBALS['requests'] && null === $base_prop->getValue( $fresh ), 'a run that only re-tests attack checks never asks the server anything, not even for the home page' );
 	$fcheck->invoke( $fresh, 'uploads_exec', 'tok3n-for-this-run-0123456789abc' );
 	ok( 'https://example.com/' === $base_prop->getValue( $fresh ) && 'https://example.com/' === $GLOBALS['requests'][0]['url'], 'the first server check finds the base URL then, and later steps reuse it' );
-	ok( array() === $attack_requests, 'the ten attack checks make no network request at all' . ( $attack_requests ? ' (sent: ' . implode( ', ', $attack_requests ) . ')' : '' ) );
+	ok( array() === $attack_requests, 'the eleven attack checks make no network request at all' . ( $attack_requests ? ' (sent: ' . implode( ', ', $attack_requests ) . ')' : '' ) );
 
 	$GLOBALS['requests'] = array();
 	foreach ( array_keys( $v->checks() ) as $key ) { $run( $key ); }
@@ -297,12 +302,24 @@ namespace {
 
 	boot( array_merge( $all_on, array( 'login_protection' => 0 ) ) );
 	ok( 'not_enabled' === $run( 'user_enum' )['status'] && false !== strpos( $run( 'user_enum' )['detail'], 'Login protection' ), 'user enumeration without login protection: says it needs login protection' );
-	ok( 'not_enabled' === $run( 'xmlrpc' )['status'], 'XML-RPC blocking without login protection: "not enabled"' );
+	ok( 'not_enabled' === $run( 'xmlrpc' )['status'], 'XML-RPC protection without login protection: "not enabled"' );
 	ok( 'not_enabled' === $run( 'bruteforce' )['status'], 'login protection off: brute force "not enabled"' );
 
 	boot( $all_on );
-	add_filter( 'xmlrpc_enabled', '__return_true', 99 ); // e.g. a mobile-app connector
-	ok( 'failed' === $run( 'xmlrpc' )['status'], 'another plugin turning XML-RPC back on: "failed"' );
+	foreach ( array( 'wp_authenticate_username_password', 'wp_authenticate_email_password', 'wp_authenticate_application_password' ) as $core_auth ) {
+		add_filter( 'authenticate', $core_auth, 20, 3 ); // core's login chain, as default-filters.php sets it
+	}
+	$r = $run( 'xmlrpc' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'application password' ), 'XML-RPC protection on: passed, and the result says application passwords and service keys still work' );
+	$intact = true;
+	foreach ( array( 'wp_authenticate_username_password', 'wp_authenticate_email_password', 'wp_authenticate_application_password' ) as $core_auth ) {
+		if ( 20 !== has_filter( 'authenticate', $core_auth ) ) { $intact = false; }
+	}
+	ok( $intact && false === has_filter( 'xmlrpc_login_error', array( 'SecureLite\\Enforcer', 'xmlrpc_login_refused' ) ), 'the check puts this request\'s login chain back exactly and leaves nothing hooked (logins on the admin screen are untouched)' );
+	add_filter( 'xmlrpc_enabled', '__return_true', 99 ); // Jetpack, a mobile-app connector
+	ok( 'passed' === $run( 'xmlrpc' )['status'], 'a plugin that turns XML-RPC on (Jetpack, an app connector) is no longer a failure: services are meant to work' );
+	add_filter( 'xmlrpc_methods', function ( $m ) { $m['pingback.ping'] = 1; return $m; }, 99 );
+	ok( 'failed' === $run( 'xmlrpc' )['status'], 'another plugin adding pingbacks back: "failed"' );
 
 	boot( $all_on );
 	remove_filter( 'wp_login_failed', $GLOBALS['wp_filter']['wp_login_failed'][20][0]['function'], 20 );
@@ -459,6 +476,25 @@ namespace {
 	foreach ( array( 'wpforms', 'evil', '2025/08', '2025' ) as $d ) { rmdir( $upl . '/' . $d ); }
 	unset( $GLOBALS['uploads_mode'] );
 
+	echo "\n4d. Comment spam from bots (in memory: nothing posted, nothing written)\n";
+	boot( $all_on );
+	$GLOBALS['options'] = array();
+	$r = $run( 'comment_spam' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'has not been shown yet' ), 'no form shown yet: floods are refused, and it says the form check starts when a form is shown' );
+	$GLOBALS['options'][ SecureLite\Comment_Shield::SEEN_OPTION ] = time() - 30 * DAY_IN_SECONDS;
+	$r = $run( 'comment_spam' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'A normal comment gets through' ), 'form shown a month ago: direct-post bots, hidden-box bots and floods all refused' );
+	$GLOBALS['options'][ SecureLite\Comment_Shield::SEEN_OPTION ] = time() - DAY_IN_SECONDS;
+	$r = $run( 'comment_spam' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'wait for your approval' ), 'first week: says old-form comments are held for approval, not refused' );
+	boot( array_merge( $all_on, array( 'comment_shield' => 0 ) ) );
+	$r = $run( 'comment_spam' );
+	ok( 'not_enabled' === $r['status'] && isset( SecureLite\Verification::FIXABLE['comment_spam'] ), 'shield off: "not enabled", with Enable & re-test' );
+	boot( $all_on );
+	$GLOBALS['wp_filter']['plugins_loaded'] = array();
+	ok( 'failed' === $run( 'comment_spam' )['status'], 'shield on but unhooked from submissions: "failed"' );
+	$GLOBALS['options'] = array();
+
 	echo "\n5. Real requests reach SecureLite (one harmless request)\n";
 	boot( $all_on );
 	$GLOBALS['reach_mode'] = 'firewall'; $GLOBALS['reach_headers'] = array();
@@ -505,6 +541,19 @@ namespace {
 	ok( false !== strpos( SecureLite\Verification::scope_text(), 'not part of this test' ), 'scope line says host/CDN firewalls are not tested' );
 
 	@unlink( ABSPATH . 'readme.html' ); @rmdir( ABSPATH . '.git' ); @rmdir( ABSPATH . 'wp-content/uploads' ); @rmdir( ABSPATH . 'wp-content' ); @rmdir( ABSPATH );
+
+	echo "\n8. Smart protection (in memory: no login sent)\n";
+	boot( $all_on );
+	$cookies_before = $_COOKIE;
+	$r = $run( 'smart' );
+	ok( 'passed' === $r['status'] && false !== strpos( $r['detail'], 'was stopped before your password was checked' ), 'a bot\'s login without a browser is stopped, a forged check too, a real browser gets through' );
+	ok( $cookies_before === $_COOKIE && null === securelite_simulated_ip() && null === SecureLite\Smart::$on_check && ! SecureLite\Smart::$dry, 'the real request, cookies and address are put back' );
+	boot( array_merge( $all_on, array( 'smart_protection' => 0 ) ) );
+	$r = $run( 'smart' );
+	ok( 'not_enabled' === $r['status'] && isset( SecureLite\Verification::FIXABLE['smart'] ), 'switched off: "not enabled", with Enable & re-test' );
+	boot( $all_on );
+	remove_action( 'login_init', array( 'SecureLite\\Smart', 'check_login' ), 0 );
+	ok( 'failed' === $run( 'smart' )['status'], 'on but unhooked from the login: "failed"' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

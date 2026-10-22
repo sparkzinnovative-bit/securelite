@@ -54,6 +54,8 @@ class Verification {
 		'user_enum'         => 'user_enum',
 		'bruteforce'        => 'login',
 		'xmlrpc'            => 'xmlrpc',
+		'comment_spam'      => 'comment_shield',
+		'smart'             => 'smart',
 		'scanner'           => 'malware_scan',
 	);
 
@@ -104,6 +106,8 @@ class Verification {
 			'upload_malicious'  => array( __( 'Malicious upload (PHP as .jpg)', 'securelite-security' ), __( 'Showing the upload rule PHP disguised as an image…', 'securelite-security' ) ),
 			'upload_executable' => array( __( 'Executable upload (.php)', 'securelite-security' ), __( 'Showing the upload rule a .php file…', 'securelite-security' ) ),
 			'xmlrpc'            => array( __( 'XML-RPC protection', 'securelite-security' ), __( 'Checking XML-RPC is closed to password bots…', 'securelite-security' ) ),
+			'comment_spam'      => array( __( 'Comment spam from bots', 'securelite-security' ), __( 'Showing the comment shield a bot\'s spam comment…', 'securelite-security' ) ),
+			'smart'             => array( __( 'Login bots without a real browser', 'securelite-security' ), __( 'Sending a password bot\'s login without a browser…', 'securelite-security' ) ),
 			'bot'               => array( __( 'Bot / scanner signature', 'securelite-security' ), __( 'Running a known attack tool\'s signature through the firewall…', 'securelite-security' ) ),
 			'scanner'           => array( __( 'Malware scanner detection', 'securelite-security' ), __( 'Showing the scanner a backdoor and an injection sample…', 'securelite-security' ) ),
 			'uploads_exec'      => array( __( 'PHP execution blocked in uploads', 'securelite-security' ), __( 'Checking whether PHP runs in your uploads folder…', 'securelite-security' ) ),
@@ -145,6 +149,10 @@ class Verification {
 				return $this->firewall_check( 'upload_executable', $label, array( 'files' => array( array( 'sl-selftest.php', 'SECURELITE-SELFTEST' ) ) ) );
 			case 'xmlrpc':
 				return $this->xmlrpc_check( $label );
+			case 'comment_spam':
+				return $this->comment_check( $label );
+			case 'smart':
+				return $this->smart_check( $token, $label );
 			case 'bot':
 				return $this->firewall_check( 'bot', $label, array( 'ua' => 'sqlmap/1.7' ) );
 			case 'scanner':
@@ -780,6 +788,12 @@ class Verification {
 			case 'malware_scan':
 				$o['malware_scan'] = 1;
 				break;
+			case 'comment_shield':
+				$o['comment_shield'] = 1;
+				break;
+			case 'smart':
+				$o['smart_protection'] = 1;
+				break;
 			default:
 				return;
 		}
@@ -977,18 +991,165 @@ class Verification {
 	 */
 	private function xmlrpc_check( $label ) {
 		if ( empty( securelite_setting( 'block_xmlrpc' ) ) ) {
-			return $this->result( 'xmlrpc', $label, 'not_enabled', __( 'XML-RPC blocking is off.', 'securelite-security' ) );
+			return $this->result( 'xmlrpc', $label, 'not_enabled', __( 'XML-RPC protection is off.', 'securelite-security' ) );
 		}
 		if ( ! self::find_callback( 'authenticate', 'SecureLite\\Enforcer', 'pre_auth_gate' ) ) {
 			if ( empty( securelite_setting( 'login_protection' ) ) ) {
 				return $this->result( 'xmlrpc', $label, 'not_enabled', self::needs_login_protection() );
 			}
-			return $this->result( 'xmlrpc', $label, 'failed', __( 'XML-RPC blocking is switched on but SecureLite\'s login module is not running — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'XML-RPC protection is switched on but SecureLite\'s login module is not running — something removed it. Tell SecureLite support.', 'securelite-security' ) );
 		}
-		if ( false !== apply_filters( 'xmlrpc_enabled', true ) ) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's own filter, read to see its final value.
-			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite turns XML-RPC off, but another plugin turns it back on. Check plugins that use XML-RPC (such as Jetpack or a mobile-app connector).', 'securelite-security' ) );
+		// Pingbacks: ask the real methods filter, as an XML-RPC request would.
+		$methods = apply_filters( 'xmlrpc_methods', array( 'pingback.ping' => 1, 'pingback.extensions.getPingbacks' => 1, 'wp.getUsersBlogs' => 1 ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's own filter, read to see its final value.
+		if ( isset( $methods['pingback.ping'] ) || isset( $methods['pingback.extensions.getPingbacks'] ) ) {
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite switches pingbacks off, but another plugin adds them back. Check plugins that change XML-RPC.', 'securelite-security' ) );
 		}
-		return $this->result( 'xmlrpc', $label, 'passed', __( 'Requests to xmlrpc.php would be refused with HTTP 403 before any method runs.', 'securelite-security' ) );
+
+		// Account passwords: run the real refusal on this request's own login
+		// chain, check that only non-password methods remain, then put the chain
+		// back exactly as it was. No login is attempted.
+		$removed = array();
+		try {
+			foreach ( Enforcer::XMLRPC_PASSWORD_AUTH as $cb ) {
+				if ( false !== has_filter( 'authenticate', $cb ) ) {
+					$removed[ $cb ] = has_filter( 'authenticate', $cb );
+				}
+			}
+			Enforcer::refuse_xmlrpc_passwords();
+			$left = array();
+			foreach ( Enforcer::XMLRPC_PASSWORD_AUTH as $cb ) {
+				if ( false !== has_filter( 'authenticate', $cb ) ) {
+					$left[] = $cb;
+				}
+			}
+		} finally {
+			remove_filter( 'xmlrpc_login_error', array( 'SecureLite\\Enforcer', 'xmlrpc_login_refused' ), 10 );
+			foreach ( $removed as $cb => $prio ) {
+				add_filter( 'authenticate', $cb, (int) $prio, 3 );
+			}
+		}
+		if ( $left ) {
+			return $this->result( 'xmlrpc', $label, 'failed', __( 'SecureLite could not take account passwords off XML-RPC: they are attached in a way it cannot remove, usually by another plugin. Tell SecureLite support.', 'securelite-security' ) );
+		}
+
+		return $this->result( 'xmlrpc', $label, 'passed', __( 'Password guessing through XML-RPC is blocked, and pingbacks are off. Jetpack, and apps that use an application password, still work.', 'securelite-security' ) );
+	}
+
+	/**
+	 * Comment spam: show the real comment shield what bots send, in memory.
+	 * Nothing is posted and nothing is written.
+	 *
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function comment_check( $label ) {
+		if ( empty( securelite_setting( 'comment_shield', 1 ) ) ) {
+			return $this->result( 'comment_spam', $label, 'not_enabled', __( 'Spam comment blocking is off — enable it in Settings.', 'securelite-security' ) );
+		}
+		if ( ! self::find_callback( 'plugins_loaded', 'SecureLite\\Comment_Shield', 'check_submission' ) || ! self::find_callback( 'comment_form_field_comment', 'SecureLite\\Comment_Shield', 'shield_field' ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'The comment shield is switched on but is not attached to your comment form — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+		}
+
+		$seen  = (int) get_option( Comment_Shield::SEEN_OPTION, 0 );
+		$limit = (int) securelite_setting( 'comment_limit', Comment_Shield::DEFAULT_LIMIT );
+		$now   = time();
+		$field = Comment_Shield::field_name();
+		$spam  = 'Cheap pills online https://example.invalid/';
+
+		// The per-address limit applies on every site.
+		if ( 'refuse:limit' !== Comment_Shield::decide( array( $field => 'hi', Comment_Shield::MARKER => '1' ), $seen, $now, $limit, $limit, false ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A flood of comments from one address would not be stopped.', 'securelite-security' ) );
+		}
+
+		if ( ! $seen ) {
+			return $this->result( 'comment_spam', $label, 'passed', __( 'Floods of comments from one visitor are refused. Your comment form has not been shown yet (comments may be closed, which stops bots too); the full check starts the first time it is.', 'securelite-security' ) );
+		}
+
+		$direct = Comment_Shield::decide( array( 'comment' => $spam, 'author' => 'bot' ), $seen, $now, 0, $limit, false, 0, false );
+		$decoy  = Comment_Shield::decide( array( $field => $spam, 'comment' => $spam, Comment_Shield::MARKER => '1' ), $seen, $now, 0, $limit, false );
+		$human  = Comment_Shield::decide( array( $field => 'Thank you, this helped.', 'comment' => '', Comment_Shield::MARKER => '1' ), $seen, $now, 0, $limit, false );
+
+		if ( 'allow' !== $human ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A normal comment from your form would not get through. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( 0 !== strpos( $decoy, 'refuse:' ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot filling in the hidden box would not be stopped.', 'securelite-security' ) );
+		}
+		if ( 0 !== strpos( $direct, 'refuse:' ) ) {
+			return $this->result( 'comment_spam', $label, 'failed', __( 'A bot posting straight to WordPress, without your form, would not be stopped.', 'securelite-security' ) );
+		}
+		if ( $now - $seen < Comment_Shield::GRACE ) {
+			return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. In this first week, a few comments sent from copies of your pages saved before SecureLite (by a cache) may wait for your approval instead; none are published without you.', 'securelite-security' ) );
+		}
+		return $this->result( 'comment_spam', $label, 'passed', __( 'Spam bots are refused, and so are floods of comments from one visitor. A normal comment gets through.', 'securelite-security' ) );
+	}
+
+	/**
+	 * Smart protection, run inside this request: a login sent to wp-login.php
+	 * without a browser's proof must stop at the check page before WordPress
+	 * looks at the password, and a login with a real proof must get through.
+	 * Runs as a reserved test address with no cookies set and nothing logged;
+	 * the real request, cookies and address are put back afterwards.
+	 *
+	 * @param string $token Run token.
+	 * @param string $label Label.
+	 * @return array Result row.
+	 */
+	private function smart_check( $token, $label ) {
+		if ( ! Smart::enabled() ) {
+			return $this->result( 'smart', $label, 'not_enabled', __( 'Smart protection is off — enable it in Settings.', 'securelite-security' ) );
+		}
+		if ( false === has_filter( 'login_init', array( 'SecureLite\\Smart', 'check_login' ) ) ) {
+			return $this->result( 'smart', $label, 'failed', __( 'Smart protection is switched on but is not attached to your login page — something removed it. Tell SecureLite support.', 'securelite-security' ) );
+		}
+
+		$method  = isset( $_SERVER['REQUEST_METHOD'] ) ? $_SERVER['REQUEST_METHOD'] : null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- saved and put back unchanged.
+		$cookies = $_COOKIE;
+		$stopped = array();
+		$run     = function ( $proof ) use ( &$stopped ) {
+			unset( $_COOKIE[ Smart::PASS_COOKIE ], $_COOKIE[ Smart::PROOF_COOKIE ] );
+			if ( null !== $proof ) {
+				$_COOKIE[ Smart::PROOF_COOKIE ] = $proof;
+			}
+			Smart::reset();
+			$before = count( $stopped );
+			Smart::check_login();
+			return count( $stopped ) > $before;
+		};
+
+		securelite_simulated_ip( self::inprocess_ip( $token ) );
+		Smart::$dry      = true;
+		Smart::$on_check = function ( $why ) use ( &$stopped ) {
+			$stopped[] = $why;
+		};
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		try {
+			$bot     = $run( null );
+			$forged  = $run( Smart::challenge() . ':1' );
+			$browser = $run( Smart::solve( Smart::challenge() ) );
+		} finally {
+			Smart::$on_check = null;
+			Smart::$dry      = false;
+			Smart::reset();
+			$_COOKIE = $cookies;
+			if ( null === $method ) {
+				unset( $_SERVER['REQUEST_METHOD'] );
+			} else {
+				$_SERVER['REQUEST_METHOD'] = $method;
+			}
+			securelite_simulated_ip( null );
+		}
+
+		if ( ! $bot ) {
+			return $this->result( 'smart', $label, 'failed', __( 'A login sent without a browser was not stopped. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( ! $forged ) {
+			return $this->result( 'smart', $label, 'failed', __( 'A login with a made-up browser check got through. Tell SecureLite support.', 'securelite-security' ) );
+		}
+		if ( $browser ) {
+			return $this->result( 'smart', $label, 'failed', __( 'A real browser\'s login was stopped. Turn off Smart protection in Settings and tell SecureLite support.', 'securelite-security' ) );
+		}
+		return $this->result( 'smart', $label, 'passed', __( 'A password bot sending logins straight to WordPress, without a browser, was stopped before your password was checked, and so was one with a made-up check. A real browser\'s login went through. Spam comments and traffic floods meet the same check.', 'securelite-security' ) );
 	}
 
 	/**

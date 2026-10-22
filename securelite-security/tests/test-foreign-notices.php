@@ -15,6 +15,10 @@ namespace {
 	@mkdir( $root . '/wp-includes', 0777, true );
 	@mkdir( $root . '/wp-content/plugins/promo', 0777, true );
 	file_put_contents( $root . '/wp-admin/includes/update.php', '<?php function update_nag() { echo "core"; }' );
+	// Admin::kept_notice_roots() finds core's folders from where core's own
+	// functions are defined, so the fake core defines them in fake core files.
+	file_put_contents( $root . '/wp-admin/includes/screen.php', '<?php function get_current_screen() { return (object) array( "id" => $GLOBALS["screen_id"] ); }' );
+	file_put_contents( $root . '/wp-includes/functions.php', '<?php function wp_normalize_path( $p ) { return str_replace( "\\\\", "/", $p ); } function trailingslashit( $s ) { return rtrim( (string) $s, "/\\\\" ) . "/"; }' );
 	file_put_contents(
 		$root . '/wp-content/plugins/promo/promo.php',
 		'<?php
@@ -48,12 +52,12 @@ namespace {
 		}
 		return false;
 	}
-	function get_current_screen() { return (object) array( 'id' => $GLOBALS['screen_id'] ); }
-	function wp_normalize_path( $p ) { return str_replace( '\\', '/', $p ); }
 	function add_filter() {}
 	function __( $s ) { return $s; }
 
 	require $root . '/wp-admin/includes/update.php';
+	require $root . '/wp-admin/includes/screen.php';
+	require $root . '/wp-includes/functions.php';
 	require $root . '/wp-content/plugins/promo/promo.php';
 	require SECURELITE_DIR . 'includes/class-admin.php';
 
@@ -137,7 +141,7 @@ namespace {
 	$hr = strpos( $html, 'wp-header-end' );
 	ok( false !== $hr && $hr > strpos( $html, 'sl-topbar' ), 'wp-header-end follows the topbar' );
 
-	array_map( 'unlink', array( $root . '/wp-admin/includes/update.php', $root . '/wp-content/plugins/promo/promo.php' ) );
+	array_map( 'unlink', array( $root . '/wp-admin/includes/update.php', $root . '/wp-admin/includes/screen.php', $root . '/wp-includes/functions.php', $root . '/wp-content/plugins/promo/promo.php' ) );
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );
 }

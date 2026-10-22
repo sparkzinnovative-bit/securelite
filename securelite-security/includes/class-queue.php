@@ -52,6 +52,17 @@ class Queue {
 			return;
 		}
 
+		// Daily totals for "What SecureLite stopped". Kept apart from the log,
+		// which is capped and trims its oldest rows.
+		if ( in_array( $type, Stats::FROM_LOG, true ) ) {
+			Stats::bump( $type );
+		}
+		// Smart protection: an address just blocked by the firewall or login
+		// protection gets less room until it proves it is a browser.
+		if ( in_array( $type, array( 'firewall_blocked', 'login_blocked', 'ip_locked', 'xmlrpc_blocked', 'user_enum_blocked' ), true ) && class_exists( __NAMESPACE__ . '\\Smart' ) ) {
+			Smart::mark_blocked( securelite_client_ip() );
+		}
+
 		// Trim the oldest rows if we're over the cap (cheap backpressure).
 		$count = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', self::table() ) );
 		if ( $count >= self::MAX_ROWS ) {

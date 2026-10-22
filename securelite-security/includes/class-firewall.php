@@ -133,7 +133,7 @@ class Firewall {
 			return;
 		}
 
-		$blocking = ( 'block' === securelite_setting( 'firewall_mode', 'monitor' ) );
+		$blocking = ( 'block' === securelite_setting( 'firewall_mode', 'block' ) );
 
 		// Our own Security Verification probes: keep the block/allow behavior
 		// identical (honest results) but don't pollute the log with self-tests.
@@ -272,7 +272,7 @@ class Firewall {
 		if ( ! $hit ) {
 			return array( 'action' => 'allow', 'hit' => false );
 		}
-		$blocking = ( 'block' === securelite_setting( 'firewall_mode', 'monitor' ) );
+		$blocking = ( 'block' === securelite_setting( 'firewall_mode', 'block' ) );
 		return array( 'action' => $blocking ? 'block' : 'log', 'hit' => $hit );
 	}
 

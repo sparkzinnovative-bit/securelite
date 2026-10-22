@@ -26,6 +26,15 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 	<form method="post" action="options.php">
 		<?php settings_fields( 'securelite_settings_group' ); ?>
 
+		<h2 class="title"><?php esc_html_e( 'Bot protection', 'securelite-security' ); ?></h2>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Smart protection', 'securelite-security' ); ?></th>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[smart_protection]" value="1" <?php checked( $g( 'smart_protection', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Smart protection (recommended)', 'securelite-security' ); ?></span></label>
+				<p class="description"><?php esc_html_e( 'Stops spam bots, password-guessing bots and traffic floods without punishing real visitors. When SecureLite is not sure a visitor is a person, it checks their browser instead of refusing them: a real browser passes in a moment, usually without the person noticing; a bot is stopped before WordPress does any work. No puzzles, no outside service.', 'securelite-security' ); ?></p></td>
+			</tr>
+		</table>
+
 		<h2 class="title"><?php esc_html_e( 'General', 'securelite-security' ); ?></h2>
 		<table class="form-table" role="presentation">
 			<tr>
@@ -39,7 +48,8 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Cloudflare', 'securelite-security' ); ?></th>
-				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[proxy_cloudflare]" value="1" <?php checked( $g( 'proxy_cloudflare', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Trust Cloudflare’s published edge addresses', 'securelite-security' ); ?></span></label></td>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[proxy_cloudflare]" value="1" <?php checked( $g( 'proxy_cloudflare', 0 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Trust Cloudflare’s published edge addresses', 'securelite-security' ); ?></span></label>
+				<p class="description"><?php esc_html_e( 'Cloudflare is now recognised automatically, with or without these switches. They matter only if something else sits between Cloudflare and your site.', 'securelite-security' ); ?></p></td>
 			</tr>
 			<tr>
 				<th scope="row"><label for="sl_proxies"><?php esc_html_e( 'Trusted proxies', 'securelite-security' ); ?></label></th>
@@ -60,8 +70,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 					</p>
 					<?php if ( $g( 'behind_proxy', 0 ) && $sl_diag['forwarded'] && ! $sl_diag['remote_trusted'] ) : ?>
 						<p class="description"><strong><?php esc_html_e( 'A forwarded IP header arrived, but the connection did not come from a trusted proxy, so it was ignored. If you use Cloudflare, turn on the preset above; otherwise add your proxy’s address.', 'securelite-security' ); ?></strong></p>
-					<?php elseif ( ! $g( 'behind_proxy', 0 ) && securelite_ip_in_list( $sl_diag['remote'], securelite_cloudflare_ranges() ) ) : ?>
-						<p class="description"><strong><?php esc_html_e( 'This request came through Cloudflare, but proxy mode is off — every visitor currently looks like a Cloudflare address. Turn on “Behind a proxy/CDN” and the Cloudflare preset.', 'securelite-security' ); ?></strong></p>
+					<?php elseif ( 'CF-Connecting-IP' === $sl_diag['source'] ) : ?>
+						<p class="description"><?php esc_html_e( 'This request came through Cloudflare. SecureLite recognised it and is using your real address.', 'securelite-security' ); ?></p>
+					<?php elseif ( securelite_ip_is_shared() ) : ?>
+						<p class="description"><strong><?php esc_html_e( 'This request came through a proxy or load balancer that SecureLite cannot see past, so every visitor looks the same. Rate limiting and the hourly comment limit are paused until you turn on “Behind a proxy/CDN” above.', 'securelite-security' ); ?></strong></p>
 					<?php endif; ?>
 				</td>
 			</tr>
@@ -259,8 +271,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		<h2 class="title"><?php esc_html_e( 'Hardening', 'securelite-security' ); ?></h2>
 		<table class="form-table" role="presentation">
 			<tr>
-				<th scope="row"><?php esc_html_e( 'Block XML-RPC', 'securelite-security' ); ?></th>
-				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Disable XML-RPC (recommended unless you use the app/Jetpack)', 'securelite-security' ); ?></span></label></td>
+				<th scope="row"><?php esc_html_e( 'XML-RPC protection', 'securelite-security' ); ?></th>
+				<td><label class="sl-toggle"><input type="checkbox" name="securelite_settings[block_xmlrpc]" value="1" <?php checked( $g( 'block_xmlrpc', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Stop password guessing through XML-RPC', 'securelite-security' ); ?></span></label>
+					<p class="description"><?php esc_html_e( 'XML-RPC is an older way for apps to connect to WordPress, and bots use it to guess passwords. With this on, your normal password does not work there, so bots get nowhere. Jetpack, and apps that connect with an application password, keep working. If a tool asks for your password to connect, give it an application password instead (Users > Profile > Application Passwords).', 'securelite-security' ); ?></p>
+				</td>
 			</tr>
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Block user enumeration', 'securelite-security' ); ?></th>
@@ -307,7 +321,7 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 		</table>
 
 		<h2 class="title"><?php esc_html_e( 'Firewall (request filtering)', 'securelite-security' ); ?></h2>
-		<p class="description"><?php esc_html_e( 'Inspects incoming requests for SQL injection, XSS, directory traversal, and known scanner tools. Defense-in-depth in front of vulnerable third-party plugins/themes — not a replacement for secure code. Logged-in administrators are never filtered.', 'securelite-security' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Checks every visit for common hacking attempts and blocks them before they reach your site. It is an extra layer of protection, not a replacement for keeping plugins and themes up to date. Administrators are never blocked.', 'securelite-security' ); ?></p>
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Enable firewall', 'securelite-security' ); ?></th>
@@ -316,9 +330,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Mode', 'securelite-security' ); ?></th>
 				<td>
-					<?php $mode = ( 'block' === $g( 'firewall_mode', 'monitor' ) ) ? 'block' : 'monitor'; ?>
-					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[firewall_mode]" value="monitor" <?php checked( $mode, 'monitor' ); ?> /> <?php esc_html_e( 'Monitor — log matches only (recommended first; watch the dashboard for false positives)', 'securelite-security' ); ?></label>
-					<label style="display:block;"><input type="radio" name="securelite_settings[firewall_mode]" value="block" <?php checked( $mode, 'block' ); ?> /> <?php esc_html_e( 'Block — reject matching requests with 403 (enable once monitor logs look clean)', 'securelite-security' ); ?></label>
+					<?php $mode = ( 'monitor' === $g( 'firewall_mode', 'block' ) ) ? 'monitor' : 'block'; ?>
+					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[firewall_mode]" value="block" <?php checked( $mode, 'block' ); ?> /> <?php esc_html_e( 'Block attacks (recommended)', 'securelite-security' ); ?></label>
+					<label style="display:block;"><input type="radio" name="securelite_settings[firewall_mode]" value="monitor" <?php checked( $mode, 'monitor' ); ?> /> <?php esc_html_e( 'Watch only: record attacks but let them through. Use this only while you check something you think was blocked by mistake.', 'securelite-security' ); ?></label>
+					<p class="description"><?php esc_html_e( 'Administrators are never blocked, and your editors and authors can save their posts normally.', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
 		</table>
@@ -347,10 +362,46 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 					<p class="description"><?php esc_html_e( 'On a quiet day no summary is sent — an email that says nothing happened is how people learn to ignore the sender. Immediate alerts are limited to one per hour and only fire for a finding that is new.', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Status', 'securelite-security' ); ?></th>
+				<td>
+					<?php
+					$sl_notify_status = ( new Notifier() )->status_lines(
+						function ( $t ) {
+							return wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $t );
+						}
+					);
+					?>
+					<ul style="margin:0;">
+						<?php foreach ( $sl_notify_status as $sl_line ) : ?>
+							<li><?php echo esc_html( $sl_line ); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				</td>
+			</tr>
+		</table>
+
+		<h2 class="title"><?php esc_html_e( 'Comment spam', 'securelite-security' ); ?></h2>
+		<p class="description"><?php esc_html_e( 'Stops bots from flooding your site with spam comments. Nothing is sent to any outside service.', 'securelite-security' ); ?></p>
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><?php esc_html_e( 'Spam comments', 'securelite-security' ); ?></th>
+				<td>
+					<label class="sl-toggle"><input type="checkbox" name="securelite_settings[comment_shield]" value="1" <?php checked( $g( 'comment_shield', 1 ), 1 ); ?> /><span class="sl-toggle-track" aria-hidden="true"></span><span class="sl-toggle-text"><?php esc_html_e( 'Block spam comments from bots', 'securelite-security' ); ?></span></label>
+					<p class="description"><?php esc_html_e( 'Real visitors see no change, and logged-in users are never checked. In the first week, a few comments may wait for your approval instead of appearing straight away. Nothing is lost.', 'securelite-security' ); ?></p>
+				</td>
+			</tr>
+			<tr>
+				<th scope="row"><label for="sl_climit"><?php esc_html_e( 'Comments per hour', 'securelite-security' ); ?></label></th>
+				<td>
+					<input id="sl_climit" type="number" min="1" max="100" class="small-text" name="securelite_settings[comment_limit]" value="<?php echo esc_attr( (int) $g( 'comment_limit', 5 ) ); ?>" />
+					<span class="description"><?php esc_html_e( 'from one visitor. A real person rarely posts more than one or two; a spam bot posts hundreds.', 'securelite-security' ); ?></span>
+				</td>
+			</tr>
 		</table>
 
 		<h2 class="title"><?php esc_html_e( 'Rate limiting &amp; performance', 'securelite-security' ); ?></h2>
-		<p class="description"><?php esc_html_e( 'Throttles abusive clients early (before the page renders) to cut CPU load from floods and aggressive bots. Logged-in users are never limited. Note: a PHP plugin cannot stop a true volumetric DDoS — pair this with Cloudflare or server-level rate limiting for large attacks.', 'securelite-security' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Stops a single visitor from flooding your site with requests, so one bot cannot slow it down for everyone. It cannot stop a very large attack coming from thousands of addresses at once; for that, use Cloudflare or ask your host.', 'securelite-security' ); ?></p>
 		<table class="form-table" role="presentation">
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Enable rate limiting', 'securelite-security' ); ?></th>
@@ -359,10 +410,10 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><?php esc_html_e( 'Mode', 'securelite-security' ); ?></th>
 				<td>
-					<?php $rmode = ( 'block' === $g( 'rate_mode', 'monitor' ) ) ? 'block' : 'monitor'; ?>
-					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[rate_mode]" value="monitor" <?php checked( $rmode, 'monitor' ); ?> /> <?php esc_html_e( 'Monitor — log what would be limited, do not block (recommended to start)', 'securelite-security' ); ?></label>
-					<label style="display:block;"><input type="radio" name="securelite_settings[rate_mode]" value="block" <?php checked( $rmode, 'block' ); ?> /> <?php esc_html_e( 'Block — refuse requests over the limit (gives CPU relief)', 'securelite-security' ); ?></label>
-					<p class="description"><?php esc_html_e( 'Run in Monitor for a few days and check the dashboard first. A per-IP cap also counts everyone sharing one address — an office, a school, a mobile network — so the log tells you whether the limit fits your traffic before it starts turning people away.', 'securelite-security' ); ?></p>
+					<?php $rmode = ( 'monitor' === $g( 'rate_mode', 'block' ) ) ? 'monitor' : 'block'; ?>
+					<label style="display:block;margin-bottom:4px;"><input type="radio" name="securelite_settings[rate_mode]" value="block" <?php checked( $rmode, 'block' ); ?> /> <?php esc_html_e( 'Block visitors who go over the limit (recommended)', 'securelite-security' ); ?></label>
+					<label style="display:block;"><input type="radio" name="securelite_settings[rate_mode]" value="monitor" <?php checked( $rmode, 'monitor' ); ?> /> <?php esc_html_e( 'Watch only: record who goes over the limit but let them through', 'securelite-security' ); ?></label>
+					<p class="description"><?php esc_html_e( 'Logged-in users are never limited, and Google and Bing are checked and let through. The limit is far above what a person browsing can reach. If many people share one internet connection, such as a large office, raise the limit instead of switching to watch only.', 'securelite-security' ); ?></p>
 				</td>
 			</tr>
 			<tr>

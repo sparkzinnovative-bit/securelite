@@ -66,7 +66,7 @@ class Posture {
 
 		// 4. XML-RPC reachable (and not blocked by us).
 		if ( ! securelite_setting( 'block_xmlrpc' ) ) {
-			$findings[] = $this->finding( 'xmlrpc', 1, __( 'XML-RPC is enabled and can be abused for amplification attacks.', 'securelite-security' ), __( 'Enable XML-RPC blocking in SecureLite settings.', 'securelite-security' ) );
+			$findings[] = $this->finding( 'xmlrpc', 1, __( 'XML-RPC accepts account passwords and pingbacks, which bots use to guess passwords and to attack other sites.', 'securelite-security' ), __( 'Turn on XML-RPC protection in SecureLite settings.', 'securelite-security' ) );
 		}
 
 		// 5. Not served over HTTPS (skipped on local/dev hosts, where http is normal).
@@ -181,13 +181,13 @@ class Posture {
 				__( 'In Settings → General, turn on the Cloudflare preset if you use Cloudflare, or add your proxy or load balancer address to Trusted proxies.', 'securelite-security' )
 			);
 		}
-		$cf_off = (string) get_transient( 'securelite_proxy_cf_off' );
-		if ( '' !== $cf_off && ! securelite_setting( 'behind_proxy' ) ) {
+		$hidden = (string) get_transient( 'securelite_proxy_unknown' );
+		if ( '' !== $hidden && ! securelite_setting( 'behind_proxy' ) ) {
 			$findings[] = $this->finding(
-				'proxy_cloudflare_off',
+				'proxy_unknown',
 				2,
-				__( 'Your site is behind Cloudflare, but proxy mode is off. Every visitor appears as a Cloudflare address, so one attacker could get everyone locked out.', 'securelite-security' ),
-				__( 'In Settings → General, turn on "Behind a proxy/CDN" and the Cloudflare preset.', 'securelite-security' )
+				__( 'Visitors reach your site through a proxy or load balancer, so SecureLite cannot see their real addresses. Until it can, rate limiting and the hourly comment limit are paused (they would add up everyone\'s visits), and a login lockout would lock out everyone.', 'securelite-security' ),
+				__( 'In Settings → General, turn on "Behind a proxy/CDN".', 'securelite-security' )
 			);
 		}
 
@@ -244,11 +244,14 @@ class Posture {
 		// not come from a trusted proxy — the header is being ignored, so every
 		// visitor behind that proxy shares one address for lockouts.
 		$untrusted = ( $on && $diag['forwarded'] && ! $diag['remote_trusted'] ) ? $diag['remote'] : '';
-		// The connection comes from Cloudflare but proxy mode is off — every
-		// visitor appears as a Cloudflare edge address.
-		$cf_off = ( ! $on && securelite_ip_in_list( $diag['remote'], securelite_cloudflare_ranges() ) ) ? $diag['remote'] : '';
+		// A host's own proxy (private address) with proxy mode off: every
+		// visitor shares its address. (Cloudflare is recognised automatically.)
+		$hidden = securelite_ip_is_shared() ? $diag['remote'] : '';
+		if ( false !== get_transient( 'securelite_proxy_cf_off' ) ) {
+			delete_transient( 'securelite_proxy_cf_off' );
+		}
 
-		foreach ( array( 'securelite_proxy_untrusted' => $untrusted, 'securelite_proxy_cf_off' => $cf_off ) as $key => $value ) {
+		foreach ( array( 'securelite_proxy_untrusted' => $untrusted, 'securelite_proxy_unknown' => $hidden ) as $key => $value ) {
 			$stored = (string) get_transient( $key );
 			if ( '' === $value && '' !== $stored ) {
 				delete_transient( $key );
