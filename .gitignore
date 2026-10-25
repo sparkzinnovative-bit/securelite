@@ -23,3 +23,6 @@ wp-config.php
 # Local build output, snapshots and patches. Release zips live here; none of it
 # belongs in history. Built by securelite-security/build.php.
 securelite-security/dist/
+
+# Project docs (specs, strategy, release notes). Kept on disk only, never in git.
+docs/
