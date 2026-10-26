@@ -29,12 +29,22 @@ namespace {
 	$GLOBALS['hooks']     = array();
 	class WP_Error { private $m; public function __construct( $c = '', $m = '' ) { $this->m = $m; } public function get_error_message() { return $this->m; } }
 	function is_wp_error( $t ) { return $t instanceof WP_Error; }
-	function wp_mail( $to, $subject, $body ) {
+	// HTML mail: WordPress passes the Content-Type header through and runs
+	// phpmailer_init, where SecureLite puts the plain-text twin in AltBody. The
+	// stub does the same, and records the text part as 'body' so every check
+	// written against the plain-text email still reads the plain text.
+	function wp_mail( $to, $subject, $body, $headers = array() ) {
 		if ( '' !== $GLOBALS['mail_fail'] ) {
 			foreach ( (array) ( $GLOBALS['hooks']['wp_mail_failed'] ?? array() ) as $cb ) { $cb( new WP_Error( 'wp_mail_failed', $GLOBALS['mail_fail'] ) ); }
 			return false;
 		}
-		$GLOBALS['sent'][] = compact( 'to', 'subject', 'body' );
+		$is_html = false !== stripos( implode( "\n", (array) $headers ), 'text/html' );
+		$mailer  = new stdClass();
+		$mailer->AltBody = '';
+		foreach ( (array) ( $GLOBALS['hooks']['phpmailer_init'] ?? array() ) as $cb ) { $cb( $mailer ); }
+		$html = $is_html ? $body : '';
+		$body = $is_html ? $mailer->AltBody : $body;
+		$GLOBALS['sent'][] = compact( 'to', 'subject', 'body', 'html' );
 		return true;
 	}
 	function wp_next_scheduled( $h ) { return $GLOBALS['next'][ $h ] ?? false; }
@@ -44,7 +54,7 @@ namespace {
 	function number_format_i18n( $n ) { return number_format( $n ); }
 	function __( $s, $d = null ) { return $s; }
 	function _n( $a, $b, $n, $d = null ) { return 1 === $n ? $a : $b; }
-	function add_action( $tag, $cb = null ) { if ( 'wp_mail_failed' === $tag ) { $GLOBALS['hooks'][ $tag ][] = $cb; } }
+	function add_action( $tag, $cb = null ) { if ( in_array( $tag, array( 'wp_mail_failed', 'phpmailer_init' ), true ) ) { $GLOBALS['hooks'][ $tag ][] = $cb; } }
 	function remove_action( $tag, $cb = null ) { $GLOBALS['hooks'][ $tag ] = array_values( array_filter( (array) ( $GLOBALS['hooks'][ $tag ] ?? array() ), function ( $x ) use ( $cb ) { return $x !== $cb; } ) ); }
 	function sanitize_key( $v ) { return strtolower( preg_replace( '/[^a-z0-9_\-]/i', '', (string) $v ) ); }
 }
@@ -58,10 +68,12 @@ namespace SecureLite {
 	class Queue {
 		public static function counts_since( $h = 24 ) { return $GLOBALS['counts']; }
 		public static function distinct_ips( $t, $h = 24 ) { return isset( $GLOBALS['ips'][ $t ] ) ? $GLOBALS['ips'][ $t ] : 0; }
+		public static function distinct_ips_in( array $t, $h = 24 ) { return $GLOBALS['sources'] ?? 0; }
 	}
 }
 
 namespace {
+	require __DIR__ . '/../includes/class-email-layout.php';
 	require __DIR__ . '/../includes/class-notifier.php';
 
 	$pass = 0; $fail = 0;
@@ -79,8 +91,11 @@ namespace {
 		$GLOBALS['mail_fail'] = '';
 		$GLOBALS['hooks'] = array();
 		$GLOBALS['next'] = array();
+		$GLOBALS['sources'] = 0;
 	}
 	function last_body() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['body'] : ''; }
+	function last_html() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['html'] : ''; }
+	function last_subject() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['subject'] : ''; }
 	function sent_count() { return count( $GLOBALS['sent'] ); }
 
 	$n = new SecureLite\Notifier();
@@ -215,7 +230,7 @@ namespace {
 	$n->send_digest();
 	$f = $GLOBALS['state']['mail_last_failure'] ?? null;
 	ok( 'failed' === ( $GLOBALS['state']['digest_last_run']['result'] ?? '' ), 'a summary the mailer refused records "failed"' );
-	ok( is_array( $f ) && 'SMTP Error: Could not authenticate.' === $f['error'] && 'Daily security summary' === $f['what'], 'the mailer\'s own error is kept, with what was being sent' );
+	ok( is_array( $f ) && 'SMTP Error: Could not authenticate.' === $f['error'] && 'All clear, 12 harmful requests stopped' === $f['what'], 'the mailer\'s own error is kept, with what was being sent' );
 	$st = implode( ' | ', $n->status_lines( $fmt ) );
 	ok( false !== strpos( $st, 'The last email failed' ) && false !== strpos( $st, 'Could not authenticate' ), 'status shows the failure and its reason' );
 	ok( array() === ( $GLOBALS['hooks']['wp_mail_failed'] ?? array() ), 'the error listener is removed after each send (nothing left hooked)' );
@@ -239,6 +254,95 @@ namespace {
 	ok( false !== strpos( implode( ' ', $n->status_lines( $fmt ) ), 'set up again' ), 'a recent self-repair of the schedule is reported' );
 	$GLOBALS['opts']['notify_mode'] = 'critical';
 	ok( false !== strpos( implode( ' ', $n->status_lines( $fmt ) ), 'Daily summary: off' ), 'alerts-only mode says the summary is off by choice' );
+
+	echo "\nBranded HTML summary (0.2.24)\n";
+	reset_all();
+	$GLOBALS['counts']  = array( 'firewall_blocked' => 94, 'login_blocked' => 286, 'ip_locked' => 6 );
+	$GLOBALS['ips']     = array( 'firewall_blocked' => 21, 'login_blocked' => 30 );
+	$GLOBALS['sources'] = 47;
+	$GLOBALS['state']['malware_scanned_at'] = time() - 3600;
+	$n->send_digest();
+	$h = last_html();
+	$t = last_body();
+	ok( '' !== $h && false !== strpos( $h, '<table' ), 'the summary is sent as HTML' );
+	ok( false !== strpos( $t, 'No action is needed' ) && false === strpos( $t, '<' ), 'a complete plain-text twin goes with it' );
+	ok( false !== strpos( $h, 'assets/email/logo.png' ), 'the logo is in the header' );
+	ok( false !== strpos( $h, 'All clear on Example Clinic' ) && false !== strpos( $h, '#EAF3DE' ), 'a normal day gets the green all-clear band' );
+	ok( false !== strpos( $h, '>386<' ), 'the hero shows the total stopped (logins + firewall + lockouts)' );
+	ok( false !== strpos( $h, 'harmful requests from 47 sources' ), 'the hero gives one sources number' );
+	ok( false !== strpos( $h, 'text-align:center' ), 'the hero is centred' );
+	ok( false !== strpos( $h, 'email/wall.png' ) && false !== strpos( $h, 'email/lock.png' ) && false !== strpos( $h, 'email/ban.png' ), 'each row has its own icon' );
+	ok( false !== strpos( $h, 'Malware scan' ) && false !== strpos( $h, 'Clean' ), 'a recent clean scan is shown as Clean' );
+	ok( 0 === preg_match( '/\b\d{1,3}(\.\d{1,3}){3}\b/', $h ), 'the HTML contains NO IP addresses either' );
+	ok( false !== strpos( last_subject(), 'All clear, 386 harmful requests stopped' ), 'the subject says how the day went' );
+	ok( false !== strpos( $h, 'Change or turn off these emails' ), 'the HTML says how to make it stop' );
+	ok( false === strpos( $h, 'on the day before' ), 'no trend on the first summary — nothing to compare with' );
+	ok( 386 === $GLOBALS['state']['digest_last_stopped'], 'the total is kept for tomorrow\'s comparison' );
+	ok( array() === ( $GLOBALS['hooks']['phpmailer_init'] ?? array() ), 'the text-twin hook is removed after the send' );
+
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 412 );
+	$GLOBALS['state']['digest_last_stopped'] = 300;
+	$n->send_digest();
+	ok( false !== strpos( last_html(), 'Up 37% on the day before' ), 'the trend is shown against the day before' );
+	ok( false !== strpos( last_body(), 'Up 37% on the day before' ), 'and in the text part' );
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 206 );
+	$n->send_digest();
+	ok( false !== strpos( last_html(), 'Down 50% on the day before' ), 'a drop is shown as down' );
+
+	reset_all();
+	$GLOBALS['state']['digest_last_stopped'] = 300;
+	$n->send_digest();
+	ok( 0 === $GLOBALS['state']['digest_last_stopped'], 'a quiet day resets the comparison to zero' );
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 50 );
+	$n->send_digest();
+	ok( false === strpos( last_html(), 'on the day before' ), 'after a quiet day there is no percentage at all' );
+
+	echo "\nBad days are not all clear\n";
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 25 );
+	$GLOBALS['state']['malware_findings'] = array( array( 'severity' => 2, 'path' => 'wp-content/uploads/x.php' ) );
+	$n->send_digest();
+	$h = last_html();
+	ok( false !== strpos( $h, 'Suspicious code found in 1 file' ) && false !== strpos( $h, '#FCEBEB' ), 'malware turns the band red' );
+	ok( false !== strpos( $h, 'Review the finding' ) && false !== strpos( $h, 'email/file-alert.png' ), 'the button and the malware row change with it' );
+	ok( false === strpos( $h, 'All clear' ), 'a day with malware is never called all clear' );
+	ok( false !== strpos( last_subject(), 'Action needed' ), 'the subject says action is needed' );
+	ok( 0 === strpos( last_body(), 'Suspicious code found' ), 'the text part leads with it too' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_alert' => 9 );
+	$n->send_digest();
+	ok( false !== strpos( last_html(), 'Something needs a look' ) && false !== strpos( last_html(), '#FAEEDA' ), 'requests only logged in watch-only mode turn the band amber' );
+	ok( false === strpos( last_html(), 'In the last 24 hours SecureLite stopped' ), 'nothing stopped means no "stopped" number' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 5 );
+	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-config.php', 'change' => 'modified' ) );
+	$n->send_digest();
+	ok( false !== strpos( last_html(), '1 watched file changed' ), 'a changed watched file turns the band amber and says so' );
+
+	echo "\nIcons\n";
+	ok( 'shield' === SecureLite\Email_Layout::icon( 'something-new' ), 'a row with an unknown icon falls back to the shield' );
+	$ref = new ReflectionMethod( 'SecureLite\\Notifier', 'icons' );
+	$ref->setAccessible( true );
+	$missing = array();
+	foreach ( array_merge( array_values( $ref->invoke( $n ) ), array( 'logo', 'shield', 'file-search', 'file-alert', 'file-diff', 'chart-line', 'band-green', 'band-amber', 'band-red' ) ) as $ic ) {
+		if ( ! is_readable( __DIR__ . '/../assets/email/' . $ic . '.png' ) ) { $missing[] = $ic; }
+	}
+	ok( array() === $missing, 'every icon the emails use ships in assets/email (' . ( $missing ? implode( ', ', $missing ) : 'all present' ) . ')' );
+	$ref2 = new ReflectionMethod( 'SecureLite\\Notifier', 'labels' );
+	$ref2->setAccessible( true );
+	ok( array() === array_diff( array_keys( $ref2->invoke( $n ) ), array_keys( $ref->invoke( $n ) ) ), 'every row type in the summary has an icon of its own' );
+
+	echo "\nAlerts and the test email are branded too\n";
+	reset_all();
+	$GLOBALS['state']['malware_findings'] = array( array( 'severity' => 2, 'path' => 'wp-content/uploads/shell.php' ) );
+	$n->check_critical();
+	ok( false !== strpos( last_html(), 'shell.php' ) && false !== strpos( last_html(), '#FCEBEB' ), 'the malware alert is red and names the file' );
+	ok( false !== strpos( last_body(), 'shell.php' ), 'the alert still has its plain-text part' );
+	reset_all();
+	$n->send_test();
+	ok( false !== strpos( last_html(), 'Your site can send its security emails' ) && false !== strpos( last_html(), 'logo.png' ), 'the test email shows the real design' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

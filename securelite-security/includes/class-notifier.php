@@ -86,11 +86,16 @@ class Notifier {
 	/**
 	 * Send, with the site name in the subject so it survives a busy inbox.
 	 *
+	 * With $html, the email goes out as HTML with the plain text as its
+	 * alternative part, so a text-only client, a screen reader or a spam filter
+	 * still gets the whole message. Without it, plain text as before.
+	 *
 	 * @param string $subject Subject, without the site prefix.
 	 * @param string $body    Plain-text body.
+	 * @param string $html    Optional HTML version of the same message.
 	 * @return bool
 	 */
-	private function send( $subject, $body ) {
+	private function send( $subject, $body, $html = '' ) {
 		$this->last_error = '';
 		$to               = $this->recipient();
 		if ( '' === $to ) {
@@ -108,13 +113,42 @@ class Notifier {
 				$error = $wp_error->get_error_message();
 			}
 		};
+		$text = $body . "\n\n" . $this->footer();
+
+		// The text twin rides on PHPMailer's AltBody. The hook is added for this
+		// one message and removed straight after, so no other plugin's mail is
+		// touched, and it is cleared again in case the mailer object is reused.
+		$alt = function ( $mailer ) use ( $text ) {
+			if ( is_object( $mailer ) ) {
+				$mailer->AltBody = $text; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+			}
+		};
+		$headers = array();
+		if ( '' !== $html ) {
+			$headers[] = 'Content-Type: text/html; charset=UTF-8';
+			add_action( 'phpmailer_init', $alt );
+		}
+
 		add_action( 'wp_mail_failed', $capture );
 		$sent = (bool) wp_mail(
 			$to,
 			sprintf( '[%1$s] %2$s', $site, $subject ),
-			$body . "\n\n" . $this->footer()
+			'' !== $html ? $html : $text,
+			$headers
 		);
 		remove_action( 'wp_mail_failed', $capture );
+		if ( '' !== $html ) {
+			remove_action( 'phpmailer_init', $alt );
+			$clear = function ( $mailer ) {
+				if ( is_object( $mailer ) ) {
+					$mailer->AltBody = ''; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				}
+			};
+			global $phpmailer;
+			if ( isset( $phpmailer ) ) {
+				$clear( $phpmailer );
+			}
+		}
 
 		if ( $sent ) {
 			State::set( 'mail_last_ok', time() );
@@ -239,6 +273,33 @@ class Notifier {
 	}
 
 	/**
+	 * The branded HTML version of a message, with what every email shares.
+	 *
+	 * @param array $a Email_Layout::render() arguments.
+	 * @return string
+	 */
+	private function layout( array $a ) {
+		return Email_Layout::render(
+			array_merge(
+				array(
+					'site'     => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+					'settings' => admin_url( 'admin.php?page=securelite-settings' ),
+				),
+				$a
+			)
+		);
+	}
+
+	/**
+	 * Today's date, short, in the site's time zone.
+	 *
+	 * @return string
+	 */
+	private function today() {
+		return function_exists( 'wp_date' ) ? (string) wp_date( 'j M' ) : gmdate( 'j M' );
+	}
+
+	/**
 	 * Send a test message to the configured recipient, so the owner can prove
 	 * delivery now instead of waiting a day for a summary that may not come.
 	 *
@@ -259,12 +320,28 @@ class Notifier {
 			'off'      => __( 'nothing — notifications are turned off. This test was sent anyway because you asked for it', 'securelite-security' ),
 		);
 
-		$sent = $this->send(
+		$receive = sprintf(
+			/* translators: %s: what the recipient will receive */
+			__( 'With your current settings you will receive: %s.', 'securelite-security' ),
+			$modes[ $this->mode() ]
+		);
+		$sent    = $this->send(
 			__( 'Test email', 'securelite-security' ),
-			sprintf(
-				/* translators: %s: what the recipient will receive */
-				__( "This is a test from SecureLite. If you are reading it, your site can send its security emails to this address.\n\nWith your current settings you will receive: %s.", 'securelite-security' ),
-				$modes[ $this->mode() ]
+			__( 'This is a test from SecureLite. If you are reading it, your site can send its security emails to this address.', 'securelite-security' ) . "\n\n" . $receive,
+			$this->layout(
+				array(
+					'date'      => __( 'Test email', 'securelite-security' ),
+					'preheader' => __( 'Your site can send its security emails to this address.', 'securelite-security' ),
+					'band'      => array(
+						'tone'  => 'green',
+						'title' => __( 'Your site can send its security emails to this address', 'securelite-security' ),
+						'text'  => $receive,
+					),
+					'button'    => array(
+						'label' => __( 'Open settings', 'securelite-security' ),
+						'url'   => admin_url( 'admin.php?page=securelite-settings' ),
+					),
+				)
 			)
 		);
 
@@ -349,7 +426,38 @@ class Notifier {
 			admin_url( 'admin.php?page=securelite' )
 		);
 
-		if ( $this->send( __( 'Malware scan found something', 'securelite-security' ), $body ) ) {
+		$list = array_slice( $critical, 0, 5 );
+		if ( $count > 5 ) {
+			$list[] = sprintf(
+				/* translators: %d: number of additional files */
+				_n( 'and %d more', 'and %d more', $count - 5, 'securelite-security' ),
+				$count - 5
+			);
+		}
+		$title = sprintf(
+			/* translators: %d: number of files */
+			_n( 'Suspicious code found in %d file', 'Suspicious code found in %d files', $count, 'securelite-security' ),
+			$count
+		);
+		$html  = $this->layout(
+			array(
+				'date'      => __( 'Security alert', 'securelite-security' ) . ' · ' . $this->today(),
+				'preheader' => $title,
+				'band'      => array(
+					'tone'  => 'red',
+					'title' => $title,
+					'text'  => __( 'It matches a known malware signature. Review it on the dashboard before deleting anything.', 'securelite-security' ),
+				),
+				'list'      => $list,
+				'button'    => array(
+					'label' => __( 'Review the finding', 'securelite-security' ),
+					'url'   => admin_url( 'admin.php?page=securelite' ),
+					'tone'  => 'red',
+				),
+			)
+		);
+
+		if ( $this->send( __( 'Malware scan found something', 'securelite-security' ), $body, $html ) ) {
 			State::set( 'notified_malware', $fingerprint );
 			$this->stamp_alert( 'malware' );
 		}
@@ -394,7 +502,33 @@ class Notifier {
 		$body .= "\n" . __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-security' );
 		$body .= "\n\n" . admin_url( 'admin.php?page=securelite' );
 
-		if ( $this->send( __( 'Watched files changed', 'securelite-security' ), $body ) ) {
+		$list = array();
+		foreach ( array_slice( $changes, 0, 10 ) as $c ) {
+			$list[] = ( isset( $c['change'] ) ? $c['change'] : '?' ) . '  ' . ( isset( $c['path'] ) ? $c['path'] : '?' );
+		}
+		$title = sprintf(
+			/* translators: %d: number of files */
+			_n( '%d watched file changed', '%d watched files changed', $count, 'securelite-security' ),
+			$count
+		);
+		$html  = $this->layout(
+			array(
+				'date'      => __( 'Security alert', 'securelite-security' ) . ' · ' . $this->today(),
+				'preheader' => $title,
+				'band'      => array(
+					'tone'  => 'amber',
+					'title' => $title,
+					'text'  => __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-security' ),
+				),
+				'list'      => $list,
+				'button'    => array(
+					'label' => __( 'Open dashboard', 'securelite-security' ),
+					'url'   => admin_url( 'admin.php?page=securelite' ),
+				),
+			)
+		);
+
+		if ( $this->send( __( 'Watched files changed', 'securelite-security' ), $body, $html ) ) {
 			State::set( 'notified_integrity', $fingerprint );
 			$this->stamp_alert( 'integrity' );
 		}
@@ -440,6 +574,58 @@ class Notifier {
 	}
 
 	/**
+	 * The icon beside each kind of row in the HTML summary. A row type missing
+	 * from this list still gets one: Email_Layout falls back to the shield.
+	 *
+	 * @return array<string,string>
+	 */
+	private function icons() {
+		return array(
+			'firewall_blocked'  => 'wall',
+			'firewall_alert'    => 'eye',
+			'login_blocked'     => 'lock',
+			'ip_locked'         => 'ban',
+			'rate_limited'      => 'gauge',
+			'xmlrpc_blocked'    => 'plug-x',
+			'user_enum_blocked' => 'user-search',
+			'login_url_blocked' => 'door-exit',
+			'spam'              => 'message-off',
+			'pings'             => 'link-off',
+			'held'              => 'clock',
+		);
+	}
+
+	/**
+	 * "Up 38% on the day before", or nothing when there is no day before to
+	 * compare with. A quiet day counts as zero, so the day after one shows no
+	 * percentage at all rather than an infinite one.
+	 *
+	 * @param int      $now  Today's total stopped.
+	 * @param int|null $prev The previous summary's total, null if none.
+	 * @return array|null { text, dir }
+	 */
+	private function trend( $now, $prev ) {
+		if ( null === $prev || (int) $prev <= 0 ) {
+			return null;
+		}
+		$pct = (int) round( ( $now - $prev ) * 100 / $prev );
+		if ( 0 === $pct ) {
+			return array(
+				'text' => __( 'About the same as the day before', 'securelite-security' ),
+				'dir'  => 'same',
+			);
+		}
+		return array(
+			'text' => $pct > 0
+				/* translators: %d: percentage */
+				? sprintf( __( 'Up %d%% on the day before', 'securelite-security' ), $pct )
+				/* translators: %d: percentage */
+				: sprintf( __( 'Down %d%% on the day before', 'securelite-security' ), -$pct ),
+			'dir'  => $pct > 0 ? 'up' : 'down',
+		);
+	}
+
+	/**
 	 * The daily digest. Sends nothing when there is nothing to say.
 	 */
 	public function send_digest() {
@@ -449,6 +635,7 @@ class Notifier {
 
 		$counts = Queue::counts_since( 24 );
 		$labels = $this->labels();
+		$icons  = $this->icons();
 
 		// Traffic that was only logged — the firewall in Monitor mode, or rate
 		// limiting in Monitor mode — is listed apart from what was stopped. Telling
@@ -463,34 +650,49 @@ class Notifier {
 			$logged_only[] = 'rate_limited';
 		}
 
-		$lines   = array();
-		$handled = array();
-		$logged  = array();
-		$total   = 0;
+		$lines        = array();
+		$handled      = array();
+		$logged       = array();
+		$rows         = array();
+		$logged_rows  = array();
+		$stopped      = 0;
+		$stop_types   = array();
 		foreach ( $labels as $type => $label ) {
 			if ( empty( $counts[ $type ] ) ) {
 				continue;
 			}
-			$n      = (int) $counts[ $type ];
-			$total += $n;
-			$line   = sprintf( '  %s  %s', str_pad( number_format_i18n( $n ), 7, ' ', STR_PAD_LEFT ), $label );
+			$n    = (int) $counts[ $type ];
+			$line = sprintf( '  %s  %s', str_pad( number_format_i18n( $n ), 7, ' ', STR_PAD_LEFT ), $label );
+			$note = '';
 
 			// One number about scale, never a list of addresses.
 			if ( in_array( $type, array( 'firewall_blocked', 'login_blocked', 'ip_locked' ), true ) ) {
 				$ips = Queue::distinct_ips( $type, 24 );
 				if ( $ips > 1 ) {
-					$line .= sprintf(
+					$from  = sprintf(
 						/* translators: %d: number of distinct IP addresses */
-						' ' . __( '(from %d addresses)', 'securelite-security' ),
+						__( 'from %d addresses', 'securelite-security' ),
 						$ips
 					);
+					$line .= ' (' . $from . ')';
+					$note  = $from;
 				}
 			}
 			$lines[] = $line;
+			$row     = array(
+				'icon'  => isset( $icons[ $type ] ) ? $icons[ $type ] : 'shield',
+				'label' => self::sentence( $label ),
+				'note'  => $note,
+				'value' => number_format_i18n( $n ),
+			);
 			if ( in_array( $type, $logged_only, true ) ) {
 				$logged[ $type ] = $line;
+				$logged_rows[]   = $row;
 			} else {
-				$handled[] = $line;
+				$handled[]    = $line;
+				$rows[]       = $row;
+				$stopped     += $n;
+				$stop_types[] = $type;
 			}
 		}
 
@@ -498,15 +700,21 @@ class Notifier {
 		// entry per address per hour, so a flood cannot crowd out other events).
 		$extra = array();
 		if ( class_exists( __NAMESPACE__ . '\\Comment_Shield' ) ) {
-			$extra[ __( 'spam comments refused', 'securelite-security' ) ]            = Comment_Shield::refused_since( 24 );
-			$extra[ __( 'pingbacks and trackbacks refused', 'securelite-security' ) ] = Comment_Shield::pings_since( 24 );
+			$extra['spam']  = array( __( 'spam comments refused', 'securelite-security' ), Comment_Shield::refused_since( 24 ) );
+			$extra['pings'] = array( __( 'pingbacks and trackbacks refused', 'securelite-security' ), Comment_Shield::pings_since( 24 ) );
 		}
-		foreach ( $extra as $label => $n ) {
+		foreach ( $extra as $key => $pair ) {
+			list( $label, $n ) = $pair;
 			if ( $n > 0 ) {
 				$line      = sprintf( '  %s  %s', str_pad( number_format_i18n( $n ), 7, ' ', STR_PAD_LEFT ), $label );
 				$lines[]   = $line;
 				$handled[] = $line;
-				$total    += $n;
+				$stopped  += $n;
+				$rows[]    = array(
+					'icon'  => $icons[ $key ],
+					'label' => self::sentence( $label ),
+					'value' => number_format_i18n( $n ),
+				);
 			}
 		}
 
@@ -519,18 +727,95 @@ class Notifier {
 		$previous = (int) State::get( 'digest_last_posture', $posture );
 		$moved    = ( $posture !== $previous );
 
+		$prev_stopped = State::get( 'digest_last_stopped', null );
+
 		// Rule 2: silence when nothing happened. A quiet day needs no email,
 		// and sending one anyway is how a sender gets filtered.
 		if ( ! $lines && ! $moved ) {
 			State::set( 'digest_last_sent', time() );
+			State::set( 'digest_last_stopped', 0 );
 			$this->record_run( 'quiet' );
 			return;
 		}
 
-		$body = __( 'A summary of the last 24 hours on your site.', 'securelite-security' ) . "\n\n";
+		// What the scanners currently say. Neither starts a summary on its own —
+		// they have their own immediate alerts — but a summary that goes out must
+		// not call a day "all clear" while either is open.
+		$malware = 0;
+		$found   = State::get( 'malware_findings', array() );
+		if ( is_array( $found ) ) {
+			foreach ( $found as $f ) {
+				if ( isset( $f['severity'] ) && 2 === (int) $f['severity'] ) {
+					++$malware;
+				}
+			}
+		}
+		$scanned_at = (int) State::get( 'malware_scanned_at', 0 );
+		$changes    = State::get( 'integrity_last_changes', array() );
+		$changed    = is_array( $changes ) ? count( $changes ) : 0;
+		$site       = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+
+		// The status band: the one part of the email whose colour carries meaning.
+		if ( $malware > 0 ) {
+			$band = array(
+				'tone'  => 'red',
+				'title' => sprintf(
+					/* translators: %d: number of files */
+					_n( 'Suspicious code found in %d file', 'Suspicious code found in %d files', $malware, 'securelite-security' ),
+					$malware
+				),
+				'text'  => __( 'Review it on the dashboard before deleting anything.', 'securelite-security' ),
+			);
+		} elseif ( $changed > 0 || $logged || $held > 0 || ( $moved && $posture < $previous ) ) {
+			if ( $changed > 0 ) {
+				$why = sprintf(
+					/* translators: %d: number of files */
+					_n( '%d watched file changed. If you or your host just updated the site, this is expected.', '%d watched files changed. If you or your host just updated the site, this is expected.', $changed, 'securelite-security' ),
+					$changed
+				);
+			} elseif ( $logged ) {
+				$why = __( 'Some requests were only logged, not stopped, because a protection is in watch-only mode.', 'securelite-security' );
+			} elseif ( $held > 0 ) {
+				$why = sprintf(
+					/* translators: %d: number of comments */
+					_n( '%d comment is waiting for your approval.', '%d comments are waiting for your approval.', $held, 'securelite-security' ),
+					$held
+				);
+			} else {
+				$why = sprintf(
+					/* translators: 1: previous score, 2: current score */
+					__( 'Your security score dropped from %1$d to %2$d.', 'securelite-security' ),
+					$previous,
+					$posture
+				);
+			}
+			$band = array(
+				'tone'  => 'amber',
+				'title' => __( 'Something needs a look', 'securelite-security' ),
+				'text'  => $why,
+			);
+		} else {
+			$band = array(
+				'tone'  => 'green',
+				/* translators: %s: site name */
+				'title' => sprintf( __( 'All clear on %s', 'securelite-security' ), $site ),
+				'text'  => __( 'Nothing needs your attention.', 'securelite-security' ),
+			);
+		}
+
+		$trend = $this->trend( $stopped, null === $prev_stopped ? null : (int) $prev_stopped );
+
+		/* ---------------------------------------------------- plain text */
+
+		$body = '';
+		$body .= $band['title'] . '. ' . $band['text'] . "\n\n";
+		$body .= __( 'A summary of the last 24 hours on your site.', 'securelite-security' ) . "\n\n";
 
 		if ( $handled ) {
 			$body .= implode( "\n", $handled ) . "\n\n";
+			if ( $trend ) {
+				$body .= $trend['text'] . ".\n\n";
+			}
 			$body .= __( 'These are counts of automated traffic that was stopped. No action is needed — this is the plugin doing its job.', 'securelite-security' ) . "\n\n";
 		}
 
@@ -546,32 +831,158 @@ class Notifier {
 			$body .= "\n";
 		}
 
+		$held_note = __( 'These were sent from copies of your pages saved before SecureLite protected your comment form (by a cache), so they could be from people or from bots. None were published. Approve or delete them under Comments.', 'securelite-security' );
 		if ( $held > 0 ) {
 			$body .= sprintf( '  %s  %s', str_pad( number_format_i18n( $held ), 7, ' ', STR_PAD_LEFT ), __( 'comments waiting for your approval', 'securelite-security' ) ) . "\n\n";
-			$body .= __( 'These were sent from copies of your pages saved before SecureLite protected your comment form (by a cache), so they could be from people or from bots. None were published. Approve or delete them under Comments.', 'securelite-security' ) . "\n" . admin_url( 'edit-comments.php?comment_status=moderated' ) . "\n\n";
+			$body .= $held_note . "\n" . admin_url( 'edit-comments.php?comment_status=moderated' ) . "\n\n";
 		}
 
 		if ( ! $lines ) {
 			$body .= __( 'Nothing was blocked in the last 24 hours.', 'securelite-security' ) . "\n\n";
 		}
 
+		$score_line = sprintf(
+			/* translators: 1: previous score, 2: current score */
+			__( 'Your security score moved from %1$d to %2$d.', 'securelite-security' ),
+			$previous,
+			$posture
+		);
 		if ( $moved ) {
-			$body .= sprintf(
-				/* translators: 1: previous score, 2: current score */
-				__( 'Your security score moved from %1$d to %2$d.', 'securelite-security' ),
-				$previous,
-				$posture
-			) . "\n\n";
+			$body .= $score_line . "\n\n";
 		}
 
 		$body .= admin_url( 'admin.php?page=securelite' );
 
-		if ( $this->send( __( 'Daily security summary', 'securelite-security' ), $body ) ) {
+		/* ---------------------------------------------------------- HTML */
+
+		$all_rows = array_merge( $rows, $logged_rows );
+		if ( $held > 0 ) {
+			$all_rows[] = array(
+				'icon'  => $icons['held'],
+				'label' => self::sentence( __( 'comments waiting for your approval', 'securelite-security' ) ),
+				'value' => number_format_i18n( $held ),
+			);
+		}
+		if ( $changed > 0 ) {
+			$all_rows[] = array(
+				'icon'  => 'file-diff',
+				'label' => __( 'Watched files changed', 'securelite-security' ),
+				'value' => number_format_i18n( $changed ),
+				'tone'  => 'red',
+			);
+		}
+		if ( $malware > 0 ) {
+			$all_rows[] = array(
+				'icon'  => 'file-alert',
+				'label' => __( 'Malware scan', 'securelite-security' ),
+				'value' => sprintf(
+					/* translators: %d: number of findings */
+					_n( '%d finding', '%d findings', $malware, 'securelite-security' ),
+					$malware
+				),
+				'tone'  => 'red',
+			);
+		} elseif ( $scanned_at > 0 && time() - $scanned_at < 3 * DAY_IN_SECONDS ) {
+			// "Clean" only while the last scan is recent enough to mean it.
+			$all_rows[] = array(
+				'icon'  => 'file-search',
+				'label' => __( 'Malware scan', 'securelite-security' ),
+				'value' => __( 'Clean', 'securelite-security' ),
+				'tone'  => 'green',
+			);
+		}
+		if ( $moved ) {
+			$all_rows[] = array(
+				'icon'  => 'chart-line',
+				'label' => __( 'Security score', 'securelite-security' ),
+				'value' => $previous . ' → ' . $posture,
+				'tone'  => $posture < $previous ? 'red' : 'green',
+			);
+		}
+
+		$hero = null;
+		if ( $stopped > 0 ) {
+			$sources = method_exists( __NAMESPACE__ . '\\Queue', 'distinct_ips_in' ) ? Queue::distinct_ips_in( $stop_types, 24 ) : 0;
+			$hero    = array(
+				'label'   => __( 'In the last 24 hours SecureLite stopped', 'securelite-security' ),
+				'number'  => number_format_i18n( $stopped ),
+				'caption' => $sources > 1
+					/* translators: %d: number of distinct sources */
+					? sprintf( __( 'harmful requests from %d sources', 'securelite-security' ), $sources )
+					: __( 'harmful requests', 'securelite-security' ),
+				'trend'   => $trend,
+			);
+		}
+
+		$notes = array();
+		if ( $logged ) {
+			if ( isset( $logged['firewall_alert'] ) ) {
+				$notes[] = __( 'The firewall is in watch-only mode, so suspicious requests were logged but not stopped. If the firewall log looks clean, switch it to Block under Settings.', 'securelite-security' );
+			}
+			if ( isset( $logged['rate_limited'] ) ) {
+				$notes[] = __( 'Rate limiting is in watch-only mode. Switch it to Block under Settings to refuse clients over the limit.', 'securelite-security' );
+			}
+		}
+		if ( $held > 0 ) {
+			$notes[] = $held_note;
+		}
+
+		$red  = ( 'red' === $band['tone'] );
+		$html = $this->layout(
+			array(
+				'date'      => __( 'Daily summary', 'securelite-security' ) . ' · ' . $this->today(),
+				'preheader' => $band['title'] . '. ' . $band['text'],
+				'band'      => $band,
+				'hero'      => $hero,
+				'rows'      => $all_rows,
+				'notes'     => $notes,
+				'button'    => array(
+					'label' => $red ? __( 'Review the finding', 'securelite-security' ) : __( 'Open dashboard', 'securelite-security' ),
+					'url'   => admin_url( 'admin.php?page=securelite' ),
+					'tone'  => $red ? 'red' : 'brand',
+				),
+			)
+		);
+
+		// The subject says how the day went before anyone opens it.
+		if ( $red ) {
+			$subject = __( 'Action needed: suspicious code found', 'securelite-security' );
+		} elseif ( 'amber' === $band['tone'] ) {
+			$subject = __( 'Daily security summary: something needs a look', 'securelite-security' );
+		} elseif ( $stopped > 0 ) {
+			$subject = sprintf(
+				/* translators: %s: number of requests */
+				__( 'All clear, %s harmful requests stopped', 'securelite-security' ),
+				number_format_i18n( $stopped )
+			);
+		} else {
+			$subject = __( 'Daily security summary', 'securelite-security' );
+		}
+
+		if ( $this->send( $subject, $body, $html ) ) {
 			State::set( 'digest_last_posture', $posture );
 			State::set( 'digest_last_sent', time() );
+			State::set( 'digest_last_stopped', $stopped );
 			$this->record_run( 'sent' );
 		} else {
 			$this->record_run( 'failed' );
 		}
+	}
+
+	/**
+	 * First letter up, for a label that reads mid-sentence in the text part and
+	 * stands on its own in the HTML rows.
+	 *
+	 * @param string $s Label.
+	 * @return string
+	 */
+	private static function sentence( $s ) {
+		$s = (string) $s;
+		if ( '' === $s ) {
+			return $s;
+		}
+		return function_exists( 'mb_strtoupper' )
+			? mb_strtoupper( mb_substr( $s, 0, 1 ) ) . mb_substr( $s, 1 )
+			: ucfirst( $s );
 	}
 }

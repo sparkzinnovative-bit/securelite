@@ -182,6 +182,33 @@ class Queue {
 	}
 
 	/**
+	 * Distinct addresses across several event types — the "from 47 sources" in
+	 * the daily summary. One number, never the addresses themselves; adding up
+	 * distinct_ips() per type would count an address once for every type it hit.
+	 *
+	 * @param string[] $types Event types.
+	 * @param int      $hours Window.
+	 * @return int
+	 */
+	public static function distinct_ips_in( array $types, $hours = 24 ) {
+		global $wpdb;
+		$types = array_values( array_unique( array_filter( array_map( 'sanitize_key', $types ) ) ) );
+		if ( ! $types ) {
+			return 0;
+		}
+		$since = gmdate( 'Y-m-d H:i:s', time() - ( max( 1, (int) $hours ) * HOUR_IN_SECONDS ) );
+		$in    = implode( ', ', array_fill( 0, count( $types ), '%s' ) );
+		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $in is only %s placeholders, one per value.
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT ip) FROM %i WHERE type IN ($in) AND created_at >= %s",
+				array_merge( array( self::table() ), $types, array( $since ) )
+			)
+		);
+		// phpcs:enable
+	}
+
+	/**
 	 * How many events are pending.
 	 *
 	 * @return int

@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.23
+Stable tag: 0.2.24
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,12 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.24 =
+* Improved: the daily summary email is redesigned. It now carries the SecureLite logo, opens with a coloured line that tells you at a glance how the day went (green: all clear, amber: something worth a look, red: act now), shows the total stopped in the last 24 hours with how it compares to the day before, and lists each kind of block with its own icon. The subject line says the same, so you can tell how the day went without opening it. A day with a malware finding is never called all clear.
+* Improved: the immediate malware and changed-file alerts and the test email use the same design.
+* Every email is still sent as plain text too, for mail apps that do not show HTML. The images load from your own site, so opening an email contacts nothing else. Emails still never list IP addresses, and you still get nothing on a quiet day.
+* Icons in the emails are from Tabler Icons (MIT License).
+
 = 0.2.23 =
 * Changed: the "malware removal service" and "server hardening" links shown with malware findings and failed checks now open the PixelGravitas request form directly (three fields), with "Security concern or a hack" already chosen (you can pick another), instead of the top of a long page. The link carries only which SecureLite screen it came from — nothing about your site.
 * Changed: Attack Simulation's "PHP execution blocked in uploads" check no longer shows "Skipped" on hosts such as Hostinger when there is no PHP file in the uploads folder to test with. If the rule that stops PHP there is in place and the web server is LiteSpeed or Apache (which follow it), the check passes and says it was checked from the server's setup; on nginx, which ignores that kind of rule, it says the folder is not protected. It still never creates a file.
@@ -304,6 +310,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
 
 == Upgrade Notice ==
+
+= 0.2.24 =
+A redesigned daily summary email: your logo, a green, amber or red line that says how the day went, the total stopped compared with the day before, and an icon for each kind of block.
 
 = 0.2.23 =
 A simpler Settings page that says plainly if anything is below recommended, the uploads check no longer shows "Skipped" on LiteSpeed hosts, and IPv6 visitors are counted by network block so bots cannot dodge limits.
