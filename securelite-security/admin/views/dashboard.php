@@ -184,7 +184,12 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 					<tr>
 						<td><span class="securelite-sev"><?php esc_html_e( 'Advisory', 'securelite-security' ); ?></span></td>
 						<td><?php echo esc_html( $a['message'] ); ?></td>
-						<td class="description"><?php echo esc_html( $a['fix'] ); ?></td>
+						<td class="description">
+							<?php echo esc_html( $a['fix'] ); ?>
+							<?php if ( ! empty( $a['link']['url'] ) ) : ?>
+								<a href="<?php echo esc_url( $a['link']['url'] ); ?>"><?php echo esc_html( $a['link']['label'] ); ?></a>
+							<?php endif; ?>
+						</td>
 					</tr>
 				<?php endforeach; ?>
 				</tbody>

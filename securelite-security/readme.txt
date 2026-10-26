@@ -224,6 +224,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 * Improved: the immediate malware and changed-file alerts and the test email use the same design.
 * Every email is still sent as plain text too, for mail apps that do not show HTML. The images load from your own site, so opening an email contacts nothing else. Emails still never list IP addresses, and you still get nothing on a quiet day.
 * Icons in the emails are from Tabler Icons (MIT License).
+* New: the Dashboard's Recommended improvements now show when WordPress, plugins or themes have updates waiting, with their names and a link to the Updates screen, next to the inactive plugins and themes. Like those, it does not change your security score. SecureLite does not check for updates itself; it reads what WordPress already found, so nothing new is sent anywhere. A plugin updated by FTP or deleted since WordPress last checked is not counted.
 
 = 0.2.23 =
 * Changed: the "malware removal service" and "server hardening" links shown with malware findings and failed checks now open the PixelGravitas request form directly (three fields), with "Security concern or a hack" already chosen (you can pick another), instead of the top of a long page. The link carries only which SecureLite screen it came from — nothing about your site.
@@ -312,7 +313,7 @@ The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder
 == Upgrade Notice ==
 
 = 0.2.24 =
-A redesigned daily summary email: your logo, a green, amber or red line that says how the day went, the total stopped compared with the day before, and an icon for each kind of block.
+A redesigned daily summary email: your logo, a green, amber or red line that says how the day went, the total stopped compared with the day before, and an icon for each kind of block. The Dashboard now also lists plugins, themes and WordPress versions with updates waiting.
 
 = 0.2.23 =
 A simpler Settings page that says plainly if anything is below recommended, the uploads check no longer shows "Skipped" on LiteSpeed hosts, and IPv6 visitors are counted by network block so bots cannot dodge limits.

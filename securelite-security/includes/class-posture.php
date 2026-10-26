@@ -48,6 +48,12 @@ class Posture {
 		foreach ( array( 'deleted_plugin', 'activated_plugin', 'deactivated_plugin', 'deleted_theme', 'switch_theme', 'upgrader_process_complete' ) as $hook ) {
 			add_action( $hook, array( __CLASS__, 'rescan_later' ) );
 		}
+		// The waiting-updates advisory follows WordPress's own update check:
+		// when WordPress refreshes its list of available updates, the count
+		// is refreshed with it. SecureLite never checks for updates itself.
+		foreach ( array( 'set_site_transient_update_plugins', 'set_site_transient_update_themes', 'set_site_transient_update_core' ) as $hook ) {
+			add_action( $hook, array( __CLASS__, 'rescan_later' ) );
+		}
 		// …and SecureLite's own pages check for anything removed outside
 		// WordPress (FTP, the host's file manager), before reading the findings.
 		add_action( 'admin_init', array( $this, 'rescan_if_extensions_changed' ) );
@@ -121,7 +127,13 @@ class Posture {
 		if ( ! function_exists( 'get_plugins' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
-		$plugins = array_keys( (array) get_plugins() );
+		$all     = (array) get_plugins();
+		$plugins = array();
+		foreach ( $all as $file => $data ) {
+			// The version is part of the fingerprint, so a plugin updated by FTP
+			// clears its "update waiting" advisory on the next SecureLite page.
+			$plugins[] = $file . '@' . ( is_array( $data ) && isset( $data['Version'] ) ? $data['Version'] : '' );
+		}
 		$themes  = function_exists( 'search_theme_directories' ) ? array_keys( (array) search_theme_directories() ) : array();
 		sort( $plugins );
 		sort( $themes );
@@ -263,6 +275,75 @@ class Posture {
 			);
 		}
 
+		// A4/A5/A6. Updates waiting. Outdated plugins are how most WordPress
+		// sites are broken into, but updating is maintenance the owner does
+		// (or switches on in WordPress itself), not something SecureLite
+		// should do or score: an update can break a site, and a score that
+		// drops every time a plugin author ships a release is noise. So this
+		// is advisory, it names what is waiting, and it links to WordPress's
+		// own Updates screen. It reads only what WordPress already fetched.
+		$waiting = self::pending_updates(
+			self::installed_plugin_versions(),
+			get_site_transient( 'update_plugins' ),
+			self::installed_theme_versions(),
+			get_site_transient( 'update_themes' ),
+			get_site_transient( 'update_core' ),
+			isset( $GLOBALS['wp_version'] ) ? (string) $GLOBALS['wp_version'] : ''
+		);
+		$updates_link = array(
+			'url'   => self_admin_url( 'update-core.php' ),
+			'label' => __( 'Go to Updates', 'securelite-security' ),
+		);
+
+		if ( '' !== $waiting['core'] ) {
+			$f         = $this->finding(
+				'update_core',
+				1,
+				/* translators: %s: WordPress version number */
+				sprintf( __( 'WordPress %s is available.', 'securelite-security' ), $waiting['core'] ),
+				__( 'WordPress updates often fix security problems. Back up, then update from the Updates screen.', 'securelite-security' ),
+				false
+			);
+			$f['link'] = $updates_link;
+			$findings[] = $f;
+		}
+
+		if ( $waiting['plugins'] ) {
+			$count     = count( $waiting['plugins'] );
+			$f         = $this->finding(
+				'update_plugins',
+				1,
+				sprintf(
+					/* translators: 1: number of plugins, 2: plugin names */
+					_n( '%1$d plugin has an update waiting: %2$s.', '%1$d plugins have updates waiting: %2$s.', $count, 'securelite-security' ),
+					$count,
+					self::name_list( $waiting['plugins'] )
+				),
+				__( 'Outdated plugins are the most common way WordPress sites are broken into. Update them from the Updates screen, or turn on automatic updates for them on the Plugins screen.', 'securelite-security' ),
+				false
+			);
+			$f['link'] = $updates_link;
+			$findings[] = $f;
+		}
+
+		if ( $waiting['themes'] ) {
+			$count     = count( $waiting['themes'] );
+			$f         = $this->finding(
+				'update_themes',
+				1,
+				sprintf(
+					/* translators: 1: number of themes, 2: theme names */
+					_n( '%1$d theme has an update waiting: %2$s.', '%1$d themes have updates waiting: %2$s.', $count, 'securelite-security' ),
+					$count,
+					self::name_list( $waiting['themes'] )
+				),
+				__( 'Update themes from the Updates screen. If you edited a theme directly rather than through a child theme, those edits will be replaced.', 'securelite-security' ),
+				false
+			);
+			$f['link'] = $updates_link;
+			$findings[] = $f;
+		}
+
 		$untrusted = (string) get_transient( 'securelite_proxy_untrusted' );
 		if ( '' !== $untrusted && securelite_setting( 'behind_proxy' ) ) {
 			$findings[] = $this->finding(
@@ -355,6 +436,126 @@ class Posture {
 				set_transient( $key, $value, WEEK_IN_SECONDS );
 			}
 		}
+	}
+
+	/**
+	 * What WordPress's own update check says is waiting, limited to what is
+	 * still installed and still older than the offered version — so a plugin
+	 * deleted, or updated by FTP, since WordPress last checked is not counted.
+	 *
+	 * Pure: takes the values, reads nothing, so it can be tested without WordPress.
+	 *
+	 * @param array  $plugins   Installed plugins: file => [ 'Name' => …, 'Version' => … ].
+	 * @param mixed  $plugin_tx The update_plugins site transient.
+	 * @param array  $themes    Installed themes: stylesheet => [ 'Name' => …, 'Version' => … ].
+	 * @param mixed  $theme_tx  The update_themes site transient.
+	 * @param mixed  $core_tx   The update_core site transient.
+	 * @param string $wp        Running WordPress version.
+	 * @return array{plugins:string[],themes:string[],core:string}
+	 */
+	public static function pending_updates( array $plugins, $plugin_tx, array $themes, $theme_tx, $core_tx, $wp ) {
+		$out = array(
+			'plugins' => array(),
+			'themes'  => array(),
+			'core'    => '',
+		);
+
+		$offers = ( is_object( $plugin_tx ) && isset( $plugin_tx->response ) && is_array( $plugin_tx->response ) ) ? $plugin_tx->response : array();
+		foreach ( $offers as $file => $offer ) {
+			$new = is_object( $offer ) && isset( $offer->new_version ) ? (string) $offer->new_version : ( is_array( $offer ) && isset( $offer['new_version'] ) ? (string) $offer['new_version'] : '' );
+			if ( '' === $new || ! isset( $plugins[ $file ] ) ) {
+				continue;
+			}
+			$have = isset( $plugins[ $file ]['Version'] ) ? (string) $plugins[ $file ]['Version'] : '';
+			if ( '' === $have || version_compare( $have, $new, '<' ) ) {
+				$out['plugins'][] = ( isset( $plugins[ $file ]['Name'] ) && '' !== $plugins[ $file ]['Name'] ) ? (string) $plugins[ $file ]['Name'] : (string) $file;
+			}
+		}
+
+		$offers = ( is_object( $theme_tx ) && isset( $theme_tx->response ) && is_array( $theme_tx->response ) ) ? $theme_tx->response : array();
+		foreach ( $offers as $slug => $offer ) {
+			$new = is_array( $offer ) && isset( $offer['new_version'] ) ? (string) $offer['new_version'] : ( is_object( $offer ) && isset( $offer->new_version ) ? (string) $offer->new_version : '' );
+			if ( '' === $new || ! isset( $themes[ $slug ] ) ) {
+				continue;
+			}
+			$have = isset( $themes[ $slug ]['Version'] ) ? (string) $themes[ $slug ]['Version'] : '';
+			if ( '' === $have || version_compare( $have, $new, '<' ) ) {
+				$out['themes'][] = ( isset( $themes[ $slug ]['Name'] ) && '' !== $themes[ $slug ]['Name'] ) ? (string) $themes[ $slug ]['Name'] : (string) $slug;
+			}
+		}
+
+		$updates = ( is_object( $core_tx ) && isset( $core_tx->updates ) && is_array( $core_tx->updates ) ) ? $core_tx->updates : array();
+		foreach ( $updates as $u ) {
+			if ( ! is_object( $u ) || ! isset( $u->response, $u->current ) || 'upgrade' !== $u->response ) {
+				continue;
+			}
+			if ( '' !== $wp && version_compare( $wp, (string) $u->current, '<' ) ) {
+				$out['core'] = (string) $u->current;
+				break;
+			}
+		}
+
+		sort( $out['plugins'] );
+		sort( $out['themes'] );
+		return $out;
+	}
+
+	/**
+	 * "Elementor, WooCommerce, Yoast SEO and 2 more".
+	 *
+	 * @param string[] $names Names.
+	 * @return string
+	 */
+	public static function name_list( array $names ) {
+		$shown = array_slice( $names, 0, 3 );
+		$rest  = count( $names ) - count( $shown );
+		$list  = implode( ', ', $shown );
+		if ( $rest > 0 ) {
+			$list .= ' ' . sprintf(
+				/* translators: %d: number of further items */
+				_n( 'and %d more', 'and %d more', $rest, 'securelite-security' ),
+				$rest
+			);
+		}
+		return $list;
+	}
+
+	/**
+	 * Installed plugins: file => [ Name, Version ].
+	 *
+	 * @return array
+	 */
+	private static function installed_plugin_versions() {
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$out = array();
+		foreach ( (array) get_plugins() as $file => $data ) {
+			$out[ $file ] = array(
+				'Name'    => isset( $data['Name'] ) ? (string) $data['Name'] : '',
+				'Version' => isset( $data['Version'] ) ? (string) $data['Version'] : '',
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * Installed themes: stylesheet => [ Name, Version ].
+	 *
+	 * @return array
+	 */
+	private static function installed_theme_versions() {
+		$out = array();
+		if ( ! function_exists( 'wp_get_themes' ) ) {
+			return $out;
+		}
+		foreach ( (array) wp_get_themes() as $slug => $theme ) {
+			$out[ $slug ] = array(
+				'Name'    => (string) $theme->get( 'Name' ),
+				'Version' => (string) $theme->get( 'Version' ),
+			);
+		}
+		return $out;
 	}
 
 	/**
