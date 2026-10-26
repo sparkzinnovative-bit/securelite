@@ -117,15 +117,15 @@ class Email_Layout {
 
 		$h .= '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
 		$h .= '<meta name="color-scheme" content="light only"><title>' . self::e( $a['site'] ) . '</title></head>';
-		$h .= '<body style="margin:0;padding:0;background:#F1EFE8;">';
+		$h .= '<body style="margin:0;padding:0;background:#F8F8F6;">';
 
 		// Inbox preview line, hidden in the body.
 		if ( '' !== $a['preheader'] ) {
 			$h .= '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">' . self::e( $a['preheader'] ) . '</div>';
 		}
 
-		$h .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F1EFE8;"><tr><td align="center" style="padding:24px 12px;">';
-		$h .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border:1px solid #E5E3DC;border-radius:12px;font-family:' . $font . ';color:#1a1a1a;">';
+		$h .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F8F6;"><tr><td align="center" style="padding:24px 12px;">';
+		$h .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border:1px solid #ECEAE4;border-radius:12px;font-family:' . $font . ';color:#1a1a1a;">';
 
 		// Header: logo and name on the left.
 		$h .= '<tr><td style="background:' . self::INK . ';border-radius:12px 12px 0 0;padding:14px 20px;">';
