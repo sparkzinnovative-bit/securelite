@@ -115,7 +115,8 @@ class Email_Layout {
 	 *     @type array  $hero      { label, number, caption, trend: { text, dir: up|down|same } }.
 	 *     @type array  $rows      List of { icon, label, note, value, tone: ''|green|red }.
 	 *     @type array  $notes     Plain-text paragraphs.
-	 *     @type array  $list      Plain-text lines shown in a monospace box (file paths).
+	 *     @type array  $list      Plain-text lines shown in a box under the alert (file paths).
+	 *     @type string $list_more "and 7 more on the dashboard", under the list.
 	 *     @type array  $button    { label, url, tone: brand|red }.
 	 *     @type string $settings  URL of the notification settings.
 	 * }
@@ -132,6 +133,7 @@ class Email_Layout {
 				'rows'      => array(),
 				'notes'     => array(),
 				'list'      => array(),
+				'list_more' => '',
 				'button'    => null,
 				'settings'  => '',
 			),
@@ -179,6 +181,29 @@ class Email_Layout {
 			$h .= '</td></tr></table></td></tr>';
 		}
 
+		// Files the alert is about, straight under it. Capped by the caller, with
+		// a "more" line, so ten changed files never turn into a wall of paths.
+		if ( $a['list'] ) {
+			$h   .= '<tr><td style="padding:10px 20px 0;"><div style="background:#F6F5F1;border:1px solid #ECEAE4;border-radius:8px;padding:4px 12px;">';
+			$last = count( $a['list'] ) - 1;
+			foreach ( array_values( $a['list'] ) as $i => $item ) {
+				// "path — modified on 26 Oct, 14:02": the path may wrap anywhere,
+				// the date sits on its own line and never breaks mid-word.
+				$parts = explode( ' — ', (string) $item, 2 );
+				$sep   = ( $i < $last || '' !== $a['list_more'] ) ? 'border-bottom:1px solid #ECEAE4;' : '';
+				$h    .= '<div style="padding:7px 0;' . $sep . '">';
+				$h    .= '<div style="font-family:Menlo,Consolas,monospace;font-size:12px;color:#2C2C2A;line-height:1.5;word-break:break-all;">' . self::e( $parts[0] ) . '</div>';
+				if ( isset( $parts[1] ) ) {
+					$h .= '<div style="font-family:' . $font . ';font-size:12px;color:#5F5E5A;line-height:1.5;">' . self::e( self::upper_first( $parts[1] ) ) . '</div>';
+				}
+				$h .= '</div>';
+			}
+			if ( '' !== $a['list_more'] ) {
+				$h .= '<div style="padding:7px 0;font-family:' . $font . ';font-size:12px;color:#5F5E5A;">' . self::e( self::upper_first( $a['list_more'] ) ) . '</div>';
+			}
+			$h .= '</div></td></tr>';
+		}
+
 		// Hero number, centred.
 		if ( is_array( $a['hero'] ) ) {
 			$h .= '<tr><td align="center" style="padding:22px 20px 6px;text-align:center;">';
@@ -222,12 +247,6 @@ class Email_Layout {
 			$h .= '</table></td></tr>';
 		}
 
-		// File list.
-		if ( $a['list'] ) {
-			$h .= '<tr><td style="padding:12px 20px 0;"><div style="background:#F1EFE8;border-radius:8px;padding:10px 12px;font-family:Menlo,Consolas,monospace;font-size:12px;color:#2C2C2A;line-height:1.6;word-break:break-all;">';
-			$h .= implode( '<br>', array_map( array( __CLASS__, 'e' ), $a['list'] ) );
-			$h .= '</div></td></tr>';
-		}
 
 		// Notes.
 		foreach ( $a['notes'] as $p ) {
@@ -261,6 +280,17 @@ class Email_Layout {
 
 		$h .= '</table></td></tr></table></body></html>';
 		return $h;
+	}
+
+	/**
+	 * First letter up: "modified on…" stands on its own line.
+	 *
+	 * @param string $s Text.
+	 * @return string
+	 */
+	private static function upper_first( $s ) {
+		$s = (string) $s;
+		return function_exists( 'mb_strtoupper' ) ? mb_strtoupper( mb_substr( $s, 0, 1 ) ) . mb_substr( $s, 1 ) : ucfirst( $s );
 	}
 
 	/**

@@ -331,7 +331,9 @@ namespace {
 	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-config.php', 'change' => 'modified', 'mtime' => 1761400920, 'first_seen' => time() - 600 ) );
 	$n->send_digest();
 	ok( false !== strpos( last_html(), 'Something needs a look' ), 'a file changed in the last 24 hours turns the band amber' );
-	ok( false !== strpos( last_html(), 'wp-config.php was modified on' ), 'the band names the file and when it changed' );
+	ok( false !== strpos( last_html(), '1 watched file changed.' ), 'the alert stays one short line' );
+	ok( strpos( last_html(), 'Modified on' ) > strpos( last_html(), '1 watched file changed.' ), 'the file and when it changed are listed under the alert' );
+	ok( strpos( last_html(), 'Modified on' ) < strpos( last_html(), 'In the last 24 hours SecureLite stopped' ), 'the list sits right under the alert, above the numbers' );
 	ok( false !== strpos( last_body(), 'wp-config.php — modified on' ), 'the text part lists it too' );
 
 	reset_all();
@@ -354,7 +356,18 @@ namespace {
 		array( 'path' => '.htaccess', 'change' => 'modified', 'mtime' => time() - 60, 'first_seen' => time() - 60 ),
 	);
 	$n->send_digest();
-	ok( false !== strpos( last_html(), '2 watched files changed' ) && false !== strpos( last_html(), '.htaccess — modified on' ), 'several changed files are listed with their times' );
+	ok( false !== strpos( last_html(), '2 watched files changed' ) && false !== strpos( last_html(), '>.htaccess<' ), 'several changed files are listed with their times' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 3 );
+	$ten = array();
+	for ( $i = 1; $i <= 10; $i++ ) { $ten[] = array( 'path' => "wp-content/mu-plugins/f$i.php", 'change' => 'modified', 'mtime' => time() - 60, 'first_seen' => time() - 60 ); }
+	$GLOBALS['state']['integrity_last_changes'] = $ten;
+	$n->send_digest();
+	$h = last_html();
+	ok( 3 === substr_count( $h, 'Modified on' ), 'ten changed files show only three in the email' );
+	ok( false !== strpos( $h, 'And 7 more — the dashboard lists them all' ), 'the rest are summed up in one line' );
+	ok( 10 === substr_count( last_body(), '— modified on' ), 'the plain-text part keeps the full list' );
 
 	echo "\nIcons\n";
 	ok( 'shield' === SecureLite\Email_Layout::icon( 'something-new' ), 'a row with an unknown icon falls back to the shield' );

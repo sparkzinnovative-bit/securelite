@@ -445,14 +445,7 @@ class Notifier {
 			admin_url( 'admin.php?page=securelite' )
 		);
 
-		$list = array_slice( $critical, 0, 5 );
-		if ( $count > 5 ) {
-			$list[] = sprintf(
-				/* translators: %d: number of additional files */
-				_n( 'and %d more', 'and %d more', $count - 5, 'securelite-security' ),
-				$count - 5
-			);
-		}
+		$list = array_slice( $critical, 0, self::EMAIL_LIST_MAX );
 		$title = sprintf(
 			/* translators: %d: number of files */
 			_n( 'Suspicious code found in %d file', 'Suspicious code found in %d files', $count, 'securelite-security' ),
@@ -468,6 +461,7 @@ class Notifier {
 					'text'  => __( 'It matches a known malware signature. Review it on the dashboard before deleting anything.', 'securelite-security' ),
 				),
 				'list'      => $list,
+				'list_more' => $this->more_line( $count ),
 				'button'    => array(
 					'label' => __( 'Review the finding', 'securelite-security' ),
 					'url'   => admin_url( 'admin.php?page=securelite' ),
@@ -515,8 +509,8 @@ class Notifier {
 			$count
 		);
 		$body .= "\n\n";
-		$list  = $this->change_lines( $changes );
-		$body .= '  ' . implode( "\n  ", $list ) . "\n";
+		$body .= '  ' . implode( "\n  ", $this->change_lines( $changes ) ) . "\n";
+		$list  = $this->change_lines( $changes, self::EMAIL_LIST_MAX );
 		$body .= "\n" . __( 'If you, your host or an update made this change, it is expected: mark it as expected on the dashboard. If not, it is worth looking at now.', 'securelite-security' );
 		$body .= "\n\n" . admin_url( 'admin.php?page=securelite' );
 
@@ -535,6 +529,7 @@ class Notifier {
 					'text'  => __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-security' ),
 				),
 				'list'      => $list,
+				'list_more' => $this->more_line( $count ),
 				'button'    => array(
 					'label' => __( 'Open dashboard', 'securelite-security' ),
 					'url'   => admin_url( 'admin.php?page=securelite' ),
@@ -615,21 +610,42 @@ class Notifier {
 	 * @param array $changes Changes.
 	 * @return string[]
 	 */
-	private function change_lines( array $changes ) {
+	private function change_lines( array $changes, $max = 10 ) {
 		$out = array();
-		foreach ( array_slice( $changes, 0, 10 ) as $c ) {
+		foreach ( array_slice( $changes, 0, $max ) as $c ) {
 			if ( is_array( $c ) ) {
 				$out[] = ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c );
 			}
 		}
-		if ( count( $changes ) > 10 ) {
+		if ( $max >= 10 && count( $changes ) > $max ) {
 			$out[] = sprintf(
 				/* translators: %d: number of additional files */
-				_n( 'and %d more', 'and %d more', count( $changes ) - 10, 'securelite-security' ),
-				count( $changes ) - 10
+				_n( 'and %d more', 'and %d more', count( $changes ) - $max, 'securelite-security' ),
+				count( $changes ) - $max
 			);
 		}
 		return $out;
+	}
+
+	/** How many changed files the HTML email lists before "and N more". */
+	const EMAIL_LIST_MAX = 3;
+
+	/**
+	 * "and 7 more — the dashboard lists them all", or empty.
+	 *
+	 * @param int $total Number of items.
+	 * @return string
+	 */
+	private function more_line( $total ) {
+		$rest = (int) $total - self::EMAIL_LIST_MAX;
+		if ( $rest <= 0 ) {
+			return '';
+		}
+		return sprintf(
+			/* translators: %d: number of further files */
+			_n( 'and %d more — the dashboard lists them all', 'and %d more — the dashboard lists them all', $rest, 'securelite-security' ),
+			$rest
+		);
 	}
 
 	/**
@@ -836,17 +852,12 @@ class Notifier {
 				'text'  => __( 'Review it on the dashboard before deleting anything.', 'securelite-security' ),
 			);
 		} elseif ( $changed > 0 || $logged || $held > 0 || ( $moved && $posture < $previous ) ) {
-			if ( 1 === $changed ) {
-				$why = sprintf(
-					/* translators: 1: file path, 2: what happened and when */
-					__( '%1$s was %2$s. If you, your host or an update did this, it is expected.', 'securelite-security' ),
-					$changes[0]['path'],
-					$this->change_phrase( $changes[0] )
-				);
-			} elseif ( $changed > 1 ) {
+			if ( $changed > 0 ) {
+				// The alert stays one line; which files, and when, go in the list
+				// under it.
 				$why = sprintf(
 					/* translators: %d: number of files */
-					__( '%d watched files changed. If you, your host or an update did this, it is expected.', 'securelite-security' ),
+					_n( '%d watched file changed. If you, your host or an update did this, it is expected.', '%d watched files changed. If you, your host or an update did this, it is expected.', $changed, 'securelite-security' ),
 					$changed
 				);
 			} elseif ( $logged ) {
@@ -1016,7 +1027,8 @@ class Notifier {
 				'band'      => $band,
 				'hero'      => $hero,
 				'rows'      => $all_rows,
-				'list'      => $changed > 1 ? $change_lines : array(),
+				'list'      => $changed > 0 ? $this->change_lines( $changes, self::EMAIL_LIST_MAX ) : array(),
+				'list_more' => $this->more_line( $changed ),
 				'notes'     => $notes,
 				'button'    => array(
 					'label' => $red ? __( 'Review the finding', 'securelite-security' ) : __( 'Open dashboard', 'securelite-security' ),
