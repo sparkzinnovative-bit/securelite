@@ -61,7 +61,7 @@ class Email_Layout {
 	private static $icons = array(
 		'wall', 'eye', 'lock', 'ban', 'gauge', 'plug-x', 'user-search', 'door-exit',
 		'message-off', 'link-off', 'clock', 'file-search', 'file-alert', 'file-diff',
-		'chart-line', 'shield',
+		'chart-line', 'shield', 'file-check',
 	);
 
 	/** Prefix of the Content-ID of every embedded image. */

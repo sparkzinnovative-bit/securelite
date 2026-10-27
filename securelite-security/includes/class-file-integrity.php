@@ -65,13 +65,60 @@ class File_Integrity {
 		foreach ( $this->watch_paths() as $path ) {
 			if ( is_readable( $path ) ) {
 				$baseline[ $path ] = array(
-					'hash' => @md5_file( $path ),
-					'size' => @filesize( $path ),
+					'hash'    => @md5_file( $path ),
+					'size'    => @filesize( $path ),
+					'version' => self::header_version( $path ),
 				);
 			}
 		}
 		State::set( 'integrity_baseline', $baseline );
 		State::set( 'integrity_captured_at', time() );
+	}
+
+	/**
+	 * The Version line from a PHP file's header, the way WordPress reads plugin
+	 * headers: the first 8 KB, a line like " * Version: 1.2.3".
+	 *
+	 * @param string $path File.
+	 * @return string Empty when there is none.
+	 */
+	public static function header_version( $path ) {
+		if ( ! preg_match( '/\.php$/i', (string) $path ) || ! is_readable( $path ) ) {
+			return '';
+		}
+		$head = (string) @file_get_contents( $path, false, null, 0, 8192 );
+		if ( preg_match( '/^[ \t\/*#@]*Version:[ \t]*([0-9][0-9A-Za-z.\-+_]{0,30})/mi', $head, $m ) ) {
+			return $m[1];
+		}
+		return '';
+	}
+
+	/**
+	 * Did the version go up? Both must be known: no version, or the same one,
+	 * is an edit until shown otherwise.
+	 *
+	 * @param string $from Version in the baseline.
+	 * @param string $to   Version now.
+	 * @return bool
+	 */
+	public static function is_version_bump( $from, $to ) {
+		return '' !== (string) $from && '' !== (string) $to && version_compare( (string) $to, (string) $from, '>' );
+	}
+
+	/**
+	 * Does the file, as it is now, pass the malware scan? Unreadable or too
+	 * large to scan counts as not clean.
+	 *
+	 * @param string $path File.
+	 * @return bool
+	 */
+	private function scans_clean( $path ) {
+		if ( ! class_exists( __NAMESPACE__ . '\\Malware_Scanner' ) ) {
+			return false;
+		}
+		$read = false;
+		$hit  = ( new Malware_Scanner() )->scan_file( $path, $read );
+		return $read && empty( $hit );
 	}
 
 	/**
@@ -95,6 +142,8 @@ class File_Integrity {
 
 		$seen    = array();
 		$changes = array();
+		$routine = array();
+		$rebased = false;
 		$now     = time();
 
 		// When each open change was first noticed, carried over from the last
@@ -130,7 +179,38 @@ class File_Integrity {
 			if ( ! isset( $baseline[ $path ] ) ) {
 				$add( $path, 'new', @filemtime( $path ) );
 			} elseif ( $baseline[ $path ]['hash'] !== $hash ) {
+				$key = $this->relpath( $path ) . '|modified';
+				// A change noticed for the first time that looks like an update
+				// (the file's own Version went up) AND still passes the malware
+				// scan is routine: logged, accepted, never an alert. Decided by
+				// what the file is and contains, never by its name — a backdoor
+				// can be called hostinger-anything.php as easily as a host's file.
+				if ( ! isset( $before[ $key ] ) ) {
+					$from = isset( $baseline[ $path ]['version'] ) ? (string) $baseline[ $path ]['version'] : '';
+					$to   = self::header_version( $path );
+					if ( self::is_version_bump( $from, $to ) && $this->scans_clean( $path ) ) {
+						$baseline[ $path ] = array(
+							'hash'    => $hash,
+							'size'    => @filesize( $path ),
+							'version' => $to,
+						);
+						$rebased   = true;
+						$routine[] = array(
+							'path'  => $this->relpath( $path ),
+							'from'  => $from,
+							'to'    => $to,
+							'mtime' => (int) @filemtime( $path ),
+							'at'    => $now,
+						);
+						continue;
+					}
+				}
 				$add( $path, 'modified', @filemtime( $path ) );
+			} elseif ( ! isset( $baseline[ $path ]['version'] ) ) {
+				// Baselines from before 0.2.25 have no version. The file is
+				// unchanged, so its version now IS the baseline version.
+				$baseline[ $path ]['version'] = self::header_version( $path );
+				$rebased                      = true;
 			}
 		}
 
@@ -159,6 +239,14 @@ class File_Integrity {
 		// Always the current state, so a change that is accepted, reverted or
 		// covered by a new baseline leaves the list instead of staying forever.
 		State::set( 'integrity_last_changes', $changes );
+
+		if ( $rebased ) {
+			State::set( 'integrity_baseline', $baseline );
+		}
+		if ( $routine ) {
+			$log = (array) State::get( 'integrity_routine', array() );
+			State::set( 'integrity_routine', array_slice( array_merge( $routine, $log ), 0, 20 ) );
+		}
 		State::set( 'integrity_last_sweep', time() );
 	}
 

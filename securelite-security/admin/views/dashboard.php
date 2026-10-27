@@ -456,6 +456,23 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 				<button type="submit" class="button"><?php esc_html_e( 'These changes are expected', 'securelite-security' ); ?></button>
 			</form>
 		<?php endif; ?>
+		<?php
+		$sl_routine = array_slice( (array) State::get( 'integrity_routine', array() ), 0, 5 );
+		if ( $sl_routine ) :
+			?>
+			<p class="description" style="margin-top:12px;"><?php esc_html_e( 'Recently updated, looked routine (the version went up and the file passed the malware scan, so nothing needed doing):', 'securelite-security' ); ?></p>
+			<ul class="securelite-changes">
+			<?php foreach ( $sl_routine as $u ) : ?>
+				<li class="description">
+					<code><?php echo esc_html( $u['path'] ); ?></code>
+					<?php
+					/* translators: 1: old version, 2: new version, 3: how long ago */
+					echo esc_html( sprintf( __( '%1$s → %2$s, %3$s ago', 'securelite-security' ), $u['from'], $u['to'], human_time_diff( (int) $u['at'] ) ) );
+					?>
+				</li>
+			<?php endforeach; ?>
+			</ul>
+		<?php endif; ?>
 	</div>
 
 	<p class="description">

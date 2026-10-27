@@ -221,6 +221,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 = 0.2.25 =
 * Fixed: a watched file that changed once (for example a file your host updates itself, such as Hostinger's must-use plugin) was reported as a change in every daily summary afterwards, and stayed listed even after the file was put back. Each change now records when the file changed and when SecureLite first noticed it. The daily summary only mentions changes from the last 24 hours: a one-line alert at the top, with the files and when each changed listed under it (the first three, then "and 7 more" — the dashboard lists them all). Changes listed before this update are not reported again.
+* New: watched files that change the way an update does are recognised as routine. When a file's own Version line went up and the file passes the malware scan, SecureLite accepts it by itself, keeps the day "all clear" and mentions it in one calm line ("…was updated from version 1.2 to 1.3. It looks routine and passed the malware scan."). This is decided by what the file is and contains, never by its name, so a backdoor named after your host is still caught. An edit without a version change, a version that went down, a file with no version (such as wp-config.php) or anything the malware scan flags is still reported.
 * New: "These changes are expected" button under Recent file-integrity changes on the Dashboard. Use it after you, your host or an update changed a watched file; SecureLite takes the files as they are now and tells you if they change again. The list also shows when each file changed.
 * Fixed: on the Recovery screen, a location with a single file that changed ("1 of 1 files changed") was described as "only part of this location changed". It now says there are too few files to tell an update from an edit, and to check whether you or your host changed it at that time.
 * Improved: the logo and icons are now part of the email itself, so they show straight away without "Display images" or "Show images", including in Zoho Mail and Outlook. Opening an email contacts nothing at all, not even your own site.
@@ -320,7 +321,7 @@ The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder
 == Upgrade Notice ==
 
 = 0.2.25 =
-A file your host changed once is no longer reported in every daily summary; changes now show the file and the time, with a button to mark them as expected. Email images show without "Display images" and work in dark mode.
+Routine host and plugin file updates are recognised and no longer raise an alert; real changes show the file and the time, with a button to mark them as expected. Email images show without "Display images" and work in dark mode.
 
 = 0.2.24 =
 A redesigned daily summary email: your logo, a green, amber or red line that says how the day went, the total stopped compared with the day before, and an icon for each kind of block. The Dashboard now also lists plugins, themes and WordPress versions with updates waiting.

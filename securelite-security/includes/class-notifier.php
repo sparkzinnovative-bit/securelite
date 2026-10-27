@@ -838,6 +838,26 @@ class Notifier {
 		}
 		$changed      = count( $changes );
 		$change_lines = $this->change_lines( $changes );
+
+		// Files that changed the way an update does and passed the malware
+		// scan. Mentioned calmly when a summary goes out anyway; never the
+		// reason for one, and never amber.
+		$updated = array();
+		foreach ( (array) State::get( 'integrity_routine', array() ) as $u ) {
+			if ( is_array( $u ) && ! empty( $u['at'] ) && (int) $u['at'] >= time() - DAY_IN_SECONDS ) {
+				$updated[] = $u;
+			}
+		}
+		$updated_lines = array();
+		foreach ( $updated as $u ) {
+			$updated_lines[] = sprintf(
+				/* translators: 1: file path, 2: old version, 3: new version */
+				__( '%1$s was updated from version %2$s to %3$s. It looks routine and passed the malware scan.', 'securelite-security' ),
+				$u['path'],
+				$u['from'],
+				$u['to']
+			);
+		}
 		$site       = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 
 		// The status band: the one part of the email whose colour carries meaning.
@@ -924,6 +944,10 @@ class Notifier {
 			$body .= $held_note . "\n" . admin_url( 'edit-comments.php?comment_status=moderated' ) . "\n\n";
 		}
 
+		if ( $updated_lines ) {
+			$body .= __( 'Updated, looked routine:', 'securelite-security' ) . "\n  " . implode( "\n  ", $updated_lines ) . "\n\n";
+		}
+
 		if ( $change_lines ) {
 			$body .= __( 'Watched files changed:', 'securelite-security' ) . "\n  " . implode( "\n  ", $change_lines ) . "\n\n";
 			$body .= __( 'If you, your host or an update made these changes, mark them as expected on the dashboard. If not, open the file and look.', 'securelite-security' ) . "\n\n";
@@ -961,6 +985,13 @@ class Notifier {
 				'label' => __( 'Watched files changed', 'securelite-security' ),
 				'value' => number_format_i18n( $changed ),
 				'tone'  => 'red',
+			);
+		}
+		if ( $updated ) {
+			$all_rows[] = array(
+				'icon'  => 'file-check',
+				'label' => __( 'Files updated (looked routine)', 'securelite-security' ),
+				'value' => number_format_i18n( count( $updated ) ),
 			);
 		}
 		if ( $malware > 0 ) {
@@ -1017,6 +1048,12 @@ class Notifier {
 		}
 		if ( $held > 0 ) {
 			$notes[] = $held_note;
+		}
+		foreach ( array_slice( $updated_lines, 0, self::EMAIL_LIST_MAX ) as $line ) {
+			$notes[] = $line;
+		}
+		if ( count( $updated_lines ) > self::EMAIL_LIST_MAX ) {
+			$notes[] = self::sentence( $this->more_line( count( $updated_lines ) ) ) . '.';
 		}
 
 		$red  = ( 'red' === $band['tone'] );

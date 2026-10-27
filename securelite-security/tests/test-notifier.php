@@ -369,6 +369,19 @@ namespace {
 	ok( false !== strpos( $h, 'And 7 more — the dashboard lists them all' ), 'the rest are summed up in one line' );
 	ok( 10 === substr_count( last_body(), '— modified on' ), 'the plain-text part keeps the full list' );
 
+	echo "\nRoutine updates are mentioned calmly\n";
+	reset_all();
+	$GLOBALS['counts'] = array( 'login_url_blocked' => 303 );
+	$GLOBALS['state']['integrity_routine'] = array( array( 'path' => 'wp-content/mu-plugins/hostinger-auto-updates.php', 'from' => '1.2', 'to' => '1.3', 'mtime' => time() - 600, 'at' => time() - 600 ) );
+	$n->send_digest();
+	ok( false !== strpos( last_html(), 'All clear' ), 'a routine update keeps the day all clear' );
+	ok( false !== strpos( last_html(), 'updated from version 1.2 to 1.3. It looks routine and passed the malware scan.' ), 'it is mentioned in plain words' );
+	ok( false !== strpos( last_html(), 'cid:securelite-file-check' ), 'with its own icon row' );
+	reset_all();
+	$GLOBALS['state']['integrity_routine'] = array( array( 'path' => 'x.php', 'from' => '1', 'to' => '2', 'mtime' => time(), 'at' => time() ) );
+	$n->send_digest();
+	ok( 0 === sent_count(), 'a routine update alone does not send a summary' );
+
 	echo "\nIcons\n";
 	ok( 'shield' === SecureLite\Email_Layout::icon( 'something-new' ), 'a row with an unknown icon falls back to the shield' );
 	$ref = new ReflectionMethod( 'SecureLite\\Notifier', 'icons' );
