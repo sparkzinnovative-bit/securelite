@@ -118,9 +118,28 @@ class Notifier {
 		// The text twin rides on PHPMailer's AltBody. The hook is added for this
 		// one message and removed straight after, so no other plugin's mail is
 		// touched, and it is cleared again in case the mailer object is reused.
-		$alt = function ( $mailer ) use ( $text ) {
-			if ( is_object( $mailer ) ) {
-				$mailer->AltBody = $text; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		// The images ride in the same message as inline parts, so they show
+		// without "display images" and nothing is fetched when it is opened.
+		// wp_mail() clears the previous message's attachments before each send.
+		$images = '' !== $html ? Email_Layout::embedded( $html ) : array();
+		$dir    = defined( 'SECURELITE_DIR' ) ? SECURELITE_DIR . 'assets/email/' : '';
+		$alt    = function ( $mailer ) use ( $text, $images, $dir ) {
+			if ( ! is_object( $mailer ) ) {
+				return;
+			}
+			$mailer->AltBody = $text; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+			if ( '' === $dir || ! method_exists( $mailer, 'addEmbeddedImage' ) ) {
+				return;
+			}
+			foreach ( $images as $file => $cid ) {
+				$path = $dir . $file;
+				if ( is_readable( $path ) ) {
+					try {
+						$mailer->addEmbeddedImage( $path, $cid, $file, 'base64', 'image/png' );
+					} catch ( \Exception $e ) {
+						continue; // The alt text stands in for it.
+					}
+				}
 			}
 		};
 		$headers = array();
@@ -496,16 +515,11 @@ class Notifier {
 			$count
 		);
 		$body .= "\n\n";
-		foreach ( array_slice( $changes, 0, 10 ) as $c ) {
-			$body .= '  ' . ( isset( $c['change'] ) ? $c['change'] : '?' ) . '  ' . ( isset( $c['path'] ) ? $c['path'] : '?' ) . "\n";
-		}
-		$body .= "\n" . __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-security' );
+		$list  = $this->change_lines( $changes );
+		$body .= '  ' . implode( "\n  ", $list ) . "\n";
+		$body .= "\n" . __( 'If you, your host or an update made this change, it is expected: mark it as expected on the dashboard. If not, it is worth looking at now.', 'securelite-security' );
 		$body .= "\n\n" . admin_url( 'admin.php?page=securelite' );
 
-		$list = array();
-		foreach ( array_slice( $changes, 0, 10 ) as $c ) {
-			$list[] = ( isset( $c['change'] ) ? $c['change'] : '?' ) . '  ' . ( isset( $c['path'] ) ? $c['path'] : '?' );
-		}
 		$title = sprintf(
 			/* translators: %d: number of files */
 			_n( '%d watched file changed', '%d watched files changed', $count, 'securelite-security' ),
@@ -571,6 +585,51 @@ class Notifier {
 			'user_enum_blocked' => __( 'username-enumeration attempts blocked', 'securelite-security' ),
 			'login_url_blocked' => __( 'hits on the old login address turned away', 'securelite-security' ),
 		);
+	}
+
+	/**
+	 * "modified on 25 Oct, 14:02", in the site's time zone.
+	 *
+	 * @param array $c A change from integrity_last_changes.
+	 * @return string
+	 */
+	private function change_phrase( array $c ) {
+		$what  = array(
+			'modified' => __( 'modified', 'securelite-security' ),
+			'new'      => __( 'added', 'securelite-security' ),
+			'deleted'  => __( 'deleted', 'securelite-security' ),
+		);
+		$verb  = isset( $c['change'], $what[ $c['change'] ] ) ? $what[ $c['change'] ] : __( 'changed', 'securelite-security' );
+		$stamp = ! empty( $c['mtime'] ) ? (int) $c['mtime'] : ( ! empty( $c['first_seen'] ) ? (int) $c['first_seen'] : 0 );
+		if ( $stamp <= 1 ) {
+			return $verb;
+		}
+		$when = function_exists( 'wp_date' ) ? (string) wp_date( 'j M, H:i', $stamp ) : gmdate( 'j M, H:i', $stamp );
+		/* translators: 1: modified/added/deleted, 2: date and time */
+		return sprintf( __( '%1$s on %2$s', 'securelite-security' ), $verb, $when );
+	}
+
+	/**
+	 * One line per changed file: "wp-config.php — modified on 25 Oct, 14:02".
+	 *
+	 * @param array $changes Changes.
+	 * @return string[]
+	 */
+	private function change_lines( array $changes ) {
+		$out = array();
+		foreach ( array_slice( $changes, 0, 10 ) as $c ) {
+			if ( is_array( $c ) ) {
+				$out[] = ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c );
+			}
+		}
+		if ( count( $changes ) > 10 ) {
+			$out[] = sprintf(
+				/* translators: %d: number of additional files */
+				_n( 'and %d more', 'and %d more', count( $changes ) - 10, 'securelite-security' ),
+				count( $changes ) - 10
+			);
+		}
+		return $out;
 	}
 
 	/**
@@ -751,8 +810,18 @@ class Notifier {
 			}
 		}
 		$scanned_at = (int) State::get( 'malware_scanned_at', 0 );
-		$changes    = State::get( 'integrity_last_changes', array() );
-		$changed    = is_array( $changes ) ? count( $changes ) : 0;
+		// Only file changes first noticed in the last 24 hours are news. One
+		// noticed earlier is still on the dashboard until it is marked as
+		// expected, but repeating it every day would teach people to skim past
+		// the one that matters.
+		$changes = array();
+		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
+			if ( is_array( $c ) && ! empty( $c['first_seen'] ) && (int) $c['first_seen'] >= time() - DAY_IN_SECONDS ) {
+				$changes[] = $c;
+			}
+		}
+		$changed      = count( $changes );
+		$change_lines = $this->change_lines( $changes );
 		$site       = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 
 		// The status band: the one part of the email whose colour carries meaning.
@@ -767,10 +836,17 @@ class Notifier {
 				'text'  => __( 'Review it on the dashboard before deleting anything.', 'securelite-security' ),
 			);
 		} elseif ( $changed > 0 || $logged || $held > 0 || ( $moved && $posture < $previous ) ) {
-			if ( $changed > 0 ) {
+			if ( 1 === $changed ) {
+				$why = sprintf(
+					/* translators: 1: file path, 2: what happened and when */
+					__( '%1$s was %2$s. If you, your host or an update did this, it is expected.', 'securelite-security' ),
+					$changes[0]['path'],
+					$this->change_phrase( $changes[0] )
+				);
+			} elseif ( $changed > 1 ) {
 				$why = sprintf(
 					/* translators: %d: number of files */
-					_n( '%d watched file changed. If you or your host just updated the site, this is expected.', '%d watched files changed. If you or your host just updated the site, this is expected.', $changed, 'securelite-security' ),
+					__( '%d watched files changed. If you, your host or an update did this, it is expected.', 'securelite-security' ),
 					$changed
 				);
 			} elseif ( $logged ) {
@@ -835,6 +911,11 @@ class Notifier {
 		if ( $held > 0 ) {
 			$body .= sprintf( '  %s  %s', str_pad( number_format_i18n( $held ), 7, ' ', STR_PAD_LEFT ), __( 'comments waiting for your approval', 'securelite-security' ) ) . "\n\n";
 			$body .= $held_note . "\n" . admin_url( 'edit-comments.php?comment_status=moderated' ) . "\n\n";
+		}
+
+		if ( $change_lines ) {
+			$body .= __( 'Watched files changed:', 'securelite-security' ) . "\n  " . implode( "\n  ", $change_lines ) . "\n\n";
+			$body .= __( 'If you, your host or an update made these changes, mark them as expected on the dashboard. If not, open the file and look.', 'securelite-security' ) . "\n\n";
 		}
 
 		if ( ! $lines ) {
@@ -935,6 +1016,7 @@ class Notifier {
 				'band'      => $band,
 				'hero'      => $hero,
 				'rows'      => $all_rows,
+				'list'      => $changed > 1 ? $change_lines : array(),
 				'notes'     => $notes,
 				'button'    => array(
 					'label' => $red ? __( 'Review the finding', 'securelite-security' ) : __( 'Open dashboard', 'securelite-security' ),

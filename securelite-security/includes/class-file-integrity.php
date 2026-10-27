@@ -75,6 +75,16 @@ class File_Integrity {
 	}
 
 	/**
+	 * The owner says the current changes are expected: take the files as they
+	 * are now as the new known-good state, and clear the list and its alert memo.
+	 */
+	public function accept_changes() {
+		$this->capture_baseline();
+		State::set( 'integrity_last_changes', array() );
+		State::delete( 'notified_integrity' );
+	}
+
+	/**
 	 * Compare current state against the baseline and enqueue any drift.
 	 */
 	public function sweep() {
@@ -85,43 +95,70 @@ class File_Integrity {
 
 		$seen    = array();
 		$changes = array();
+		$now     = time();
+
+		// When each open change was first noticed, carried over from the last
+		// sweep. Until 0.2.24 a change stayed in the list with no date, so a file
+		// the host edited once was reported as news in every summary after it.
+		$before = array();
+		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
+			if ( is_array( $c ) && isset( $c['path'], $c['change'] ) ) {
+				// A change listed before 0.2.24 has no date. It was already known,
+				// so it must not come back as news after the update.
+				$before[ $c['path'] . '|' . $c['change'] ] = isset( $c['first_seen'] ) ? (int) $c['first_seen'] : 1;
+			}
+		}
+		$add = function ( $path, $change, $mtime ) use ( &$changes, $before, $now ) {
+			$rel       = $this->relpath( $path );
+			$key       = $rel . '|' . $change;
+			$changes[] = array(
+				'path'       => $rel,
+				'change'     => $change,
+				'mtime'      => (int) $mtime,
+				'first_seen' => isset( $before[ $key ] ) ? $before[ $key ] : $now,
+			);
+		};
 
 		foreach ( $this->watch_paths() as $path ) {
 			$seen[] = $path;
 			if ( ! is_readable( $path ) ) {
 				continue;
 			}
+			clearstatcache( true, $path );
 			$hash = @md5_file( $path );
 
 			if ( ! isset( $baseline[ $path ] ) ) {
-				$changes[] = array(
-					'path'   => $this->relpath( $path ),
-					'change' => 'new',
-				);
+				$add( $path, 'new', @filemtime( $path ) );
 			} elseif ( $baseline[ $path ]['hash'] !== $hash ) {
-				$changes[] = array(
-					'path'   => $this->relpath( $path ),
-					'change' => 'modified',
-				);
+				$add( $path, 'modified', @filemtime( $path ) );
 			}
 		}
 
 		// Detect deletions of previously-watched files.
 		foreach ( array_keys( $baseline ) as $known ) {
 			if ( ! in_array( $known, $seen, true ) && ! file_exists( $known ) ) {
-				$changes[] = array(
-					'path'   => $this->relpath( $known ),
-					'change' => 'deleted',
-				);
+				$add( $known, 'deleted', 0 );
 			}
 		}
 
-		if ( ! empty( $changes ) ) {
+		// Log only what is new this sweep — not the same change every few minutes.
+		$fresh = array_values(
+			array_filter(
+				$changes,
+				function ( $c ) use ( $now ) {
+					return $c['first_seen'] >= $now;
+				}
+			)
+		);
+		if ( $fresh ) {
 			// PHP appearing in uploads is always high severity.
 			$severity = 2;
-			Queue::add( 'file_integrity', array( 'changes' => $changes ), $severity );
-			State::set( 'integrity_last_changes', $changes );
+			Queue::add( 'file_integrity', array( 'changes' => $fresh ), $severity );
 		}
+
+		// Always the current state, so a change that is accepted, reverted or
+		// covered by a new baseline leaves the list instead of staying forever.
+		State::set( 'integrity_last_changes', $changes );
 		State::set( 'integrity_last_sweep', time() );
 	}
 

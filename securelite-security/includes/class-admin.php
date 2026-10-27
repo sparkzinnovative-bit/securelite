@@ -39,6 +39,9 @@ class Admin {
 		// Prove email delivery now rather than waiting for the first summary.
 		add_action( 'admin_post_securelite_test_email', array( $this, 'handle_test_email' ) );
 
+		// "I made these file changes" — take the files as they are now.
+		add_action( 'admin_post_securelite_accept_changes', array( $this, 'handle_accept_changes' ) );
+
 		// Other plugins' promos, review asks and upsells hook admin_notices and
 		// landed inside SecureLite's cards. On SecureLite screens only, drop the
 		// third-party callbacks before admin-header.php fires those hooks. Core
@@ -177,6 +180,33 @@ class Admin {
 
 		$back = wp_get_referer();
 		wp_safe_redirect( $back ? $back : admin_url( 'admin.php?page=securelite-settings' ) );
+		exit;
+	}
+
+	/**
+	 * The owner confirms the listed file changes are expected (an update, a
+	 * host's own file, an edit they made). The files as they are now become
+	 * the known-good state.
+	 */
+	public function handle_accept_changes() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'securelite-security' ) );
+		}
+		check_admin_referer( 'securelite_accept_changes' );
+
+		( new File_Integrity() )->accept_changes();
+
+		set_transient(
+			'securelite_trust_ip_notice_' . get_current_user_id(),
+			array(
+				'type'    => 'success',
+				'message' => __( 'Marked as expected. SecureLite now treats these files as they are today, and will tell you if they change again.', 'securelite-security' ),
+			),
+			5 * MINUTE_IN_SECONDS
+		);
+
+		$back = wp_get_referer();
+		wp_safe_redirect( $back ? $back : admin_url( 'admin.php?page=securelite' ) );
 		exit;
 	}
 

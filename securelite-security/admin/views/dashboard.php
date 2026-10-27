@@ -436,9 +436,25 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 		<?php else : ?>
 			<ul class="securelite-changes">
 			<?php foreach ( $last_changes as $c ) : ?>
-				<li><code><?php echo esc_html( $c['path'] ); ?></code> — <?php echo esc_html( $c['change'] ); ?></li>
+				<li>
+					<code><?php echo esc_html( $c['path'] ); ?></code> — <?php echo esc_html( $c['change'] ); ?>
+					<?php if ( ! empty( $c['mtime'] ) ) : ?>
+						<span class="description">
+							<?php
+							/* translators: 1: date and time, 2: how long ago */
+							echo esc_html( sprintf( __( 'on %1$s (%2$s ago)', 'securelite-security' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $c['mtime'] ), human_time_diff( (int) $c['mtime'] ) ) );
+							?>
+						</span>
+					<?php endif; ?>
+				</li>
 			<?php endforeach; ?>
 			</ul>
+			<p class="description" style="max-width:74ch;"><?php esc_html_e( 'If you, your host or an update made these changes, mark them as expected. If not, open the file and look before doing anything else.', 'securelite-security' ); ?></p>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="securelite_accept_changes" />
+				<?php wp_nonce_field( 'securelite_accept_changes' ); ?>
+				<button type="submit" class="button"><?php esc_html_e( 'These changes are expected', 'securelite-security' ); ?></button>
+			</form>
 		<?php endif; ?>
 	</div>
 

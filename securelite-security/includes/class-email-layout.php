@@ -4,15 +4,22 @@
  *
  * Built for mail clients, not browsers: tables for layout, inline styles only
  * (Gmail drops <style> blocks), PNG images (Gmail and Outlook drop SVG) and no
- * web fonts. Every image is served from the site's own plugin folder, so
- * opening an email contacts nothing but the site that sent it. Every image has
- * alt text, so a client that blocks images still reads correctly.
+ * web fonts. Every image travels inside the email itself (an embedded "cid:"
+ * part, a few KB in all), so it shows without the reader having to allow
+ * images, works from sites a mail service cannot reach (localhost, staging),
+ * and opening an email contacts nothing at all. Every image has alt text.
+ *
+ * Dark mode: Gmail and Outlook recolour emails in dark mode by themselves and
+ * no markup can stop all of them. So the frame is light, and the brand comes
+ * from the logo tile and the gold rule, which recolour cleanly. A dark header
+ * gets flipped to a pale one, which is what looked wrong.
  *
  * The frame never carries information the plain-text part does not. The
  * Notifier always sends both, and the text part is the record.
  *
  * Colour rules:
- *  - Brand (near-black green, gold) is used only in the header and the button.
+ *  - Brand (near-black green, gold) is used only in the logo, the rule under
+ *    the header and the button.
  *    Gold is never used for text: it is too faint on white to read.
  *  - The status band is the only part that changes colour, and it carries
  *    meaning: green = nothing to do, amber = worth a look, red = act now.
@@ -57,15 +64,34 @@ class Email_Layout {
 		'chart-line', 'shield',
 	);
 
+	/** Prefix of the Content-ID of every embedded image. */
+	const CID = 'securelite-';
+
 	/**
-	 * URL of an image in assets/email/.
+	 * Reference to an embedded image in assets/email/. The Notifier attaches
+	 * the file under the same Content-ID when it sends.
 	 *
 	 * @param string $name File name without extension.
 	 * @return string
 	 */
 	public static function image( $name ) {
-		$base = defined( 'SECURELITE_URL' ) ? SECURELITE_URL : '';
-		return $base . 'assets/email/' . $name . '.png';
+		return 'cid:' . self::CID . preg_replace( '/[^a-z0-9\-]/', '', (string) $name );
+	}
+
+	/**
+	 * Every image an email refers to, as file name => Content-ID.
+	 *
+	 * @param string $html Rendered email.
+	 * @return array<string,string>
+	 */
+	public static function embedded( $html ) {
+		$out = array();
+		if ( preg_match_all( '/cid:' . preg_quote( self::CID, '/' ) . '([a-z0-9\-]+)/', (string) $html, $m ) ) {
+			foreach ( array_unique( $m[1] ) as $name ) {
+				$out[ $name . '.png' ] = self::CID . $name;
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -127,24 +153,24 @@ class Email_Layout {
 		$h .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F8F6;"><tr><td align="center" style="padding:24px 12px;">';
 		$h .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border:1px solid #ECEAE4;border-radius:12px;font-family:' . $font . ';color:#1a1a1a;">';
 
-		// Header: logo and name on the left.
-		$h .= '<tr><td style="background:' . self::INK . ';border-radius:12px 12px 0 0;padding:14px 20px;">';
+		// Header: logo and name on the left, on white, with the gold rule.
+		$h .= '<tr><td style="border-radius:12px 12px 0 0;padding:16px 20px 14px;">';
 		$h .= '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>';
-		$h .= '<td style="vertical-align:middle;padding-right:10px;"><img src="' . self::u( self::image( 'logo' ) ) . '" width="32" height="32" alt="SecureLite" style="display:block;border:0;border-radius:6px;"></td>';
+		$h .= '<td style="vertical-align:middle;padding-right:10px;"><img src="' . self::e( self::image( 'logo' ) ) . '" width="36" height="36" alt="SecureLite" style="display:block;border:0;border-radius:8px;"></td>';
 		$h .= '<td style="vertical-align:middle;text-align:left;">';
-		$h .= '<div style="font-size:15px;font-weight:600;color:' . self::PAPER . ';line-height:1.2;">SecureLite</div>';
+		$h .= '<div style="font-size:16px;font-weight:600;color:' . self::INK . ';line-height:1.2;">SecureLite</div>';
 		if ( '' !== $a['date'] ) {
-			$h .= '<div style="font-size:12px;color:#B4B2A9;line-height:1.4;">' . self::e( $a['date'] ) . '</div>';
+			$h .= '<div style="font-size:12px;color:#5F5E5A;line-height:1.4;">' . self::e( $a['date'] ) . '</div>';
 		}
 		$h .= '</td></tr></table></td></tr>';
-		$h .= '<tr><td style="height:3px;line-height:3px;font-size:0;background:' . self::GOLD . ';">&nbsp;</td></tr>';
+		$h .= '<tr><td style="padding:0 20px;"><div style="height:3px;line-height:3px;font-size:0;background:' . self::GOLD . ';border-radius:2px;">&nbsp;</div></td></tr>';
 
 		// Status band.
 		if ( is_array( $a['band'] ) ) {
 			$tone = isset( self::$tones[ $a['band']['tone'] ] ) ? self::$tones[ $a['band']['tone'] ] : self::$tones['green'];
 			$h   .= '<tr><td style="padding:16px 20px 0;">';
 			$h   .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:' . $tone[0] . ';border-radius:8px;"><tr>';
-			$h   .= '<td style="width:22px;padding:11px 0 11px 14px;vertical-align:top;"><img src="' . self::u( self::image( $tone[3] ) ) . '" width="18" height="18" alt="" style="display:block;border:0;"></td>';
+			$h   .= '<td style="width:22px;padding:11px 0 11px 14px;vertical-align:top;"><img src="' . self::e( self::image( $tone[3] ) ) . '" width="18" height="18" alt="" style="display:block;border:0;"></td>';
 			$h   .= '<td style="padding:10px 14px 10px 8px;vertical-align:top;">';
 			$h   .= '<div style="font-size:14px;font-weight:600;color:' . $tone[1] . ';line-height:1.45;">' . self::e( $a['band']['title'] ) . '</div>';
 			if ( ! empty( $a['band']['text'] ) ) {
@@ -184,7 +210,7 @@ class Email_Layout {
 				}
 				$icon = self::icon( isset( $r['icon'] ) ? (string) $r['icon'] : '' );
 				$h   .= '<tr>';
-				$h   .= '<td style="width:24px;padding:9px 0;vertical-align:top;' . $line . '"><img src="' . self::u( self::image( $icon ) ) . '" width="16" height="16" alt="" style="display:block;border:0;margin-top:1px;"></td>';
+				$h   .= '<td style="width:24px;padding:9px 0;vertical-align:top;' . $line . '"><img src="' . self::e( self::image( $icon ) ) . '" width="16" height="16" alt="" style="display:block;border:0;margin-top:1px;"></td>';
 				$h   .= '<td style="padding:9px 8px 9px 0;vertical-align:top;color:#5F5E5A;text-align:left;' . $line . '">' . self::e( $r['label'] );
 				if ( ! empty( $r['note'] ) ) {
 					$h .= '<div style="font-size:12px;color:#888780;">' . self::e( $r['note'] ) . '</div>';

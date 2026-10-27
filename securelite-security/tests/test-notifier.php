@@ -39,14 +39,20 @@ namespace {
 			return false;
 		}
 		$is_html = false !== stripos( implode( "\n", (array) $headers ), 'text/html' );
-		$mailer  = new stdClass();
-		$mailer->AltBody = '';
+		$mailer  = new Stub_Mailer();
 		foreach ( (array) ( $GLOBALS['hooks']['phpmailer_init'] ?? array() ) as $cb ) { $cb( $mailer ); }
-		$html = $is_html ? $body : '';
-		$body = $is_html ? $mailer->AltBody : $body;
-		$GLOBALS['sent'][] = compact( 'to', 'subject', 'body', 'html' );
+		$html   = $is_html ? $body : '';
+		$body   = $is_html ? $mailer->AltBody : $body;
+		$images = $mailer->embedded;
+		$GLOBALS['sent'][] = compact( 'to', 'subject', 'body', 'html', 'images' );
 		return true;
 	}
+	class Stub_Mailer {
+		public $AltBody = '';
+		public $embedded = array();
+		public function addEmbeddedImage( $path, $cid, $name = '', $enc = 'base64', $type = '' ) { $this->embedded[ $cid ] = $path; return is_readable( $path ); }
+	}
+	define( 'SECURELITE_DIR', dirname( __DIR__ ) . '/' );
 	function wp_next_scheduled( $h ) { return $GLOBALS['next'][ $h ] ?? false; }
 	function get_bloginfo( $k ) { return 'Example Clinic'; }
 	function wp_specialchars_decode( $s, $q = null ) { return $s; }
@@ -94,6 +100,7 @@ namespace {
 		$GLOBALS['sources'] = 0;
 	}
 	function last_body() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['body'] : ''; }
+	function last_images() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['images'] : array(); }
 	function last_html() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['html'] : ''; }
 	function last_subject() { return $GLOBALS['sent'] ? end( $GLOBALS['sent'] )['subject'] : ''; }
 	function sent_count() { return count( $GLOBALS['sent'] ); }
@@ -199,7 +206,7 @@ namespace {
 	$n->check_critical();
 	ok( 1 === sent_count(), 'a watched-file change alerts' );
 	ok( false !== strpos( last_body(), 'wp-config.php' ), 'the file is named' );
-	ok( false !== stripos( last_body(), 'this is expected' ), 'the alert allows for the innocent explanation' );
+	ok( false !== stripos( last_body(), 'it is expected' ), 'the alert allows for the innocent explanation' );
 	$n->check_critical();
 	ok( 1 === sent_count(), 'the same change does not alert twice' );
 
@@ -266,12 +273,16 @@ namespace {
 	$t = last_body();
 	ok( '' !== $h && false !== strpos( $h, '<table' ), 'the summary is sent as HTML' );
 	ok( false !== strpos( $t, 'No action is needed' ) && false === strpos( $t, '<' ), 'a complete plain-text twin goes with it' );
-	ok( false !== strpos( $h, 'assets/email/logo.png' ), 'the logo is in the header' );
+	ok( false !== strpos( $h, 'cid:securelite-logo' ), 'the logo is in the header' );
+	ok( 0 === preg_match( '/src="https?:/', $h ), 'no image is fetched from anywhere when the email is opened' );
+	$imgs = last_images();
+	ok( isset( $imgs['securelite-logo'], $imgs['securelite-wall'], $imgs['securelite-band-green'] ) && is_readable( $imgs['securelite-logo'] ), 'the logo, row icons and band icon are embedded in the email' );
+	ok( ! isset( $imgs['securelite-band-red'] ), 'only the images this email uses are embedded' );
 	ok( false !== strpos( $h, 'All clear on Example Clinic' ) && false !== strpos( $h, '#EAF3DE' ), 'a normal day gets the green all-clear band' );
 	ok( false !== strpos( $h, '>386<' ), 'the hero shows the total stopped (logins + firewall + lockouts)' );
 	ok( false !== strpos( $h, 'harmful requests from 47 sources' ), 'the hero gives one sources number' );
 	ok( false !== strpos( $h, 'text-align:center' ), 'the hero is centred' );
-	ok( false !== strpos( $h, 'email/wall.png' ) && false !== strpos( $h, 'email/lock.png' ) && false !== strpos( $h, 'email/ban.png' ), 'each row has its own icon' );
+	ok( false !== strpos( $h, 'cid:securelite-wall' ) && false !== strpos( $h, 'cid:securelite-lock' ) && false !== strpos( $h, 'cid:securelite-ban' ), 'each row has its own icon' );
 	ok( false !== strpos( $h, 'Malware scan' ) && false !== strpos( $h, 'Clean' ), 'a recent clean scan is shown as Clean' );
 	ok( 0 === preg_match( '/\b\d{1,3}(\.\d{1,3}){3}\b/', $h ), 'the HTML contains NO IP addresses either' );
 	ok( false !== strpos( last_subject(), 'All clear, 386 harmful requests stopped' ), 'the subject says how the day went' );
@@ -304,7 +315,7 @@ namespace {
 	$n->send_digest();
 	$h = last_html();
 	ok( false !== strpos( $h, 'Suspicious code found in 1 file' ) && false !== strpos( $h, '#FCEBEB' ), 'malware turns the band red' );
-	ok( false !== strpos( $h, 'Review the finding' ) && false !== strpos( $h, 'email/file-alert.png' ), 'the button and the malware row change with it' );
+	ok( false !== strpos( $h, 'Review the finding' ) && false !== strpos( $h, 'cid:securelite-file-alert' ), 'the button and the malware row change with it' );
 	ok( false === strpos( $h, 'All clear' ), 'a day with malware is never called all clear' );
 	ok( false !== strpos( last_subject(), 'Action needed' ), 'the subject says action is needed' );
 	ok( 0 === strpos( last_body(), 'Suspicious code found' ), 'the text part leads with it too' );
@@ -317,9 +328,33 @@ namespace {
 
 	reset_all();
 	$GLOBALS['counts'] = array( 'firewall_blocked' => 5 );
+	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-config.php', 'change' => 'modified', 'mtime' => 1761400920, 'first_seen' => time() - 600 ) );
+	$n->send_digest();
+	ok( false !== strpos( last_html(), 'Something needs a look' ), 'a file changed in the last 24 hours turns the band amber' );
+	ok( false !== strpos( last_html(), 'wp-config.php was modified on' ), 'the band names the file and when it changed' );
+	ok( false !== strpos( last_body(), 'wp-config.php — modified on' ), 'the text part lists it too' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'login_url_blocked' => 303 );
+	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-content/mu-plugins/hostinger-auto-updates.php', 'change' => 'modified', 'mtime' => time() - 2 * 86400, 'first_seen' => time() - 2 * 86400 ) );
+	$n->send_digest();
+	ok( false !== strpos( last_html(), 'All clear' ), 'a change noticed two days ago is not reported again as news' );
+	ok( false === strpos( last_html() . last_body(), 'hostinger-auto-updates.php' ), 'the old change is left to the dashboard, not repeated in the email' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 3 );
 	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-config.php', 'change' => 'modified' ) );
 	$n->send_digest();
-	ok( false !== strpos( last_html(), '1 watched file changed' ), 'a changed watched file turns the band amber and says so' );
+	ok( false !== strpos( last_html(), 'All clear' ), 'an undated change from before 0.2.24 is not news after the update' );
+
+	reset_all();
+	$GLOBALS['counts'] = array( 'firewall_blocked' => 3 );
+	$GLOBALS['state']['integrity_last_changes'] = array(
+		array( 'path' => 'wp-config.php', 'change' => 'modified', 'mtime' => time() - 60, 'first_seen' => time() - 60 ),
+		array( 'path' => '.htaccess', 'change' => 'modified', 'mtime' => time() - 60, 'first_seen' => time() - 60 ),
+	);
+	$n->send_digest();
+	ok( false !== strpos( last_html(), '2 watched files changed' ) && false !== strpos( last_html(), '.htaccess — modified on' ), 'several changed files are listed with their times' );
 
 	echo "\nIcons\n";
 	ok( 'shield' === SecureLite\Email_Layout::icon( 'something-new' ), 'a row with an unknown icon falls back to the shield' );
@@ -342,7 +377,7 @@ namespace {
 	ok( false !== strpos( last_body(), 'shell.php' ), 'the alert still has its plain-text part' );
 	reset_all();
 	$n->send_test();
-	ok( false !== strpos( last_html(), 'Your site can send its security emails' ) && false !== strpos( last_html(), 'logo.png' ), 'the test email shows the real design' );
+	ok( false !== strpos( last_html(), 'Your site can send its security emails' ) && isset( last_images()['securelite-logo'] ), 'the test email shows the real design' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

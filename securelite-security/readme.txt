@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.24
+Stable tag: 0.2.25
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,13 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.25 =
+* Fixed: a watched file that changed once (for example a file your host updates itself, such as Hostinger's must-use plugin) was reported as a change in every daily summary afterwards, and stayed listed even after the file was put back. Each change now records when the file changed and when SecureLite first noticed it. The daily summary only mentions changes from the last 24 hours, and names the file and the time ("wp-content/mu-plugins/… was modified on 26 Oct, 14:02"). Changes listed before this update are not reported again.
+* New: "These changes are expected" button under Recent file-integrity changes on the Dashboard. Use it after you, your host or an update changed a watched file; SecureLite takes the files as they are now and tells you if they change again. The list also shows when each file changed.
+* Fixed: on the Recovery screen, a location with a single file that changed ("1 of 1 files changed") was described as "only part of this location changed". It now says there are too few files to tell an update from an edit, and to check whether you or your host changed it at that time.
+* Improved: the logo and icons are now part of the email itself, so they show straight away without "Display images" or "Show images", including in Zoho Mail and Outlook. Opening an email contacts nothing at all, not even your own site.
+* Improved: the email has a light header, so it stays readable when Gmail or Outlook switch it to dark mode, and the icons are in colours that show on both light and dark backgrounds.
+
 = 0.2.24 =
 * Improved: the daily summary email is redesigned. It now carries the SecureLite logo, opens with a coloured line that tells you at a glance how the day went (green: all clear, amber: something worth a look, red: act now), shows the total stopped in the last 24 hours with how it compares to the day before, and lists each kind of block with its own icon. The subject line says the same, so you can tell how the day went without opening it. A day with a malware finding is never called all clear.
 * Improved: the immediate malware and changed-file alerts and the test email use the same design.
@@ -311,6 +318,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
 
 == Upgrade Notice ==
+
+= 0.2.25 =
+A file your host changed once is no longer reported in every daily summary; changes now show the file and the time, with a button to mark them as expected. Email images show without "Display images" and work in dark mode.
 
 = 0.2.24 =
 A redesigned daily summary email: your logo, a green, amber or red line that says how the day went, the total stopped compared with the day before, and an icon for each kind of block. The Dashboard now also lists plugins, themes and WordPress versions with updates waiting.

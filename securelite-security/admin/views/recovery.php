@@ -218,7 +218,10 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 				<?php foreach ( $sl_groups as $g ) : ?>
 					<tr>
 						<td>
-							<?php if ( empty( $g['bulk'] ) ) : ?>
+							<?php $sl_whole = ( empty( $g['bulk'] ) && (int) $g['changed'] === (int) $g['total'] ); ?>
+							<?php if ( $sl_whole ) : ?>
+								<span class="securelite-sev sev-1"><?php esc_html_e( 'Check', 'securelite-security' ); ?></span>
+							<?php elseif ( empty( $g['bulk'] ) ) : ?>
 								<span class="securelite-sev sev-1"><?php esc_html_e( 'Targeted', 'securelite-security' ); ?></span>
 							<?php else : ?>
 								<span class="securelite-sev"><?php esc_html_e( 'Bulk copy', 'securelite-security' ); ?></span>
@@ -235,7 +238,9 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 									(int) $g['total']
 								);
 								echo ' ';
-								if ( empty( $g['bulk'] ) ) {
+								if ( $sl_whole ) {
+									esc_html_e( 'Everything here changed, but there are too few files to tell an update from an edit. Check whether you or your host changed it at that time; if not, open it.', 'securelite-security' );
+								} elseif ( empty( $g['bulk'] ) ) {
 									esc_html_e( 'Only part of this location changed — that is what an injection into existing code looks like. Worth opening.', 'securelite-security' );
 								} else {
 									esc_html_e( 'Nearly everything here was written at once, which is an install or an update rather than an edit.', 'securelite-security' );
