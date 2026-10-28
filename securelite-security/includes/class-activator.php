@@ -88,6 +88,14 @@ class Activator {
 			}
 		}
 
+		// 0.2.26: 0.2.25 accepted some watched-file changes by itself (version
+		// went up, malware scan clean). That proves neither who made the change
+		// nor that it is safe, so each one goes back on the dashboard list for
+		// the owner to confirm once. No email: they are not new.
+		if ( '' !== $from && version_compare( $from, '0.2.26', '<' ) && class_exists( __NAMESPACE__ . '\\File_Integrity' ) ) {
+			( new File_Integrity() )->reopen_auto_accepted();
+		}
+
 		// 0.2.8 stopped trusting forwarded IP headers from any connection. An
 		// existing site with proxy mode on is overwhelmingly a Cloudflare site;
 		// without the preset its visitors would suddenly share Cloudflare's

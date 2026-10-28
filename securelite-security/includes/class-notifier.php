@@ -480,11 +480,19 @@ class Notifier {
 	 * A change to one of the files an attacker edits first.
 	 */
 	private function check_integrity() {
-		$changes = State::get( 'integrity_last_changes', array() );
-		if ( ! is_array( $changes ) || ! $changes ) {
+		$changes = array();
+		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
+			// Changes 0.2.25 had accepted by itself are back on the dashboard
+			// for one review. They are not new, so they are not emailed.
+			if ( is_array( $c ) && ! ( isset( $c['note'] ) && 'auto_accepted' === $c['note'] ) ) {
+				$changes[] = $c;
+			}
+		}
+		if ( ! $changes ) {
 			State::delete( 'notified_integrity' );
 			return;
 		}
+		$updates = self::all_likely_updates( $changes );
 
 		$paths = array();
 		foreach ( $changes as $c ) {
@@ -511,7 +519,9 @@ class Notifier {
 		$body .= "\n\n";
 		$body .= '  ' . implode( "\n  ", $this->change_lines( $changes ) ) . "\n";
 		$list  = $this->change_lines( $changes, self::EMAIL_LIST_MAX );
-		$body .= "\n" . __( 'If you, your host or an update made this change, it is expected: mark it as expected on the dashboard. If not, it is worth looking at now.', 'securelite-security' );
+		$body .= "\n" . ( $updates
+			? __( 'The version went up and no malware signature matched, so this is most likely an update. SecureLite cannot confirm who made it: if you or your host expected it, mark it as expected on the dashboard.', 'securelite-security' )
+			: __( 'If you, your host or an update made this change, it is expected: mark it as expected on the dashboard. If not, it is worth looking at now.', 'securelite-security' ) );
 		$body .= "\n\n" . admin_url( 'admin.php?page=securelite' );
 
 		$title = sprintf(
@@ -526,7 +536,9 @@ class Notifier {
 				'band'      => array(
 					'tone'  => 'amber',
 					'title' => $title,
-					'text'  => __( 'If you or your host just updated the site, this is expected and you can ignore it. If not, it is worth looking at now.', 'securelite-security' ),
+					'text'  => $updates
+						? __( 'Most likely an update: the version went up and no malware signature matched. Not verified, so confirm it on the dashboard.', 'securelite-security' )
+						: __( 'If you or your host just updated the site, this is expected. If not, it is worth looking at now.', 'securelite-security' ),
 				),
 				'list'      => $list,
 				'list_more' => $this->more_line( $count ),
@@ -541,6 +553,22 @@ class Notifier {
 			State::set( 'notified_integrity', $fingerprint );
 			$this->stamp_alert( 'integrity' );
 		}
+	}
+
+	/**
+	 * Is every change in the list most likely an update (version went up,
+	 * no malware signature matched)? Decides only the wording.
+	 *
+	 * @param array $changes Changes.
+	 * @return bool
+	 */
+	private static function all_likely_updates( array $changes ) {
+		foreach ( $changes as $c ) {
+			if ( ! is_array( $c ) || ! isset( $c['kind'] ) || 'update' !== $c['kind'] ) {
+				return false;
+			}
+		}
+		return (bool) $changes;
 	}
 
 	/**
@@ -595,6 +623,10 @@ class Notifier {
 			'deleted'  => __( 'deleted', 'securelite-security' ),
 		);
 		$verb  = isset( $c['change'], $what[ $c['change'] ] ) ? $what[ $c['change'] ] : __( 'changed', 'securelite-security' );
+		if ( isset( $c['kind'], $c['from'], $c['to'] ) && 'update' === $c['kind'] ) {
+			/* translators: 1: old version, 2: new version */
+			$verb = sprintf( __( 'updated from version %1$s to %2$s (most likely an update, not verified)', 'securelite-security' ), $c['from'], $c['to'] );
+		}
 		$stamp = ! empty( $c['mtime'] ) ? (int) $c['mtime'] : ( ! empty( $c['first_seen'] ) ? (int) $c['first_seen'] : 0 );
 		if ( $stamp <= 1 ) {
 			return $verb;
@@ -839,25 +871,7 @@ class Notifier {
 		$changed      = count( $changes );
 		$change_lines = $this->change_lines( $changes );
 
-		// Files that changed the way an update does and passed the malware
-		// scan. Mentioned calmly when a summary goes out anyway; never the
-		// reason for one, and never amber.
-		$updated = array();
-		foreach ( (array) State::get( 'integrity_routine', array() ) as $u ) {
-			if ( is_array( $u ) && ! empty( $u['at'] ) && (int) $u['at'] >= time() - DAY_IN_SECONDS ) {
-				$updated[] = $u;
-			}
-		}
-		$updated_lines = array();
-		foreach ( $updated as $u ) {
-			$updated_lines[] = sprintf(
-				/* translators: 1: file path, 2: old version, 3: new version */
-				__( '%1$s was updated from version %2$s to %3$s. It looks routine and passed the malware scan.', 'securelite-security' ),
-				$u['path'],
-				$u['from'],
-				$u['to']
-			);
-		}
+		$updates_only = self::all_likely_updates( $changes );
 		$site       = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 
 		// The status band: the one part of the email whose colour carries meaning.
@@ -875,11 +889,17 @@ class Notifier {
 			if ( $changed > 0 ) {
 				// The alert stays one line; which files, and when, go in the list
 				// under it.
-				$why = sprintf(
-					/* translators: %d: number of files */
-					_n( '%d watched file changed. If you, your host or an update did this, it is expected.', '%d watched files changed. If you, your host or an update did this, it is expected.', $changed, 'securelite-security' ),
-					$changed
-				);
+				$why = $updates_only
+					? sprintf(
+						/* translators: %d: number of files */
+						_n( '%d watched file changed, most likely by an update. Not verified: confirm it on the dashboard.', '%d watched files changed, most likely by updates. Not verified: confirm them on the dashboard.', $changed, 'securelite-security' ),
+						$changed
+					)
+					: sprintf(
+						/* translators: %d: number of files */
+						_n( '%d watched file changed. If you, your host or an update did this, it is expected.', '%d watched files changed. If you, your host or an update did this, it is expected.', $changed, 'securelite-security' ),
+						$changed
+					);
 			} elseif ( $logged ) {
 				$why = __( 'Some requests were only logged, not stopped, because a protection is in watch-only mode.', 'securelite-security' );
 			} elseif ( $held > 0 ) {
@@ -944,10 +964,6 @@ class Notifier {
 			$body .= $held_note . "\n" . admin_url( 'edit-comments.php?comment_status=moderated' ) . "\n\n";
 		}
 
-		if ( $updated_lines ) {
-			$body .= __( 'Updated, looked routine:', 'securelite-security' ) . "\n  " . implode( "\n  ", $updated_lines ) . "\n\n";
-		}
-
 		if ( $change_lines ) {
 			$body .= __( 'Watched files changed:', 'securelite-security' ) . "\n  " . implode( "\n  ", $change_lines ) . "\n\n";
 			$body .= __( 'If you, your host or an update made these changes, mark them as expected on the dashboard. If not, open the file and look.', 'securelite-security' ) . "\n\n";
@@ -984,14 +1000,7 @@ class Notifier {
 				'icon'  => 'file-diff',
 				'label' => __( 'Watched files changed', 'securelite-security' ),
 				'value' => number_format_i18n( $changed ),
-				'tone'  => 'red',
-			);
-		}
-		if ( $updated ) {
-			$all_rows[] = array(
-				'icon'  => 'file-check',
-				'label' => __( 'Files updated (looked routine)', 'securelite-security' ),
-				'value' => number_format_i18n( count( $updated ) ),
+				'tone'  => $updates_only ? '' : 'red',
 			);
 		}
 		if ( $malware > 0 ) {
@@ -1048,12 +1057,6 @@ class Notifier {
 		}
 		if ( $held > 0 ) {
 			$notes[] = $held_note;
-		}
-		foreach ( array_slice( $updated_lines, 0, self::EMAIL_LIST_MAX ) as $line ) {
-			$notes[] = $line;
-		}
-		if ( count( $updated_lines ) > self::EMAIL_LIST_MAX ) {
-			$notes[] = self::sentence( $this->more_line( count( $updated_lines ) ) ) . '.';
 		}
 
 		$red  = ( 'red' === $band['tone'] );

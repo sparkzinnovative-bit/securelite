@@ -434,10 +434,27 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 		<?php if ( empty( $last_changes ) ) : ?>
 			<p class="securelite-ok"><?php esc_html_e( 'No unexpected file changes detected.', 'securelite-security' ); ?></p>
 		<?php else : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<ul class="securelite-changes">
 			<?php foreach ( $last_changes as $c ) : ?>
+				<?php
+				$sl_is_update = isset( $c['kind'] ) && 'update' === $c['kind'];
+				$sl_verbs     = array(
+					'modified' => __( 'modified', 'securelite-security' ),
+					'new'      => __( 'added', 'securelite-security' ),
+					'deleted'  => __( 'deleted', 'securelite-security' ),
+				);
+				?>
 				<li>
-					<code><?php echo esc_html( $c['path'] ); ?></code> — <?php echo esc_html( $c['change'] ); ?>
+					<code><?php echo esc_html( $c['path'] ); ?></code> —
+					<?php
+					if ( $sl_is_update ) {
+						/* translators: 1: old version, 2: new version */
+						echo esc_html( sprintf( __( 'version %1$s → %2$s, most likely an update (no malware signature matched; who made it is not verified)', 'securelite-security' ), $c['from'], $c['to'] ) );
+					} else {
+						echo esc_html( isset( $sl_verbs[ $c['change'] ] ) ? $sl_verbs[ $c['change'] ] : $c['change'] );
+					}
+					?>
 					<?php if ( ! empty( $c['mtime'] ) ) : ?>
 						<span class="description">
 							<?php
@@ -446,28 +463,32 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 							?>
 						</span>
 					<?php endif; ?>
+					<?php if ( isset( $c['note'] ) && 'auto_accepted' === $c['note'] ) : ?>
+						<br /><span class="description"><?php esc_html_e( 'Accepted automatically by SecureLite 0.2.25 without proof of who made it. Please confirm it once.', 'securelite-security' ); ?></span>
+					<?php endif; ?>
+					<input type="hidden" name="approve[<?php echo esc_attr( $c['path'] ); ?>]" value="<?php echo esc_attr( isset( $c['hash'] ) ? $c['hash'] : '' ); ?>" />
 				</li>
 			<?php endforeach; ?>
 			</ul>
-			<p class="description" style="max-width:74ch;"><?php esc_html_e( 'If you, your host or an update made these changes, mark them as expected. If not, open the file and look before doing anything else.', 'securelite-security' ); ?></p>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<p class="description" style="max-width:74ch;"><?php esc_html_e( 'If you, your host or an update made these changes, mark them as expected. If not, open the file and look before doing anything else. A higher version number alone does not prove a file is safe: anyone who can change the file can change its version too.', 'securelite-security' ); ?></p>
 				<input type="hidden" name="action" value="securelite_accept_changes" />
 				<?php wp_nonce_field( 'securelite_accept_changes' ); ?>
 				<button type="submit" class="button"><?php esc_html_e( 'These changes are expected', 'securelite-security' ); ?></button>
 			</form>
 		<?php endif; ?>
 		<?php
-		$sl_routine = array_slice( (array) State::get( 'integrity_routine', array() ), 0, 5 );
-		if ( $sl_routine ) :
+		$sl_accepted = array_slice( (array) State::get( 'integrity_accepted', array() ), 0, 5 );
+		if ( $sl_accepted ) :
 			?>
-			<p class="description" style="margin-top:12px;"><?php esc_html_e( 'Recently updated, looked routine (the version went up and the file passed the malware scan, so nothing needed doing):', 'securelite-security' ); ?></p>
+			<p class="description" style="margin-top:12px;"><?php esc_html_e( 'Recently marked as expected:', 'securelite-security' ); ?></p>
 			<ul class="securelite-changes">
-			<?php foreach ( $sl_routine as $u ) : ?>
+			<?php foreach ( $sl_accepted as $a ) : ?>
 				<li class="description">
-					<code><?php echo esc_html( $u['path'] ); ?></code>
+					<code><?php echo esc_html( $a['path'] ); ?></code>
 					<?php
-					/* translators: 1: old version, 2: new version, 3: how long ago */
-					echo esc_html( sprintf( __( '%1$s → %2$s, %3$s ago', 'securelite-security' ), $u['from'], $u['to'], human_time_diff( (int) $u['at'] ) ) );
+					$sl_by = '' !== (string) $a['by'] ? (string) $a['by'] : __( 'unknown', 'securelite-security' );
+					/* translators: 1: user name, 2: how long ago, 3: short file fingerprint */
+					echo esc_html( sprintf( __( 'by %1$s, %2$s ago (contents %3$s)', 'securelite-security' ), $sl_by, human_time_diff( (int) $a['at'] ), '' !== (string) $a['hash'] ? substr( (string) $a['hash'], 0, 8 ) : __( 'deleted', 'securelite-security' ) ) );
 					?>
 				</li>
 			<?php endforeach; ?>

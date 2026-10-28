@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.25
+Stable tag: 0.2.26
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,13 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.26 =
+* Changed: a watched file whose Version line went up and that passes the malware scan is no longer accepted by itself. 0.2.25 did that, but a higher version number and a clean scan prove neither who made the change nor that it is safe: anyone who can write the file can raise its version and use code no malware signature knows yet. The change now stays on the list, described calmly as "most likely an update, not verified", until you mark it as expected.
+* Changed: changes that 0.2.25 accepted by itself are shown again on the Dashboard, once, marked "Accepted automatically by SecureLite 0.2.25". They are not emailed again. Confirm them with "These changes are expected".
+* Changed: "These changes are expected" accepts exactly the file contents you were shown. A file that changed again after you opened the page stays on the list. Each acceptance is recorded with who accepted it, when, and a fingerprint of the file, and the Dashboard shows the most recent ones. Earlier records are never rewritten.
+* Fixed: updating a plugin, theme or WordPress re-took the snapshot of every watched file, which quietly removed a change that was still waiting for your review. A file on the list now keeps its old snapshot until you accept it.
+* Fixed: a listed file that changes again is now reported again, instead of keeping the date it was first noticed.
+
 = 0.2.25 =
 * Fixed: a watched file that changed once (for example a file your host updates itself, such as Hostinger's must-use plugin) was reported as a change in every daily summary afterwards, and stayed listed even after the file was put back. Each change now records when the file changed and when SecureLite first noticed it. The daily summary only mentions changes from the last 24 hours: a one-line alert at the top, with the files and when each changed listed under it (the first three, then "and 7 more" — the dashboard lists them all). Changes listed before this update are not reported again.
 * New: watched files that change the way an update does are recognised as routine. When a file's own Version line went up and the file passes the malware scan, SecureLite accepts it by itself, keeps the day "all clear" and mentions it in one calm line ("…was updated from version 1.2 to 1.3. It looks routine and passed the malware scan."). This is decided by what the file is and contains, never by its name, so a backdoor named after your host is still caught. An edit without a version change, a version that went down, a file with no version (such as wp-config.php) or anything the malware scan flags is still reported.
@@ -319,6 +326,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
 
 == Upgrade Notice ==
+
+= 0.2.26 =
+File changes are no longer accepted on a higher version number alone: they stay listed, calmly, until you confirm them. Changes 0.2.25 accepted by itself are shown once for review.
 
 = 0.2.25 =
 Routine host and plugin file updates are recognised and no longer raise an alert; real changes show the file and the time, with a button to mark them as expected. Email images show without "Display images" and work in dark mode.

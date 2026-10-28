@@ -194,13 +194,39 @@ class Admin {
 		}
 		check_admin_referer( 'securelite_accept_changes' );
 
-		( new File_Integrity() )->accept_changes();
+		// The exact contents the owner was shown: path => hash.
+		$approved = array();
+		$posted   = isset( $_POST['approve'] ) && is_array( $_POST['approve'] ) ? wp_unslash( $_POST['approve'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each key and value is sanitized below.
+		foreach ( $posted as $path => $hash ) {
+			$path = sanitize_text_field( (string) $path );
+			$hash = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) $hash ) );
+			if ( '' !== $path ) {
+				$approved[ $path ] = (string) $hash;
+			}
+		}
+
+		$user   = wp_get_current_user();
+		$result = ( new File_Integrity() )->accept_changes( $approved, $user ? (string) $user->user_login : '' );
+
+		$message = __( 'Marked as expected. SecureLite now treats these files as they are today, and will tell you if they change again. Who accepted them, and when, is recorded on the dashboard.', 'securelite-security' );
+		if ( $result['skipped'] > 0 ) {
+			$message .= ' ' . sprintf(
+				/* translators: %d: number of files */
+				_n(
+					'%d file changed again after you opened the page, so it was not accepted. It is still on the list: look at it again.',
+					'%d files changed again after you opened the page, so they were not accepted. They are still on the list: look at them again.',
+					$result['skipped'],
+					'securelite-security'
+				),
+				$result['skipped']
+			);
+		}
 
 		set_transient(
 			'securelite_trust_ip_notice_' . get_current_user_id(),
 			array(
-				'type'    => 'success',
-				'message' => __( 'Marked as expected. SecureLite now treats these files as they are today, and will tell you if they change again.', 'securelite-security' ),
+				'type'    => $result['skipped'] > 0 ? 'warning' : 'success',
+				'message' => $message,
 			),
 			5 * MINUTE_IN_SECONDS
 		);
@@ -280,7 +306,7 @@ class Admin {
 		}
 		delete_transient( $key );
 
-		$class = in_array( $notice['type'], array( 'success', 'error', 'info' ), true ) ? $notice['type'] : 'info';
+		$class = in_array( $notice['type'], array( 'success', 'error', 'info', 'warning' ), true ) ? $notice['type'] : 'info';
 		echo '<div class="notice notice-' . esc_attr( $class ) . ' is-dismissible"><p>' . esc_html( $notice['message'] ) . '</p>';
 		if ( ! empty( $notice['line'] ) ) {
 			echo '<p><input type="text" id="sl_trust_ip_line" class="code large-text" readonly style="max-width:520px;" value="' . esc_attr( $notice['line'] ) . '" /> ';
