@@ -239,6 +239,12 @@ class File_Integrity {
 			$log = (array) State::get( 'integrity_accepted', array() );
 			State::set( 'integrity_accepted', array_slice( array_merge( $records, $log ), 0, self::ACCEPT_LOG_MAX ) );
 		}
+		// A file changed after the owner looked: check now, so the list shows
+		// its new contents (and it is reported as new) instead of waiting for
+		// the next scheduled sweep.
+		if ( $skipped > 0 ) {
+			$this->sweep();
+		}
 		return array(
 			'accepted' => $accepted,
 			'skipped'  => $skipped,

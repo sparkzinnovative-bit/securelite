@@ -160,6 +160,7 @@ namespace {
 	ok( 1 === $r['accepted'] && 1 === $r['skipped'], 'the file that changed after the page was opened is NOT accepted' );
 	$left = $GLOBALS['state']['integrity_last_changes'];
 	ok( 1 === count( $left ) && 'mu-plugins/host.php' === $left[0]['path'], 'it stays on the list' );
+	ok( md5_file( $host ) === $left[0]['hash'] && abs( $left[0]['first_seen'] - time() ) < 5, 'and is re-checked at once: listed with its NEW contents, as news' );
 	$log = $GLOBALS['state']['integrity_accepted'];
 	ok( 1 === count( $log ) && 'wp-config.php' === $log[0]['path'] && 'naveen' === $log[0]['by'] && md5_file( $cfg ) === $log[0]['hash'] && abs( $log[0]['at'] - time() ) < 5, 'the acceptance records the file, the exact hash, who and when' );
 	$fi->sweep();

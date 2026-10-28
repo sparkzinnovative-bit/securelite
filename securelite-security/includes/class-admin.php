@@ -208,18 +208,24 @@ class Admin {
 		$user   = wp_get_current_user();
 		$result = ( new File_Integrity() )->accept_changes( $approved, $user ? (string) $user->user_login : '' );
 
-		$message = __( 'Marked as expected. SecureLite now treats these files as they are today, and will tell you if they change again. Who accepted them, and when, is recorded on the dashboard.', 'securelite-security' );
+		$message = '';
+		if ( $result['accepted'] > 0 ) {
+			$message = __( 'Marked as expected. SecureLite now treats these files as they are today, and will tell you if they change again. Who accepted them, and when, is recorded on the dashboard.', 'securelite-security' );
+		}
 		if ( $result['skipped'] > 0 ) {
-			$message .= ' ' . sprintf(
+			$message .= ( '' !== $message ? ' ' : '' ) . sprintf(
 				/* translators: %d: number of files */
 				_n(
-					'%d file changed again after you opened the page, so it was not accepted. It is still on the list: look at it again.',
-					'%d files changed again after you opened the page, so they were not accepted. They are still on the list: look at them again.',
+					'%d file changed again after you opened the page, so it was NOT accepted. It is listed again with its new contents: look at it before accepting.',
+					'%d files changed again after you opened the page, so they were NOT accepted. They are listed again with their new contents: look at them before accepting.',
 					$result['skipped'],
 					'securelite-security'
 				),
 				$result['skipped']
 			);
+		}
+		if ( '' === $message ) {
+			$message = __( 'Nothing to accept: the list had already changed. Look at it again.', 'securelite-security' );
 		}
 
 		set_transient(
