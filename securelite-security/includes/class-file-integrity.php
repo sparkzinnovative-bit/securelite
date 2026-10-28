@@ -21,8 +21,165 @@ class File_Integrity {
 
 	public function hooks() {
 		add_action( 'securelite_integrity_sweep', array( $this, 'sweep' ) );
-		// Re-baseline legitimately after updates so we don't false-positive.
-		add_action( 'upgrader_process_complete', array( $this, 'capture_baseline' ), 99 );
+		// Updates: check BEFORE anything is installed, so a change made since the
+		// last sweep is listed rather than absorbed; afterwards accept only the
+		// files the update itself owns. Until 0.2.27 every update re-took the
+		// snapshot of every watched file, which quietly accepted any edit the
+		// sweep had not reached yet.
+		add_filter( 'upgrader_pre_install', array( $this, 'before_update' ), 10, 2 );
+		add_action( 'upgrader_process_complete', array( $this, 'after_update' ), 99, 2 );
+		add_action( 'switch_theme', array( $this, 'after_theme_switch' ), 99 );
+	}
+
+	/** An update window older than this is stale (a run that never completed). */
+	const UPDATE_WINDOW_MAX = 3600;
+
+	/**
+	 * The active theme's functions.php, and the child theme's when there is
+	 * one (both run on every request). Keyed by theme slug.
+	 *
+	 * @return array<string,string>
+	 */
+	public function theme_functions() {
+		$out = array();
+		if ( function_exists( 'get_template' ) ) {
+			$out[ (string) get_template() ] = wp_normalize_path( get_template_directory() . '/functions.php' );
+		}
+		if ( function_exists( 'get_stylesheet' ) && get_stylesheet() !== get_template() ) {
+			$out[ (string) get_stylesheet() ] = wp_normalize_path( get_stylesheet_directory() . '/functions.php' );
+		}
+		return $out;
+	}
+
+	/**
+	 * upgrader_pre_install: an update is about to write files. Sweep first, so
+	 * anything that changed before the update is on the list (and protected
+	 * from being absorbed), and note when the update started.
+	 *
+	 * @param mixed $response   Passed through untouched.
+	 * @param array $hook_extra Upgrader context.
+	 * @return mixed
+	 */
+	public function before_update( $response, $hook_extra = array() ) {
+		$started = (int) State::get( 'integrity_update_started', 0 );
+		// One sweep per update run: a bulk update calls this once per item.
+		if ( $started <= 0 || time() - $started > self::UPDATE_WINDOW_MAX ) {
+			$this->sweep();
+			State::set( 'integrity_update_started', time() );
+		}
+		return $response;
+	}
+
+	/**
+	 * upgrader_process_complete: accept only what the update owns, and only if
+	 * it changed during the update. Of the watched files, only a theme update
+	 * legitimately rewrites one (that theme's functions.php). Plugin, core and
+	 * translation updates own no watched file, so nothing is accepted for them
+	 * and anything that changed is reported as usual.
+	 *
+	 * @param object $upgrader   Unused.
+	 * @param array  $hook_extra Upgrader context: type, action, plugins/themes.
+	 */
+	public function after_update( $upgrader = null, $hook_extra = array() ) {
+		$started = (int) State::get( 'integrity_update_started', 0 );
+		State::delete( 'integrity_update_started' );
+		$hook_extra = is_array( $hook_extra ) ? $hook_extra : array();
+
+		if ( isset( $hook_extra['type'] ) && 'theme' === $hook_extra['type'] && $started > 0 && time() - $started <= self::UPDATE_WINDOW_MAX ) {
+			$slugs = array();
+			if ( ! empty( $hook_extra['themes'] ) && is_array( $hook_extra['themes'] ) ) {
+				$slugs = $hook_extra['themes'];
+			} elseif ( ! empty( $hook_extra['theme'] ) ) {
+				$slugs = array( $hook_extra['theme'] );
+			}
+			$owned = array();
+			foreach ( $this->theme_functions() as $slug => $path ) {
+				if ( in_array( $slug, $slugs, true ) ) {
+					$owned[ $slug ] = $path;
+				}
+			}
+			foreach ( $owned as $slug => $path ) {
+				clearstatcache( true, $path );
+				$mtime = is_readable( $path ) ? (int) @filemtime( $path ) : 0;
+				// Written during this update, not before it.
+				if ( $mtime >= $started - 2 && $mtime <= time() + 2 ) {
+					/* translators: %s: theme slug */
+					$this->adopt( $path, sprintf( __( 'WordPress update of the theme %s', 'securelite-security' ), $slug ), true );
+				}
+			}
+		}
+		$this->sweep();
+	}
+
+	/**
+	 * switch_theme: the newly active theme's functions.php was never watched,
+	 * so take it as it is now (the same trust as on install) instead of
+	 * reporting it as a new file. Only files with no snapshot yet; a file that
+	 * already has one keeps being compared with it.
+	 */
+	public function after_theme_switch() {
+		$this->adopt_missing_theme_files( __( 'theme switch', 'securelite-security' ) );
+		$this->sweep();
+	}
+
+	/**
+	 * Take a snapshot of the active theme files that have none yet.
+	 *
+	 * @param string $by Recorded as who accepted them.
+	 * @return int How many were taken.
+	 */
+	public function adopt_missing_theme_files( $by ) {
+		$baseline = State::get( 'integrity_baseline', array() );
+		$baseline = is_array( $baseline ) ? $baseline : array();
+		$n        = 0;
+		foreach ( $this->theme_functions() as $path ) {
+			if ( ! isset( $baseline[ $path ] ) && is_readable( $path ) && $this->adopt( $path, $by, false ) ) {
+				++$n;
+			}
+		}
+		return $n;
+	}
+
+	/**
+	 * Accept one file as it is now, recorded in integrity_accepted. A file on
+	 * the open list is left for the owner.
+	 *
+	 * @param string $path    Absolute path.
+	 * @param string $by      Recorded as who accepted it.
+	 * @param bool   $changed Whether this replaces an existing snapshot.
+	 * @return bool
+	 */
+	private function adopt( $path, $by, $changed ) {
+		$rel = $this->relpath( $path );
+		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
+			if ( is_array( $c ) && isset( $c['path'] ) && $rel === (string) $c['path'] ) {
+				return false;
+			}
+		}
+		$baseline = State::get( 'integrity_baseline', array() );
+		$baseline = is_array( $baseline ) ? $baseline : array();
+		$from     = isset( $baseline[ $path ]['version'] ) ? (string) $baseline[ $path ]['version'] : '';
+		$entry    = self::entry( $path );
+		if ( isset( $baseline[ $path ]['hash'] ) && $baseline[ $path ]['hash'] === $entry['hash'] ) {
+			return false; // Unchanged: nothing to accept or record.
+		}
+		$baseline[ $path ] = $entry;
+		State::set( 'integrity_baseline', $baseline );
+		$log = (array) State::get( 'integrity_accepted', array() );
+		array_unshift(
+			$log,
+			array(
+				'path'   => $rel,
+				'change' => $changed ? 'modified' : 'new',
+				'hash'   => (string) $entry['hash'],
+				'from'   => $from,
+				'to'     => (string) $entry['version'],
+				'by'     => (string) $by,
+				'at'     => time(),
+			)
+		);
+		State::set( 'integrity_accepted', array_slice( $log, 0, self::ACCEPT_LOG_MAX ) );
+		return true;
 	}
 
 	/**
@@ -31,10 +188,15 @@ class File_Integrity {
 	 * @return string[]
 	 */
 	public function watch_paths() {
-		$paths = array(
-			Paths::wp_config(),
-			Paths::home() . '.htaccess',
-			get_template_directory() . '/functions.php',
+		$paths = array_merge(
+			array(
+				Paths::wp_config(),
+				Paths::home() . '.htaccess',
+			),
+			// The parent theme's functions.php and, on a child-theme site, the
+			// child's too: both run on every request. Until 0.2.27 only the
+			// parent's was watched.
+			array_values( $this->theme_functions() )
 		);
 
 		// mu-plugins (loads silently — a favorite persistence spot).
@@ -60,7 +222,9 @@ class File_Integrity {
 	/**
 	 * Capture/refresh the known-good baseline of hashes.
 	 *
-	 * Runs on first install and after every WordPress update. A file that is on
+	 * Runs on first install (and when a migration asks for a fresh one). Since
+	 * 0.2.27 it no longer runs after WordPress updates: after_update() accepts
+	 * only the files an update owns. A file that is on
 	 * the list of changes waiting for the owner keeps its OLD baseline entry:
 	 * updating a plugin must never quietly accept an unrelated change that was
 	 * already being reported. Only the owner accepts those (accept_changes()).

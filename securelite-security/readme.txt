@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.26
+Stable tag: 0.2.27
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,11 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.27 =
+* Fixed: a plugin, theme or WordPress update could quietly accept a change to a watched file. Every update re-took the snapshot of every watched file, so an edit made since the last check (to wp-config.php, a must-use plugin, a drop-in or the theme's functions.php) was never reported if an update ran first. 0.2.26 protected changes already on the list; this closes the rest. SecureLite now checks the watched files before an update writes anything, so an earlier edit is listed first, and afterwards accepts only the files that update owns: a theme update accepts that theme's functions.php, and only if it changed during the update. Plugin, translation and WordPress core updates own no watched file, so nothing is accepted for them. Every automatic acceptance is recorded with the update that made it.
+* New: on a site with a child theme, the child theme's functions.php is now watched too. It runs on every request, like the parent's, but only the parent's was watched until now. When you update to 0.2.27 the child theme's file is taken as it is, the same way every watched file is when SecureLite is first installed.
+* Improved: switching themes no longer reports the new theme's functions.php as a new file. It is taken as it is when you switch, recorded, and watched from then on.
+
 = 0.2.26 =
 * Changed: a watched file whose Version line went up and that passes the malware scan is no longer accepted by itself. 0.2.25 did that, but a higher version number and a clean scan prove neither who made the change nor that it is safe: anyone who can write the file can raise its version and use code no malware signature knows yet. The change now stays on the list, described calmly as "most likely an update, not verified", until you mark it as expected.
 * Changed: changes that 0.2.25 accepted by itself are shown again on the Dashboard, once, marked "Accepted automatically by SecureLite 0.2.25". They are not emailed again. Confirm them with "These changes are expected".
@@ -326,6 +331,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
 
 == Upgrade Notice ==
+
+= 0.2.27 =
+Plugin, theme and WordPress updates can no longer quietly accept a change to a watched file, and a child theme's functions.php is now watched.
 
 = 0.2.26 =
 File changes are no longer accepted on a higher version number alone: they stay listed, calmly, until you confirm them. Changes 0.2.25 accepted by itself are shown once for review.

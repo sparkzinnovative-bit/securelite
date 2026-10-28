@@ -96,6 +96,13 @@ class Activator {
 			( new File_Integrity() )->reopen_auto_accepted();
 		}
 
+		// 0.2.27 also watches a child theme's functions.php. Take its snapshot as
+		// it is now (the same trust as on install) instead of reporting every
+		// child-theme site's file as new after the update.
+		if ( '' !== $from && version_compare( $from, '0.2.27', '<' ) && class_exists( __NAMESPACE__ . '\\File_Integrity' ) ) {
+			( new File_Integrity() )->adopt_missing_theme_files( __( 'SecureLite 0.2.27 update (child theme now watched)', 'securelite-security' ) );
+		}
+
 		// 0.2.8 stopped trusting forwarded IP headers from any connection. An
 		// existing site with proxy mode on is overwhelmingly a Cloudflare site;
 		// without the preset its visitors would suddenly share Cloudflare's
