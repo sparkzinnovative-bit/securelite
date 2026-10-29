@@ -707,39 +707,9 @@ class Admin {
 		if ( ! is_email( $to ) ) {
 			return;
 		}
-		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
-		$rec  = securelite_recovery_instructions( securelite_client_ip() );
-
-		$sent = wp_mail(
-			$to,
-			/* translators: %s: site name */
-			sprintf( __( '[%s] Keep this: how to get back in if SecureLite locks you out', 'securelite-security' ), $site ),
-			sprintf(
-				/* translators: 1: site name, 2: define() line, 3: plugin folder, 4: renamed folder, 5: WP-CLI command, 6: site URL */
-				__( "You have turned on login protection for %1\$s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, or after losing your authenticator app.
-
-Any ONE of these gets you back in without logging in:
-
-1. Add this line to wp-config.php (it contains the address you were using when you saved):
-   %2\$s
-
-2. Rename the plugin folder with FTP or your host's file manager:
-   %3\$s  ->  %4\$s
-
-3. With SSH access, run:
-   %5\$s
-
-This email is sent once. Keep it somewhere other than this site.
-
-%6\$s", 'securelite-security' ),
-				$site,
-				$rec['define'],
-				$rec['folder'],
-				$rec['folder_off'],
-				$rec['cli'],
-				home_url( '/' )
-			)
-		);
+		// Through the Notifier, so it carries the same branded HTML frame as
+		// every other SecureLite email, with a plain-text twin.
+		$sent = ( new Notifier() )->send_recovery_guide( $to, securelite_recovery_instructions( securelite_client_ip() ) );
 
 		if ( $sent ) {
 			add_settings_error(

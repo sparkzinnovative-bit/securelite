@@ -117,8 +117,13 @@ class Email_Layout {
 	 *     @type array  $notes     Plain-text paragraphs.
 	 *     @type array  $list      Plain-text lines shown in a box under the alert (file paths).
 	 *     @type string $list_more "and 7 more on the dashboard", under the list.
+	 *     @type array  $steps     Numbered steps: list of { title, code, note }. The
+	 *                             code is shown in a monospace box, whole, so it
+	 *                             can be copied; it is never shortened.
 	 *     @type array  $button    { label, url, tone: brand|red }.
 	 *     @type string $settings  URL of the notification settings.
+	 *     @type string $footer    Footer sentence, for emails that are not the
+	 *                             daily summary. Default: the summary's footer.
 	 * }
 	 * @return string
 	 */
@@ -134,8 +139,10 @@ class Email_Layout {
 				'notes'     => array(),
 				'list'      => array(),
 				'list_more' => '',
+				'steps'     => array(),
 				'button'    => null,
 				'settings'  => '',
+				'footer'    => '',
 			),
 			$a
 		);
@@ -253,6 +260,28 @@ class Email_Layout {
 			$h .= '<tr><td style="padding:12px 20px 0;font-size:13px;line-height:1.6;color:#444441;">' . self::e( $p ) . '</td></tr>';
 		}
 
+		// Numbered steps, each with the exact thing to type. The number is text in
+		// a tinted cell, not an image, so it shows in every client.
+		if ( $a['steps'] ) {
+			$h .= '<tr><td style="padding:12px 20px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">';
+			$n  = 0;
+			foreach ( $a['steps'] as $st ) {
+				$n++;
+				$h .= '<tr>';
+				$h .= '<td style="width:30px;padding:12px 0 0;vertical-align:top;"><div style="width:22px;height:22px;line-height:22px;border-radius:11px;background:#F1EFE8;color:' . self::INK . ';font-size:12px;font-weight:600;text-align:center;">' . $n . '</div></td>';
+				$h .= '<td style="padding:12px 0 0;vertical-align:top;">';
+				$h .= '<div style="font-size:14px;font-weight:600;color:#1a1a1a;line-height:1.45;padding-top:1px;">' . self::e( isset( $st['title'] ) ? $st['title'] : '' ) . '</div>';
+				if ( ! empty( $st['code'] ) ) {
+					$h .= '<div style="margin-top:6px;background:#F6F5F1;border:1px solid #ECEAE4;border-radius:8px;padding:9px 12px;font-family:Menlo,Consolas,monospace;font-size:12px;color:#2C2C2A;line-height:1.6;word-break:break-all;">' . nl2br( self::e( $st['code'] ) ) . '</div>';
+				}
+				if ( ! empty( $st['note'] ) ) {
+					$h .= '<div style="margin-top:6px;font-size:12px;color:#5F5E5A;line-height:1.5;">' . self::e( $st['note'] ) . '</div>';
+				}
+				$h .= '</td></tr>';
+			}
+			$h .= '</table></td></tr>';
+		}
+
 		// Button.
 		if ( is_array( $a['button'] ) ) {
 			$red    = isset( $a['button']['tone'] ) && 'red' === $a['button']['tone'];
@@ -267,7 +296,7 @@ class Email_Layout {
 		// Footer.
 		$h .= '<tr><td style="padding:14px 20px;border-top:1px solid #E5E3DC;font-size:11px;line-height:1.6;color:#888780;text-align:center;">';
 		$h .= self::e(
-			sprintf(
+			'' !== $a['footer'] ? $a['footer'] : sprintf(
 				/* translators: %s: site name */
 				__( 'Sent by SecureLite Security from your own site, %s. You only get a summary on days something happened.', 'securelite-security' ),
 				$a['site']
