@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.29
+Stable tag: 0.2.30
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,10 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.30 =
+* Fixed: SecureLite warned you about its own changes. Pressing Fix on the file editor finding, switching the file editor on or off, "Add my IP to wp-config.php", rotating the security keys after a hack, and the restore after deactivating and reactivating all edit wp-config.php, and the next check then reported "1 watched file changed: wp-config.php". SecureLite now records its own edit at the moment it makes it, for example "SecureLite: set DISALLOW_FILE_EDIT to true (requested by naveen)", with the exact fingerprint of what it wrote.
+* Safety: this only happens when wp-config.php was exactly as you last approved it just before SecureLite wrote to it. If anything else had changed the file first, that change is still reported, and a change made right after SecureLite's edit is reported too.
+
 = 0.2.29 =
 * Fixed: the firewall blocked ordinary posts and comments that only mention what an attack looks like. On a community site (tested with PeepSo), members' posts such as "wp-config.php had the wrong DB_HOST, and ../uploads permissions were 777" or "don't click javascript: links" were refused, and the member saw the post simply not appear. The same applied to WordPress comments, contact forms, forums and reviews.
 * Changed: in text people submit, the firewall now looks for the shape of an attack rather than its words. A folder path counts when it has no spaces, climbs more than once (../../) or points at a sensitive file; javascript: counts at the start of a value, where a link goes, or inside a tag; an event handler such as onclick= counts inside a tag; a semicolon counts when a real SQL statement follows it ("; drop table", "; delete from"). Script tags, iframes and other attacks are blocked exactly as before.
@@ -344,6 +348,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
 
 == Upgrade Notice ==
+
+= 0.2.30 =
+SecureLite no longer reports its own wp-config.php edits (Fix, file-editor switch, Add my IP, key rotation) as file changes.
 
 = 0.2.29 =
 Members' posts and comments that mention things like ../ or javascript: are no longer blocked; real attacks still are.

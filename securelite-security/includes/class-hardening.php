@@ -212,7 +212,8 @@ class Hardening {
 			}
 		}
 
-		return self::write_config( $path, $original, $content );
+		/* translators: 1: PHP constant name, 2: its new value */
+		return self::write_config( $path, $original, $content, sprintf( __( 'set %1$s to %2$s', 'securelite-security' ), $name, is_bool( $value ) ? $literal : __( 'a new value', 'securelite-security' ) ) );
 	}
 
 	/**
@@ -422,7 +423,16 @@ class Hardening {
 			return new \WP_Error( 'noop', __( 'wp-config.php was left unchanged.', 'securelite-security' ) );
 		}
 
-		return self::write_config( $path, $content, $updated );
+		return self::write_config(
+			$path,
+			$content,
+			$updated,
+			'' === $replacement
+				/* translators: %s: PHP constant name */
+				? sprintf( __( 'removed %s', 'securelite-security' ), $name )
+				/* translators: %s: PHP constant name */
+				: sprintf( __( 'put back the original %s line', 'securelite-security' ), $name )
+		);
 	}
 
 	/* ------------------------------------------------ wp-config writing */
@@ -440,9 +450,10 @@ class Hardening {
 	 * @param string $path     Absolute path to wp-config.php.
 	 * @param string $original Contents read before the change.
 	 * @param string $updated  Contents to write.
+	 * @param string $reason   What SecureLite changed, for the file-change record.
 	 * @return true|\WP_Error
 	 */
-	public static function write_config( $path, $original, $updated ) {
+	public static function write_config( $path, $original, $updated, $reason = '' ) {
 		// Refuse anything that is no longer recognisably a wp-config.php.
 		$keeps_bootstrap = false === strpos( $original, 'wp-settings.php' ) || false !== strpos( $updated, 'wp-settings.php' );
 		if ( 0 !== strpos( ltrim( $updated ), '<?php' ) || ! $keeps_bootstrap || strlen( $updated ) < strlen( $original ) / 2 ) {
@@ -460,6 +471,15 @@ class Hardening {
 		$after = @file_get_contents( $path ); // phpcs:ignore
 
 		if ( strlen( $updated ) === $written && $after === $updated ) {
+			// SecureLite's own, verified edit: record it so the file-change check
+			// doesn't report it as someone else's (until 0.2.30 it did: pressing
+			// Fix on the file editor raised "wp-config.php modified"). Recorded
+			// only if the file was at its approved state before this write —
+			// File_Integrity::note_own_write() checks — so it can never absorb
+			// a change somebody else made first.
+			if ( class_exists( __NAMESPACE__ . '\\File_Integrity' ) ) {
+				( new File_Integrity() )->note_own_write( $path, md5( $original ), md5( $updated ), '' !== $reason ? $reason : __( 'changed wp-config.php', 'securelite-security' ) );
+			}
 			return true;
 		}
 

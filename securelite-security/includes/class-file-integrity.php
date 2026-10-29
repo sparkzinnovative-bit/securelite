@@ -369,6 +369,40 @@ class File_Integrity {
 	}
 
 	/**
+	 * SecureLite itself just wrote this watched file (wp-config.php: a define,
+	 * its removal on deactivation, the salt rotation after a hack) and read the
+	 * result back. Take the new contents as the approved state and record why,
+	 * so the next sweep doesn't report SecureLite's own edit as a change.
+	 *
+	 * Only when the file was EXACTLY at its approved state before the write and
+	 * isn't waiting for review. Otherwise do nothing: whatever changed it first
+	 * stays reported. The hash saved is the one of the contents SecureLite wrote
+	 * and verified, never a fresh read.
+	 *
+	 * @param string $path        Absolute path written.
+	 * @param string $before_hash md5 of the contents read before the write.
+	 * @param string $after_hash  md5 of the contents written and verified.
+	 * @param string $reason      What SecureLite changed.
+	 * @return bool Whether it was recorded.
+	 */
+	public function note_own_write( $path, $before_hash, $after_hash, $reason ) {
+		$path     = wp_normalize_path( (string) $path );
+		$baseline = State::get( 'integrity_baseline', array() );
+		$baseline = is_array( $baseline ) ? $baseline : array();
+		if ( ! isset( $baseline[ $path ]['hash'] ) || (string) $baseline[ $path ]['hash'] !== (string) $before_hash ) {
+			return false; // No snapshot yet, or the file had already changed: leave it to the sweep.
+		}
+		$user = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+		$who  = ( $user && ! empty( $user->user_login ) ) ? (string) $user->user_login : '';
+		$by   = '' !== $who
+			/* translators: 1: what SecureLite changed, 2: user name */
+			? sprintf( __( 'SecureLite: %1$s (requested by %2$s)', 'securelite-security' ), $reason, $who )
+			/* translators: %s: what SecureLite changed */
+			: sprintf( __( 'SecureLite: %s', 'securelite-security' ), $reason );
+		return $this->adopt( $path, $by, true, (string) $after_hash, array( 'trust' => 'securelite_write', 'start_hash' => (string) $before_hash ) );
+	}
+
+	/**
 	 * Accept one file, recorded in integrity_accepted. A file on the open list
 	 * is left for the owner.
 	 *
