@@ -231,22 +231,8 @@ class Login_Url {
 		if ( ! $to || ! is_email( $to ) ) {
 			return;
 		}
-		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
-
-		wp_mail(
-			$to,
-			/* translators: %s: site name */
-			sprintf( __( '[%s] Your login address has changed', 'securelite-security' ), $site ),
-			sprintf(
-				/* translators: 1: site name, 2: new login URL */
-				__(
-					"The login address for %1\$s is now:\n\n%2\$s\n\nThe old /wp-login.php address no longer shows a login form. Save this message — you will need this address to sign in.\n\nIf you are ever locked out, deactivating the SecureLite plugin (rename its folder over FTP, or run: wp plugin deactivate securelite-security) restores the normal login page immediately.",
-					'securelite-security'
-				),
-				$site,
-				$url
-			)
-		);
+		$folder = defined( 'SECURELITE_BASENAME' ) ? dirname( SECURELITE_BASENAME ) : 'securelite-security';
+		( new Notifier() )->send_login_url( $url, $folder );
 	}
 
 	/**

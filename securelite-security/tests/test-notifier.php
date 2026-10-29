@@ -57,6 +57,7 @@ namespace {
 	function get_bloginfo( $k ) { return 'Example Clinic'; }
 	function wp_specialchars_decode( $s, $q = null ) { return $s; }
 	function admin_url( $p = '' ) { return 'https://example.com/wp-admin/' . $p; }
+	function home_url( $p = '' ) { return 'https://example.com' . $p; }
 	function number_format_i18n( $n ) { return number_format( $n ); }
 	function __( $s, $d = null ) { return $s; }
 	function _n( $a, $b, $n, $d = null ) { return 1 === $n ? $a : $b; }
@@ -425,6 +426,32 @@ namespace {
 	reset_all();
 	$n->send_test();
 	ok( false !== strpos( last_html(), 'Your site can send its security emails' ) && isset( last_images()['securelite-logo'] ), 'the test email shows the real design' );
+
+	echo "\nOne-time emails use the same frame (recovery guide, new login address)\n";
+	reset_all( 'digest' );
+	$rec = array(
+		'define'     => "define( 'SECURELITE_ALLOW_IP', '2406:7400:1c3:c3b2::/64' );",
+		'folder'     => 'wp-content/plugins/securelite-security',
+		'folder_off' => 'wp-content/plugins/securelite-security-off',
+		'cli'        => 'wp plugin deactivate securelite-security',
+	);
+	ok( true === $n->send_recovery_guide( 'new@agency.example', $rec ), 'the recovery guide is sent' );
+	$h = last_html();
+	ok( 'new@agency.example' === end( $GLOBALS['sent'] )['to'], 'it goes to the address being saved, not only the stored one' );
+	ok( '' !== $h && isset( last_images()['securelite-logo'] ), 'it is HTML with the embedded logo, not bare text' );
+	ok( false !== strpos( $h, "SECURELITE_ALLOW_IP&#039;, &#039;2406:7400:1c3:c3b2::/64" ), 'the define() line is in the HTML' );
+	ok( false !== strpos( $h, 'securelite-security-off' ) && false !== strpos( $h, 'wp plugin deactivate securelite-security' ), 'all three ways back in are in the HTML' );
+	$b = last_body();
+	ok( false !== strpos( $b, $rec['define'] ) && false !== strpos( $b, $rec['folder'] . '  ->  ' . $rec['folder_off'] ) && false !== strpos( $b, $rec['cli'] ), 'the plain-text part carries all three, unescaped' );
+	ok( false === strpos( $h, 'You only get a summary' ), 'it does not claim to be the daily summary' );
+	ok( '[Example Clinic] Keep this: how to get back in if SecureLite locks you out' === last_subject(), 'subject keeps the site prefix once' );
+	ok( false === $n->send_recovery_guide( 'not-an-address', $rec ), 'a bad address is refused' );
+
+	reset_all( 'digest' );
+	ok( true === $n->send_login_url( 'https://example.com/clinic-door/' ), 'the new login address email is sent' );
+	ok( 'owner@example.com' === end( $GLOBALS['sent'] )['to'], 'it goes to the site administrator' );
+	ok( false !== strpos( last_html(), 'https://example.com/clinic-door/' ) && isset( last_images()['securelite-logo'] ), 'it is branded and shows the address' );
+	ok( false !== strpos( last_body(), 'https://example.com/clinic-door/' ), 'the plain-text part shows the address' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

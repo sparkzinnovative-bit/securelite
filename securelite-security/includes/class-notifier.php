@@ -93,11 +93,13 @@ class Notifier {
 	 * @param string $subject Subject, without the site prefix.
 	 * @param string $body    Plain-text body.
 	 * @param string $html    Optional HTML version of the same message.
+	 * @param string $to      Optional recipient. Default: the configured one.
+	 * @param string $footer  Optional plain-text footer. Default: the settings link.
 	 * @return bool
 	 */
-	private function send( $subject, $body, $html = '' ) {
+	private function send( $subject, $body, $html = '', $to = '', $footer = null ) {
 		$this->last_error = '';
-		$to               = $this->recipient();
+		$to               = '' !== $to ? ( is_email( $to ) ? $to : '' ) : $this->recipient();
 		if ( '' === $to ) {
 			$this->last_error = __( 'There is no valid address to send to.', 'securelite-security' );
 			$this->record_failure( $subject );
@@ -113,7 +115,7 @@ class Notifier {
 				$error = $wp_error->get_error_message();
 			}
 		};
-		$text = $body . "\n\n" . $this->footer();
+		$text = $body . "\n\n" . ( null === $footer ? $this->footer() : $footer );
 
 		// The text twin rides on PHPMailer's AltBody. The hook is added for this
 		// one message and removed straight after, so no other plugin's mail is
@@ -372,6 +374,137 @@ class Notifier {
 			);
 		}
 		return $to;
+	}
+
+	/* ------------------------------------------------------------ one-time */
+
+	/**
+	 * The recovery guide, sent once when a feature that can keep the owner out
+	 * is first turned on. Same frame as every other SecureLite email, so it is
+	 * recognisable when it is dug out of an inbox months later.
+	 *
+	 * @param string $to  Recipient (the address being saved, which may not be stored yet).
+	 * @param array  $rec securelite_recovery_instructions() result.
+	 * @return bool
+	 */
+	public function send_recovery_guide( $to, array $rec ) {
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$home = home_url( '/' );
+
+		$intro = sprintf(
+			/* translators: %s: site name */
+			__( 'You have turned on login protection for %s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, or after losing your authenticator app.', 'securelite-security' ),
+			$site
+		);
+		$any   = __( 'Any ONE of these gets you back in without logging in:', 'securelite-security' );
+		$steps = array(
+			array(
+				'title' => __( 'Add this line to wp-config.php', 'securelite-security' ),
+				'code'  => $rec['define'],
+				'note'  => __( 'It contains the address you were using when you saved.', 'securelite-security' ),
+			),
+			array(
+				'title' => __( 'Rename the plugin folder with FTP or your host\'s file manager', 'securelite-security' ),
+				'code'  => $rec['folder'] . "\n→ " . $rec['folder_off'],
+				'note'  => __( 'Rename it back afterwards and activate SecureLite again.', 'securelite-security' ),
+			),
+			array(
+				'title' => __( 'With SSH access, run', 'securelite-security' ),
+				'code'  => $rec['cli'],
+			),
+		);
+		$keep = __( 'This email is sent once. Keep it somewhere other than this site.', 'securelite-security' );
+
+		$text = $intro . "\n\n" . $any . "\n\n"
+			. '1. ' . __( 'Add this line to wp-config.php (it contains the address you were using when you saved):', 'securelite-security' ) . "\n   " . $rec['define'] . "\n\n"
+			. '2. ' . $steps[1]['title'] . ":\n   " . $rec['folder'] . '  ->  ' . $rec['folder_off'] . "\n\n"
+			. '3. ' . $steps[2]['title'] . ":\n   " . $rec['cli'] . "\n\n"
+			. $keep . "\n\n" . $home;
+
+		$html = $this->layout(
+			array(
+				'date'      => __( 'Recovery guide', 'securelite-security' ),
+				'preheader' => __( 'Three ways back in if login protection ever keeps you out. Keep this email.', 'securelite-security' ),
+				'band'      => array(
+					'tone'  => 'green',
+					'title' => __( 'Login protection is on. Keep this email.', 'securelite-security' ),
+					'text'  => __( 'It is sent once. Save it somewhere other than this site, so you can still read it if you are locked out.', 'securelite-security' ),
+				),
+				'notes'     => array( $intro, $any ),
+				'steps'     => $steps,
+				'button'    => array(
+					'label' => __( 'Open your site', 'securelite-security' ),
+					'url'   => $home,
+				),
+				'settings'  => '',
+				'footer'    => sprintf(
+					/* translators: %s: site name */
+					__( 'Sent once by SecureLite Security from your own site, %s, when login protection was turned on. It will not be sent again.', 'securelite-security' ),
+					$site
+				),
+			)
+		);
+
+		return $this->send(
+			__( 'Keep this: how to get back in if SecureLite locks you out', 'securelite-security' ),
+			$text,
+			$html,
+			$to,
+			__( "—\nSent once by SecureLite, from your own site.", 'securelite-security' )
+		);
+	}
+
+	/**
+	 * The new login address, sent when a custom login URL is proved and saved,
+	 * so it exists somewhere other than the browser tab it was created in.
+	 *
+	 * @param string $url    The new login URL.
+	 * @param string $folder Plugin folder name, for the escape hatch.
+	 * @return bool
+	 */
+	public function send_login_url( $url, $folder = 'securelite-security' ) {
+		$to   = (string) get_option( 'admin_email' );
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+
+		$lead   = sprintf(
+			/* translators: %s: site name */
+			__( 'The login address for %s is now:', 'securelite-security' ),
+			$site
+		);
+		$old    = __( 'The old /wp-login.php address no longer shows a login form. Save this message — you will need this address to sign in.', 'securelite-security' );
+		$escape = sprintf(
+			/* translators: %s: WP-CLI command */
+			__( 'If you are ever locked out, deactivating the SecureLite plugin (rename its folder over FTP, or run: %s) restores the normal login page immediately.', 'securelite-security' ),
+			'wp plugin deactivate ' . $folder
+		);
+
+		$html = $this->layout(
+			array(
+				'date'      => __( 'Login address changed', 'securelite-security' ),
+				'preheader' => $url,
+				'band'      => array(
+					'tone'  => 'green',
+					'title' => __( 'Your login address has changed', 'securelite-security' ),
+					'text'  => $lead,
+				),
+				'list'      => array( $url ),
+				'notes'     => array( $old ),
+				'button'    => array(
+					'label' => __( 'Sign in at the new address', 'securelite-security' ),
+					'url'   => $url,
+				),
+				'settings'  => '',
+				'footer'    => $escape,
+			)
+		);
+
+		return $this->send(
+			__( 'Your login address has changed', 'securelite-security' ),
+			$lead . "\n\n" . $url . "\n\n" . $old . "\n\n" . $escape,
+			$html,
+			$to,
+			__( "—\nSent by SecureLite, from your own site.", 'securelite-security' )
+		);
 	}
 
 	/* ----------------------------------------------------------- immediate */
