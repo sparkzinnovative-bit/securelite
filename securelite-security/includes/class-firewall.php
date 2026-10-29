@@ -91,6 +91,88 @@ class Firewall {
 	}
 
 	/**
+	 * Signatures for submitted text (POST bodies).
+	 *
+	 * Text people write — a community post, a comment, a contact form, a
+	 * review — often MENTIONS what an attack looks like: "../uploads was 777",
+	 * "never click javascript: links", "back up first; delete the old folder".
+	 * The URL, query and cookie signatures match those fragments anywhere,
+	 * which blocked ordinary members on a PeepSo community (tested 29 Oct 2026:
+	 * four posts and comments refused with 403). An attack payload has a shape
+	 * prose doesn't: a path with no spaces, a script URL where a URL goes, a
+	 * handler inside a tag, a real SQL statement. So in bodies only, these
+	 * patterns require that shape; everything else is unchanged. The URL, query
+	 * string and cookies keep the strict signatures().
+	 *
+	 * @return array<string,string[]>
+	 */
+	public function body_signatures() {
+		$sigs = $this->signatures();
+		$swap = array(
+			'traversal' => array(
+				'/\.\.[\/\\\\]/' => array(
+					// The whole value is a path (no whitespace) that climbs.
+					'/^\s*\S*\.\.[\/\\\\]\S*\s*$/',
+					// Climbing more than once: ../../ is a payload, not a sentence.
+					'/(?:\.\.[\/\\\\]){2,}/',
+					// Climbing towards a file an attacker wants.
+					'/\.\.[\/\\\\](?:[\w.\-]+[\/\\\\])*(?:wp-config\.php|\.env\b|\.htaccess\b|etc[\/\\\\]passwd\b)/i',
+				),
+				// Encoded prose is still prose: PeepSo posts a URL-encoded copy of
+				// each post ("Check%20..%2Fuploads%20permissions", verified 29 Oct).
+				// The encoded climb counts only in the shapes a payload has.
+				'/\.\.(?:%2f|%5c)/i' => array(
+					'/(?:\.\.(?:%2f|%5c)){2,}/i',
+					'/\.\.(?:%2f|%5c)(?:[\w.\-]+(?:%2f|%5c))*(?:wp-config\.php|\.env\b|\.htaccess\b|etc(?:%2f|%5c)passwd\b)/i',
+					// A whole value with no space, plain or encoded, that climbs.
+					'/^(?:(?!%20|\+|\s).)*\.\.(?:%2f|%5c)(?:(?!%20|\+|\s).)*$/is',
+				),
+			),
+			'xss'       => array(
+				'/javascript\s*:/i'  => array(
+					// A script URL as the whole value (a link or website field).
+					'/^\s*javascript\s*:/i',
+					// A script URL where a URL goes.
+					'/\b(?:href|src|action|formaction|xlink:href|data|srcdoc|background|poster|lowsrc|dynsrc)\s*=\s*[\'"`]?\s*javascript\s*:/i',
+					// Anywhere inside a tag.
+					'/<[^>]*javascript\s*:/i',
+				),
+				'/\bon(error|load|click|mouseover|focus|submit|toggle|start|animationstart)\s*=/i' => array(
+					// An event handler inside a tag, any tag.
+					'/<[^>]*\bon[a-z]+\s*=/i',
+				),
+				// Real payloads that read document.cookie are already caught by
+				// the script tag and handler rules; the words alone are prose.
+				'/document\s*\.\s*cookie/i' => array(),
+			),
+			'sqli'      => array(
+				'/;\s*(drop|alter|create|truncate|insert|update|delete)\s+/i' => array(
+					// A real statement after the semicolon, not "; update me later".
+					'/;\s*(?:drop|alter|truncate)\s+(?:table|database|schema|column|view|index|user)\b/i',
+					'/;\s*insert\s+into\b/i',
+					'/;\s*update\s+[`"\w.]+\s+set\b/i',
+					'/;\s*delete\s+from\b/i',
+					'/;\s*create\s+(?:table|database|schema|user|function|procedure|trigger)\b/i',
+				),
+			),
+		);
+		foreach ( $swap as $cat => $map ) {
+			$out = array();
+			foreach ( $sigs[ $cat ] as $rx ) {
+				if ( array_key_exists( $rx, $map ) ) {
+					foreach ( $map[ $rx ] as $narrow ) {
+						$out[] = $narrow;
+					}
+				} else {
+					$out[] = $rx;
+				}
+			}
+			$sigs[ $cat ] = $out;
+		}
+		return $sigs;
+	}
+
+	/**
 	 * Known scanner / attack-tool user agents.
 	 *
 	 * @return string
@@ -420,11 +502,14 @@ class Firewall {
 			}
 		}
 
-		// 3. GET / POST / COOKIE values (flattened).
+		// 3. GET / POST / COOKIE values (flattened). Submitted text is matched
+		// against body_signatures(), which tell prose from payload.
+		$body_sigs = $this->body_signatures();
 		foreach ( $sources as $where => $bag ) {
+			$set = ( 'body' === $where ) ? $body_sigs : $sigs;
 			foreach ( $this->flatten( $bag ) as $param => $value ) {
 				foreach ( $this->candidates( $value ) as $cand ) {
-					foreach ( $sigs as $cat => $patterns ) {
+					foreach ( $set as $cat => $patterns ) {
 						foreach ( $patterns as $rx ) {
 							if ( preg_match( $rx, $cand ) ) {
 								return $this->hit( $cat, $where . ':' . $param, $cand );

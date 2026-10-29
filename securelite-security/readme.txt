@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.28
+Stable tag: 0.2.29
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,11 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.29 =
+* Fixed: the firewall blocked ordinary posts and comments that only mention what an attack looks like. On a community site (tested with PeepSo), members' posts such as "wp-config.php had the wrong DB_HOST, and ../uploads permissions were 777" or "don't click javascript: links" were refused, and the member saw the post simply not appear. The same applied to WordPress comments, contact forms, forums and reviews.
+* Changed: in text people submit, the firewall now looks for the shape of an attack rather than its words. A folder path counts when it has no spaces, climbs more than once (../../) or points at a sensitive file; javascript: counts at the start of a value, where a link goes, or inside a tag; an event handler such as onclick= counts inside a tag; a semicolon counts when a real SQL statement follows it ("; drop table", "; delete from"). Script tags, iframes and other attacks are blocked exactly as before.
+* Unchanged: the web address, query string and cookies keep the strict rules, and so does everything Attack Simulation tests.
+
 = 0.2.28 =
 * Changed: after a theme update, the theme's functions.php is accepted only when the file installed is exactly the file in the update package. SecureLite now reads the package's functions.php while WordPress still has it unpacked, and compares. 0.2.27 accepted the file because it changed during the update; a change written into it during the update was accepted too. Now that change is listed for you to review.
 * Changed: the file must also have been in its last approved state when the update started. A theme update can no longer absorb a change that was already there.
@@ -339,6 +344,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
 
 == Upgrade Notice ==
+
+= 0.2.29 =
+Members' posts and comments that mention things like ../ or javascript: are no longer blocked; real attacks still are.
 
 = 0.2.28 =
 Theme updates are accepted only when the installed functions.php is exactly the file in the update package.

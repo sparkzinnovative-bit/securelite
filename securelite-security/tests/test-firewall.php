@@ -64,9 +64,11 @@ $hit  = function () use ( $fw, $scan ) { return $scan->invoke( $fw ); };
 $editor = array( 'caps' => array( 'edit_posts' ), 'role' => 'editor' );
 $tutorial = 'To stop XSS, never let users put javascript: into an href or add onclick= handlers. Also document.cookie is readable by scripts.';
 
-echo "Control: the same content from a stranger IS caught\n";
+echo "Control: a real payload from a stranger IS caught; the tutorial prose is not (0.2.29)\n";
+req( array( 'uri' => '/wp-admin/post.php', 'post' => array( 'content' => '<a href="javascript:alert(1)">x</a> <img src=x onerror=alert(1)>' ) ) );
+ok( false !== $hit(), 'without edit_posts, a real XSS payload matches the XSS set' );
 req( array( 'uri' => '/wp-admin/post.php', 'post' => array( 'content' => $tutorial ) ) );
-ok( false !== $hit(), 'without edit_posts, the tutorial text matches the XSS set' );
+ok( false === $hit(), 'without edit_posts, a tutorial that only MENTIONS javascript:, onclick= and document.cookie passes' );
 
 echo "\nEditors saving content\n";
 req( $editor + array( 'admin' => true, 'uri' => '/wp-admin/post.php', 'post' => array( 'content' => $tutorial ) ) );
@@ -115,6 +117,54 @@ foreach ( array( 'wp-config.php', '../../wp-config.php', '/var/www/html/wp-confi
 }
 req( array( 'uri' => '/download.php?file=wp-config.php%2500.jpg', 'get' => array( 'file' => 'wp-config.php%00.jpg' ) ) );
 ok( false !== $hit(), 'double-encoded null-byte path is caught' );
+
+echo "\nCommunity prose is not an attack (PeepSo test, 29 Oct 2026)\n";
+$member = array( 'caps' => array( 'read' ), 'role' => 'subscriber', 'uri' => '/peepsoajax/postbox.post' );
+$prose = array(
+	'Fixed my site: wp-config.php had the wrong DB_HOST, and ../uploads permissions were 777, changed to 755.',
+	"If you see javascript:alert in a link, don't click it! Report it to the admins.",
+	'My wp-config.php also had ../ issues once',
+	'Watch out for javascript: links in spam',
+	'I backed up first; delete the old plugin folder after.',
+	'Done; update me later when the theme is live.',
+	'Use the onclick= attribute in your button markup, explained in the docs.',
+	'Scripts can read document.cookie, so never store secrets there.',
+	"Meetup at 6:30pm! We'll SELECT the best ideas FROM everyone's list",
+	'Go to ../settings and enable it.',
+);
+foreach ( $prose as $t ) {
+	req( $member + array( 'post' => array( 'content' => $t ) ) );
+	ok( false === $hit(), 'member post passes: "' . substr( $t, 0, 55 ) . '"' );
+}
+// PeepSo's activity.set_human_friendly posts a URL-encoded copy of the post (raw value logged 29 Oct).
+foreach ( array( 'Fixed%20my%20site%3A%20wp-config.php%20had%20the%20wrong%20DB_HOST%2C%20and%20..%2Fuploads%20permissions%20were%20777%2C%20changed%20to%20755.', 'Check%20..%2Fuploads%20permissions%2C%20then%20reload.', "If%20you%20see%20javascript%3Aalert%20in%20a%20link%2C%20don't%20click%20it!", 'I+backed+up+first%3B+delete+the+old+folder' ) as $enc ) {
+	req( $member + array( 'uri' => '/peepsoajax/activity.set_human_friendly', 'post' => array( 'human_friendly' => $enc ) ) );
+	ok( false === $hit(), 'URL-encoded prose passes: ' . substr( $enc, 0, 45 ) );
+}
+req( array( 'uri' => '/wp-comments-post.php', 'post' => array( 'comment' => $prose[0], 'author' => 'Guest' ) ) );
+ok( false === $hit(), 'the same prose in a guest WordPress comment passes too' );
+
+echo "\nReal payloads in submitted text are still blocked\n";
+$payloads = array(
+	'traversal' => array( '..%2fwp-config.php', '..%2Fuploads%2Fshell.php', '..%252f..%252fetc%252fpasswd', '..%5c..%5cwindows', '../../wp-config.php', '../../../../etc/passwd', '..%2f..%2fetc%2fpasswd', '..\\..\\windows\\win.ini', '../wp-config.php', 'see ../.env for keys', '../uploads/shell.php' ),
+	'xss'       => array( '<script>alert(1)</script>', '<a href="javascript:alert(1)">click</a>', "<a href='javascript:alert(1)'>", 'javascript:alert(document.cookie)', '  JavaScript:alert(1)', '<img src=x onerror=alert(1)>', '<svg onload=alert(1)>', '<div onmouseover="alert(1)">hi</div>', '<body onload=alert(1)>', '<iframe src="https://evil.example">', '<form action="javascript:alert(1)"><button>go</button></form>', '%3Cscript%3Ealert(1)%3C/script%3E' ),
+	'sqli'      => array( "1' union select user_pass from wp_users--", "1; drop table wp_users", "x'; delete from wp_users where 1=1--", "1; update wp_users set user_pass='x'", "1; insert into wp_users values (1)", "' or '1'='1", "1 or 1=1", "1; create user evil" ),
+);
+foreach ( $payloads as $cat => $list ) {
+	foreach ( $list as $v ) {
+		req( $member + array( 'post' => array( 'content' => $v ) ) );
+		$h = $hit();
+		ok( false !== $h && $cat === $h['category'], $cat . ' payload still blocked: ' . substr( $v, 0, 45 ) );
+	}
+}
+
+echo "\nURL, query string and cookies keep the strict rules\n";
+req( array( 'uri' => '/?q=go+to+../settings', 'get' => array( 'q' => 'go to ../settings' ) ) );
+ok( false !== $hit(), 'a single ../ in the query string is still caught (query is not prose)' );
+req( array( 'uri' => '/', 'cookie' => array( 'c' => 'javascript:x' ) ) );
+ok( false !== $hit(), 'javascript: in a cookie is still caught' );
+req( array( 'uri' => '/x?a=1;delete%20me', 'get' => array( 'a' => '1;delete me' ) ) );
+ok( false !== $hit(), 'a ;delete fragment in the query string is still caught' );
 
 echo "\nExisting behaviour unchanged\n";
 req( array( 'uri' => '/', 'post' => array( 'q' => "1' union select user_pass from wp_users--" ) ) );
