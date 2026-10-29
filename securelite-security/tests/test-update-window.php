@@ -164,9 +164,21 @@ namespace {
 	ok( 'themes/parent/functions.php' === ( $a['path'] ?? '' ) && 'package_matched' === ( $a['trust'] ?? '' ), 'T4: recorded with trust "package_matched"' );
 	ok( false === stripos( json_encode( $a ), 'verified' ), 'T4: nothing in the record calls it verified' );
 	ok( md5_file( $parent ) === $a['installed_hash'] && $a['installed_hash'] === $a['expected_hash'] && '' !== $a['start_hash'], 'the record has the starting, expected and installed hashes' );
-	ok( 'downloads.wordpress.org' === $a['source_host'] && 'parent 9.0' === $a['package'] && 32 === strlen( $a['event_id'] ), 'and the download host, package version and an event ID' );
+	ok( 'downloads.wordpress.org' === $a['requested_host'] && 'parent 9.0' === $a['package'] && 32 === strlen( $a['event_id'] ), 'and the download host, package version and an event ID' );
 	ok( 'accepted' === ( last_decision()['decision'] ?? '' ), 'the decision is logged' );
 	ok( '' !== ( $GLOBALS['state']['integrity_update_log'][0]['expected_hash'] ?? '' ), 'T10: the package hash was captured from an update hook_extra with no "type" key' );
+
+	echo "\nDownload interception is recorded (Hostinger-style mirrors)\n";
+	$GLOBALS['wp_filter']['pre_http_request'] = (object) array( 'callbacks' => array( 10 => array(
+		'a' => array( 'function' => 'hostinger_use_proxy_services' ),
+		'b' => array( 'function' => array( 'SecureLite\\Signal_Collector', 'on_outbound_http' ) ),
+		'c' => array( 'function' => function () {} ),
+	) ) );
+	update_theme( $fi, 'parent', '<?php // parent 9.05 via a mirror' );
+	$a = last_accept();
+	ok( 'package_matched' === ( $a['trust'] ?? '' ) && 'downloads.wordpress.org' === $a['requested_host'], 'a mirror that keeps the requested address is accepted as package-matched (Hostinger verified 29 Oct)' );
+	ok( array( 'hostinger_use_proxy_services', 'closure' ) === $a['intercepted_by'], 'and the record names the code that intercepts downloads, leaving out SecureLite\'s own' );
+	unset( $GLOBALS['wp_filter'] );
 
 	echo "\nT2: written after the package was moved in, before the update completed\n";
 	update_theme( $fi, 'parent', '<?php // parent 9.1', array( 'during' => function () use ( $parent ) { file_put_contents( $parent, "\n// backdoor written during the update\n", FILE_APPEND ); } ) );
@@ -218,11 +230,11 @@ namespace {
 	echo "\nT9: a wordpress.org theme whose package came from somewhere else\n";
 	update_theme( $fi, 'parent', '<?php // parent from an unexpected host', array( 'host' => 'evil.example' ) );
 	ok( array( 'themes/parent/functions.php' ) === listed(), 'not accepted, listed' );
-	ok( 'wordpress_org_theme_from_other_host' === ( last_decision()['decision'] ?? '' ) && 'evil.example' === last_decision()['source_host'], 'logged with the host it came from' );
+	ok( 'wordpress_org_theme_from_other_host' === ( last_decision()['decision'] ?? '' ) && 'evil.example' === last_decision()['requested_host'], 'logged with the host it came from' );
 	$fi->accept_changes( null, 'naveen' );
 	wporg( array( 'other' ) ); // 'parent' is now a premium theme
 	update_theme( $fi, 'parent', '<?php // premium parent 10.0', array( 'host' => 'vendor.example' ) );
-	ok( array() === listed() && 'package_matched' === last_accept()['trust'] && 'vendor.example' === last_accept()['source_host'], 'a premium theme from its vendor is accepted as package-matched, with the vendor host recorded' );
+	ok( array() === listed() && 'package_matched' === last_accept()['trust'] && 'vendor.example' === last_accept()['requested_host'], 'a premium theme from its vendor is accepted as package-matched, with the vendor host recorded' );
 	wporg( array( 'parent', 'other' ) );
 
 	echo "\nThe other theme's file, and expired runs\n";

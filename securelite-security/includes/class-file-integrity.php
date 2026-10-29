@@ -84,6 +84,7 @@ class File_Integrity {
 			'start'    => array(),
 			'hosts'    => array(),
 			'packages' => array(),
+			'interceptors' => array(),
 		);
 		State::set( 'integrity_update_run', $run );
 		return $run;
@@ -113,12 +114,45 @@ class File_Integrity {
 	public function note_download( $reply, $package = '', $upgrader = null, $hook_extra = array() ) {
 		$slug = self::updating_theme( $hook_extra );
 		if ( '' !== $slug ) {
-			$run                   = $this->run( true );
-			$host                  = is_string( $package ) ? (string) wp_parse_url( $package, PHP_URL_HOST ) : '';
-			$run['hosts'][ $slug ] = strtolower( $host );
+			$run                          = $this->run( true );
+			$host                         = is_string( $package ) ? (string) wp_parse_url( $package, PHP_URL_HOST ) : '';
+			$run['hosts'][ $slug ]        = strtolower( $host );
+			$run['interceptors'][ $slug ] = self::download_interceptors();
 			State::set( 'integrity_update_run', $run );
 		}
 		return $reply;
+	}
+
+	/**
+	 * Code hooked into WordPress's HTTP interception (pre_http_request), which
+	 * can serve a download from somewhere other than the address requested.
+	 * Hosting mirrors do this: Hostinger's Smart Auto Updates serves
+	 * downloads.wordpress.org packages from its own cache this way (verified
+	 * from its mu-plugin, 29 Oct 2026). Recorded for investigation only; it
+	 * never decides anything, and no name is trusted.
+	 *
+	 * @return string[] Callback names, SecureLite's own left out.
+	 */
+	private static function download_interceptors() {
+		$out  = array();
+		$hook = isset( $GLOBALS['wp_filter']['pre_http_request'] ) ? $GLOBALS['wp_filter']['pre_http_request'] : null;
+		$all  = ( is_object( $hook ) && isset( $hook->callbacks ) ) ? $hook->callbacks : ( is_array( $hook ) ? $hook : array() );
+		foreach ( (array) $all as $callbacks ) {
+			foreach ( (array) $callbacks as $cb ) {
+				$fn = isset( $cb['function'] ) ? $cb['function'] : null;
+				if ( is_string( $fn ) ) {
+					$name = $fn;
+				} elseif ( is_array( $fn ) && 2 === count( $fn ) ) {
+					$name = ( is_object( $fn[0] ) ? get_class( $fn[0] ) : (string) $fn[0] ) . '::' . (string) $fn[1];
+				} else {
+					$name = 'closure';
+				}
+				if ( 0 !== strpos( ltrim( $name, '\\' ), 'SecureLite\\' ) ) {
+					$out[] = substr( $name, 0, 120 );
+				}
+			}
+		}
+		return array_slice( array_values( array_unique( $out ) ), 0, 10 );
 	}
 
 	/**
@@ -251,7 +285,10 @@ class File_Integrity {
 				$expected  = isset( $pkg['hash'] ) ? (string) $pkg['hash'] : null;
 				$start     = array_key_exists( $path, $run['start'] ) ? (string) $run['start'][ $path ] : null;
 				$approved  = isset( $baseline[ $path ]['hash'] ) ? (string) $baseline[ $path ]['hash'] : null;
+				// The host WordPress REQUESTED. A mirror hooked into the HTTP layer
+				// can serve the bytes from elsewhere while this stays the same.
 				$host      = isset( $run['hosts'][ $slug ] ) ? (string) $run['hosts'][ $slug ] : '';
+				$via       = isset( $run['interceptors'][ $slug ] ) ? (array) $run['interceptors'][ $slug ] : array();
 
 				if ( null !== $approved && $installed === $approved ) {
 					continue; // Unchanged (an update that left it alone, or rolled back).
@@ -270,7 +307,8 @@ class File_Integrity {
 				$record = array(
 					'event_id'       => (string) $run['id'],
 					'package'        => $slug . ( ! empty( $pkg['version'] ) ? ' ' . $pkg['version'] : '' ),
-					'source_host'    => $host,
+					'requested_host' => $host,
+					'intercepted_by' => $via,
 					'start_hash'     => (string) $start,
 					'expected_hash'  => (string) $expected,
 					'installed_hash' => $installed,
