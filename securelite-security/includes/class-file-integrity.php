@@ -26,7 +26,12 @@ class File_Integrity {
 		// files the update itself owns. Until 0.2.27 every update re-took the
 		// snapshot of every watched file, which quietly accepted any edit the
 		// sweep had not reached yet.
+		add_filter( 'upgrader_pre_download', array( $this, 'note_download' ), 10, 4 );
 		add_filter( 'upgrader_pre_install', array( $this, 'before_update' ), 10, 2 );
+		// 0.2.28: what the update INTENDS to install — the package's own files,
+		// hashed while WordPress still has them unpacked (it moves the folder
+		// into place afterwards, so this is the only moment they can be read).
+		add_filter( 'upgrader_source_selection', array( $this, 'note_package' ), 10, 4 );
 		add_action( 'upgrader_process_complete', array( $this, 'after_update' ), 99, 2 );
 		add_action( 'switch_theme', array( $this, 'after_theme_switch' ), 99 );
 	}
@@ -51,64 +56,249 @@ class File_Integrity {
 		return $out;
 	}
 
+	/** How many recent update decisions are kept for investigation. */
+	const UPDATE_LOG_MAX = 50;
+
 	/**
-	 * upgrader_pre_install: an update is about to write files. Sweep first, so
-	 * anything that changed before the update is on the list (and protected
-	 * from being absorbed), and note when the update started.
+	 * The update run in progress: one ID per run (a bulk update is one run),
+	 * where each theme package came from, what it intends to install, and the
+	 * watched theme files as they were when the run started. Expires after
+	 * UPDATE_WINDOW_MAX; an expired run accepts nothing.
+	 *
+	 * @param bool $create Start a new run when there is none (or it expired).
+	 * @return array Empty when there is none and $create is false.
+	 */
+	private function run( $create = false ) {
+		$run = State::get( 'integrity_update_run', array() );
+		$run = is_array( $run ) ? $run : array();
+		if ( ! empty( $run['started'] ) && time() - (int) $run['started'] <= self::UPDATE_WINDOW_MAX ) {
+			return $run;
+		}
+		if ( ! $create ) {
+			return array();
+		}
+		$run = array(
+			'id'       => function_exists( 'wp_generate_uuid4' ) ? wp_generate_uuid4() : bin2hex( random_bytes( 16 ) ),
+			'started'  => time(),
+			'swept'    => false,
+			'start'    => array(),
+			'hosts'    => array(),
+			'packages' => array(),
+		);
+		State::set( 'integrity_update_run', $run );
+		return $run;
+	}
+
+	/**
+	 * During an update WordPress passes array( 'theme' => slug, ... ) with no
+	 * 'type' key; 'type' only appears on fresh installs and on
+	 * upgrader_process_complete. Verified on WordPress 7.1.3.
+	 *
+	 * @param array $hook_extra Upgrader context.
+	 * @return string Theme slug being updated, or ''.
+	 */
+	private static function updating_theme( $hook_extra ) {
+		return ( is_array( $hook_extra ) && ! empty( $hook_extra['theme'] ) && is_string( $hook_extra['theme'] ) ) ? $hook_extra['theme'] : '';
+	}
+
+	/**
+	 * upgrader_pre_download: note where a theme update's package comes from.
+	 *
+	 * @param mixed  $reply      Passed through untouched.
+	 * @param string $package    Package URL.
+	 * @param object $upgrader   Unused.
+	 * @param array  $hook_extra Upgrader context.
+	 * @return mixed
+	 */
+	public function note_download( $reply, $package = '', $upgrader = null, $hook_extra = array() ) {
+		$slug = self::updating_theme( $hook_extra );
+		if ( '' !== $slug ) {
+			$run                   = $this->run( true );
+			$host                  = is_string( $package ) ? (string) wp_parse_url( $package, PHP_URL_HOST ) : '';
+			$run['hosts'][ $slug ] = strtolower( $host );
+			State::set( 'integrity_update_run', $run );
+		}
+		return $reply;
+	}
+
+	/**
+	 * upgrader_pre_install: an update is about to write files. Sweep first (once
+	 * per run), so anything that changed before the update is on the list and
+	 * can never be absorbed, and record the watched theme files' starting state.
 	 *
 	 * @param mixed $response   Passed through untouched.
 	 * @param array $hook_extra Upgrader context.
 	 * @return mixed
 	 */
 	public function before_update( $response, $hook_extra = array() ) {
-		$started = (int) State::get( 'integrity_update_started', 0 );
-		// One sweep per update run: a bulk update calls this once per item.
-		if ( $started <= 0 || time() - $started > self::UPDATE_WINDOW_MAX ) {
+		$run = $this->run( true );
+		if ( empty( $run['swept'] ) ) {
 			$this->sweep();
-			State::set( 'integrity_update_started', time() );
+			$run          = $this->run( true );
+			$run['swept'] = true;
 		}
+		foreach ( $this->theme_functions() as $path ) {
+			if ( ! array_key_exists( $path, $run['start'] ) ) {
+				clearstatcache( true, $path );
+				$run['start'][ $path ] = is_readable( $path ) ? (string) @md5_file( $path ) : '';
+			}
+		}
+		State::set( 'integrity_update_run', $run );
 		return $response;
 	}
 
 	/**
-	 * upgrader_process_complete: accept only what the update owns, and only if
-	 * it changed during the update. Of the watched files, only a theme update
-	 * legitimately rewrites one (that theme's functions.php). Plugin, core and
-	 * translation updates own no watched file, so nothing is accepted for them
-	 * and anything that changed is reported as usual.
+	 * upgrader_source_selection: hash the theme package's functions.php while
+	 * it is still unpacked. This is the update's own expected hash.
 	 *
-	 * @param object $upgrader   Unused.
+	 * @param string $source        Unpacked package folder.
+	 * @param string $remote_source Unused.
+	 * @param object $upgrader      Unused.
+	 * @param array  $hook_extra    Upgrader context.
+	 * @return string $source untouched.
+	 */
+	public function note_package( $source, $remote_source = '', $upgrader = null, $hook_extra = array() ) {
+		$slug = self::updating_theme( $hook_extra );
+		if ( '' !== $slug && is_string( $source ) && ! is_wp_error( $source ) ) {
+			$run  = $this->run( true );
+			$file = rtrim( wp_normalize_path( $source ), '/' ) . '/functions.php';
+			$run['packages'][ $slug ] = array(
+				'hash'    => is_readable( $file ) ? (string) @md5_file( $file ) : '',
+				'version' => self::style_version( rtrim( wp_normalize_path( $source ), '/' ) . '/style.css' ),
+			);
+			State::set( 'integrity_update_run', $run );
+		}
+		return $source;
+	}
+
+	/**
+	 * A theme's Version, from its style.css header.
+	 *
+	 * @param string $file style.css.
+	 * @return string
+	 */
+	private static function style_version( $file ) {
+		$head = is_readable( $file ) ? (string) @file_get_contents( $file, false, null, 0, 8192 ) : '';
+		return preg_match( '/^[ \t\/*#@]*Version:[ \t]*([0-9][0-9A-Za-z.\-+_]{0,30})/mi', $head, $m ) ? $m[1] : '';
+	}
+
+	/**
+	 * Is this theme served by wordpress.org, according to WordPress's own
+	 * update data? Then its package must come from downloads.wordpress.org.
+	 *
+	 * @param string $slug Theme slug.
+	 * @return bool
+	 */
+	private static function is_wporg_theme( $slug ) {
+		$t = function_exists( 'get_site_transient' ) ? get_site_transient( 'update_themes' ) : false;
+		foreach ( array( 'response', 'no_update' ) as $k ) {
+			if ( is_object( $t ) && isset( $t->{$k}[ $slug ] ) ) {
+				$item = (array) $t->{$k}[ $slug ];
+				$url  = isset( $item['url'] ) ? (string) $item['url'] : '';
+				$pkg  = isset( $item['package'] ) ? (string) $item['package'] : '';
+				if ( false !== strpos( $url, '//wordpress.org/themes/' ) || false !== strpos( $pkg, '//downloads.wordpress.org/' ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * upgrader_process_complete: accept a theme's functions.php only when the
+	 * file on disk is exactly what the update package intended to install,
+	 * and the file was at its approved state when the update began. Of the
+	 * watched files, only a theme update rewrites one; plugin, core and
+	 * translation updates and every install accept nothing. Time is never
+	 * evidence: it only expires the run.
+	 *
+	 * @param object $upgrader   The upgrader (its result shows a failed update).
 	 * @param array  $hook_extra Upgrader context: type, action, plugins/themes.
 	 */
 	public function after_update( $upgrader = null, $hook_extra = array() ) {
-		$started = (int) State::get( 'integrity_update_started', 0 );
-		State::delete( 'integrity_update_started' );
+		$run = $this->run( false );
+		State::delete( 'integrity_update_run' );
 		$hook_extra = is_array( $hook_extra ) ? $hook_extra : array();
 
-		if ( isset( $hook_extra['type'] ) && 'theme' === $hook_extra['type'] && $started > 0 && time() - $started <= self::UPDATE_WINDOW_MAX ) {
-			$slugs = array();
+		$slugs = array();
+		if ( isset( $hook_extra['type'], $hook_extra['action'] ) && 'theme' === $hook_extra['type'] && 'update' === $hook_extra['action'] ) {
 			if ( ! empty( $hook_extra['themes'] ) && is_array( $hook_extra['themes'] ) ) {
 				$slugs = $hook_extra['themes'];
 			} elseif ( ! empty( $hook_extra['theme'] ) ) {
 				$slugs = array( $hook_extra['theme'] );
 			}
-			$owned = array();
+		}
+
+		// A failed update is rolled back by WordPress at SHUTDOWN, after this
+		// hook. The package may be on disk right now and match its own hash, but
+		// it is about to be replaced by the old file: accept nothing, and don't
+		// sweep (that would report a file that is about to be restored).
+		$failed = is_object( $upgrader ) && isset( $upgrader->result ) && is_wp_error( $upgrader->result );
+
+		if ( $run && $slugs && ! $failed ) {
+			$baseline = State::get( 'integrity_baseline', array() );
+			$baseline = is_array( $baseline ) ? $baseline : array();
 			foreach ( $this->theme_functions() as $slug => $path ) {
-				if ( in_array( $slug, $slugs, true ) ) {
-					$owned[ $slug ] = $path;
+				if ( ! in_array( $slug, $slugs, true ) ) {
+					continue;
 				}
-			}
-			foreach ( $owned as $slug => $path ) {
 				clearstatcache( true, $path );
-				$mtime = is_readable( $path ) ? (int) @filemtime( $path ) : 0;
-				// Written during this update, not before it.
-				if ( $mtime >= $started - 2 && $mtime <= time() + 2 ) {
-					/* translators: %s: theme slug */
-					$this->adopt( $path, sprintf( __( 'WordPress update of the theme %s', 'securelite-security' ), $slug ), true );
+				// Read ONCE: this exact value is compared and, if accepted, saved.
+				// A write after this moment differs from the saved hash and is
+				// caught by the next sweep.
+				$installed = is_readable( $path ) ? (string) @md5_file( $path ) : '';
+				$pkg       = isset( $run['packages'][ $slug ] ) ? (array) $run['packages'][ $slug ] : array();
+				$expected  = isset( $pkg['hash'] ) ? (string) $pkg['hash'] : null;
+				$start     = array_key_exists( $path, $run['start'] ) ? (string) $run['start'][ $path ] : null;
+				$approved  = isset( $baseline[ $path ]['hash'] ) ? (string) $baseline[ $path ]['hash'] : null;
+				$host      = isset( $run['hosts'][ $slug ] ) ? (string) $run['hosts'][ $slug ] : '';
+
+				if ( null !== $approved && $installed === $approved ) {
+					continue; // Unchanged (an update that left it alone, or rolled back).
 				}
+				$reason = '';
+				if ( null === $expected ) {
+					$reason = 'no_package_hash';
+				} elseif ( null === $start || null === $approved || $start !== $approved ) {
+					$reason = 'not_at_approved_state_before_update';
+				} elseif ( '' === $installed || $installed !== $expected ) {
+					$reason = 'installed_file_differs_from_package';
+				} elseif ( self::is_wporg_theme( $slug ) && 'downloads.wordpress.org' !== $host ) {
+					$reason = 'wordpress_org_theme_from_other_host';
+				}
+
+				$record = array(
+					'event_id'       => (string) $run['id'],
+					'package'        => $slug . ( ! empty( $pkg['version'] ) ? ' ' . $pkg['version'] : '' ),
+					'source_host'    => $host,
+					'start_hash'     => (string) $start,
+					'expected_hash'  => (string) $expected,
+					'installed_hash' => $installed,
+				);
+				$accepted = false;
+				if ( '' === $reason ) {
+					/* translators: %s: theme slug */
+					$accepted = $this->adopt( $path, sprintf( __( 'WordPress update of the theme %s', 'securelite-security' ), $slug ), true, $installed, array_merge( $record, array( 'trust' => 'package_matched' ) ) );
+					$reason   = $accepted ? 'accepted' : 'listed_for_review';
+				}
+				$this->log_update_decision( array_merge( $record, array( 'path' => $this->relpath( $path ), 'decision' => $reason, 'at' => time() ) ) );
 			}
 		}
-		$this->sweep();
+
+		if ( ! $failed ) {
+			$this->sweep();
+		}
+	}
+
+	/**
+	 * Keep the last UPDATE_LOG_MAX update decisions, accepted or not.
+	 *
+	 * @param array $entry Decision.
+	 */
+	private function log_update_decision( array $entry ) {
+		$log = (array) State::get( 'integrity_update_log', array() );
+		array_unshift( $log, $entry );
+		State::set( 'integrity_update_log', array_slice( $log, 0, self::UPDATE_LOG_MAX ) );
 	}
 
 	/**
@@ -141,15 +331,18 @@ class File_Integrity {
 	}
 
 	/**
-	 * Accept one file as it is now, recorded in integrity_accepted. A file on
-	 * the open list is left for the owner.
+	 * Accept one file, recorded in integrity_accepted. A file on the open list
+	 * is left for the owner.
 	 *
-	 * @param string $path    Absolute path.
-	 * @param string $by      Recorded as who accepted it.
-	 * @param bool   $changed Whether this replaces an existing snapshot.
+	 * @param string      $path    Absolute path.
+	 * @param string      $by      Recorded as who accepted it.
+	 * @param bool        $changed Whether this replaces an existing snapshot.
+	 * @param string|null $hash    The hash already read and verified; saved as
+	 *                             is, never re-read. Null reads it now.
+	 * @param array       $extra   More record fields (trust, event_id, hashes).
 	 * @return bool
 	 */
-	private function adopt( $path, $by, $changed ) {
+	private function adopt( $path, $by, $changed, $hash = null, array $extra = array() ) {
 		$rel = $this->relpath( $path );
 		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
 			if ( is_array( $c ) && isset( $c['path'] ) && $rel === (string) $c['path'] ) {
@@ -160,6 +353,9 @@ class File_Integrity {
 		$baseline = is_array( $baseline ) ? $baseline : array();
 		$from     = isset( $baseline[ $path ]['version'] ) ? (string) $baseline[ $path ]['version'] : '';
 		$entry    = self::entry( $path );
+		if ( null !== $hash ) {
+			$entry['hash'] = (string) $hash;
+		}
 		if ( isset( $baseline[ $path ]['hash'] ) && $baseline[ $path ]['hash'] === $entry['hash'] ) {
 			return false; // Unchanged: nothing to accept or record.
 		}
@@ -168,14 +364,18 @@ class File_Integrity {
 		$log = (array) State::get( 'integrity_accepted', array() );
 		array_unshift(
 			$log,
-			array(
-				'path'   => $rel,
-				'change' => $changed ? 'modified' : 'new',
-				'hash'   => (string) $entry['hash'],
-				'from'   => $from,
-				'to'     => (string) $entry['version'],
-				'by'     => (string) $by,
-				'at'     => time(),
+			array_merge(
+				array(
+					'path'   => $rel,
+					'change' => $changed ? 'modified' : 'new',
+					'hash'   => (string) $entry['hash'],
+					'from'   => $from,
+					'to'     => (string) $entry['version'],
+					'by'     => (string) $by,
+					'at'     => time(),
+					'trust'  => 'first_use',
+				),
+				$extra
 			)
 		);
 		State::set( 'integrity_accepted', array_slice( $log, 0, self::ACCEPT_LOG_MAX ) );
@@ -390,6 +590,7 @@ class File_Integrity {
 				'to'     => isset( $c['to'] ) ? (string) $c['to'] : '',
 				'by'     => (string) $by,
 				'at'     => $now,
+				'trust'  => 'owner_accepted',
 			);
 			++$accepted;
 		}

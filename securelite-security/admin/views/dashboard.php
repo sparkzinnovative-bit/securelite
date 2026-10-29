@@ -489,6 +489,9 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 					$sl_by = '' !== (string) $a['by'] ? (string) $a['by'] : __( 'unknown', 'securelite-security' );
 					/* translators: 1: user name, 2: how long ago, 3: short file fingerprint */
 					echo esc_html( sprintf( __( 'by %1$s, %2$s ago (contents %3$s)', 'securelite-security' ), $sl_by, human_time_diff( (int) $a['at'] ), '' !== (string) $a['hash'] ? substr( (string) $a['hash'], 0, 8 ) : __( 'deleted', 'securelite-security' ) ) );
+					if ( isset( $a['trust'] ) && 'package_matched' === $a['trust'] ) {
+						echo ' — ' . esc_html__( 'matched the WordPress update package (not independently verified)', 'securelite-security' );
+					}
 					?>
 				</li>
 			<?php endforeach; ?>

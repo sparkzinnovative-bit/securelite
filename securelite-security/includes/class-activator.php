@@ -103,6 +103,11 @@ class Activator {
 			( new File_Integrity() )->adopt_missing_theme_files( __( 'SecureLite 0.2.27 update (child theme now watched)', 'securelite-security' ) );
 		}
 
+		// 0.2.28 keeps the update run under one key; drop 0.2.27's.
+		if ( '' !== $from && version_compare( $from, '0.2.28', '<' ) ) {
+			State::delete( 'integrity_update_started' );
+		}
+
 		// 0.2.8 stopped trusting forwarded IP headers from any connection. An
 		// existing site with proxy mode on is overwhelmingly a Cloudflare site;
 		// without the preset its visitors would suddenly share Cloudflare's
