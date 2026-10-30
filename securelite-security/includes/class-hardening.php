@@ -478,7 +478,7 @@ class Hardening {
 			// File_Integrity::note_own_write() checks — so it can never absorb
 			// a change somebody else made first.
 			if ( class_exists( __NAMESPACE__ . '\\File_Integrity' ) ) {
-				( new File_Integrity() )->note_own_write( $path, md5( $original ), md5( $updated ), '' !== $reason ? $reason : __( 'changed wp-config.php', 'securelite-security' ) );
+				( new File_Integrity() )->note_own_write( $path, md5( $original ), md5( $updated ), '' !== $reason ? $reason : __( 'changed wp-config.php', 'securelite-security' ), $updated );
 			}
 			return true;
 		}

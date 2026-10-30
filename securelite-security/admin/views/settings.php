@@ -130,11 +130,11 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><label for="sl_notify_email"><?php esc_html_e( 'Send to', 'securelite-security' ); ?></label></th>
 				<td>
-					<input id="sl_notify_email" type="email" class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>" />
-					<p class="description"><?php esc_html_e( 'Leave blank to use the site administrator address shown above.', 'securelite-security' ); ?></p>
+					<input id="sl_notify_email" type="email" multiple class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>" />
+					<p class="description"><?php esc_html_e( 'Leave blank to use the site administrator address shown above. To send to several people, separate the addresses with commas (up to 5).', 'securelite-security' ); ?></p>
 					<p>
-						<a class="button" href="<?php echo esc_url( Admin::test_email_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Send a test email to the saved address? Unsaved changes on this page will be lost.', 'securelite-security' ) ); ?>');"><?php esc_html_e( 'Send test email', 'securelite-security' ); ?></a>
-						<span class="description"><?php esc_html_e( 'Goes to the saved address. Save first if you just changed it.', 'securelite-security' ); ?></span>
+						<a class="button" href="<?php echo esc_url( Admin::test_email_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Send a test email to the saved addresses? Unsaved changes on this page will be lost.', 'securelite-security' ) ); ?>');"><?php esc_html_e( 'Send test email', 'securelite-security' ); ?></a>
+						<span class="description"><?php esc_html_e( 'Goes to the saved addresses. Save first if you just changed them.', 'securelite-security' ); ?></span>
 					</p>
 				</td>
 			</tr>

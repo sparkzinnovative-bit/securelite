@@ -70,7 +70,8 @@ class Notifier {
 		if ( '' === $to ) {
 			$to = (string) get_option( 'admin_email' );
 		}
-		return is_email( $to ) ? $to : '';
+		// One or several addresses, comma-separated; wp_mail() takes that as is.
+		return implode( ', ', securelite_email_list( $to )['valid'] );
 	}
 
 	/**
@@ -99,7 +100,7 @@ class Notifier {
 	 */
 	private function send( $subject, $body, $html = '', $to = '', $footer = null ) {
 		$this->last_error = '';
-		$to               = '' !== $to ? ( is_email( $to ) ? $to : '' ) : $this->recipient();
+		$to               = '' !== $to ? implode( ', ', securelite_email_list( $to )['valid'] ) : $this->recipient();
 		if ( '' === $to ) {
 			$this->last_error = __( 'There is no valid address to send to.', 'securelite-security' );
 			$this->record_failure( $subject );
@@ -384,16 +385,38 @@ class Notifier {
 	 * recognisable when it is dug out of an inbox months later.
 	 *
 	 * @param string $to  Recipient (the address being saved, which may not be stored yet).
-	 * @param array  $rec securelite_recovery_instructions() result.
+	 * @param array  $rec      securelite_recovery_instructions() result.
+	 * @param array  $features Which of login_protection, two_factor, hide_login
+	 *                         are on, so the email names what was turned on.
 	 * @return bool
 	 */
-	public function send_recovery_guide( $to, array $rec ) {
+	public function send_recovery_guide( $to, array $rec, array $features = array( 'login_protection' ) ) {
 		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 		$home = home_url( '/' );
 
+		$names = array(
+			'login_protection' => __( 'login protection', 'securelite-security' ),
+			'two_factor'       => __( 'two-factor login', 'securelite-security' ),
+			'hide_login'       => __( 'a custom login address', 'securelite-security' ),
+		);
+		$on    = array();
+		foreach ( $features as $f ) {
+			if ( isset( $names[ $f ] ) ) {
+				$on[] = $names[ $f ];
+			}
+		}
+		if ( ! $on ) {
+			$on[] = $names['login_protection'];
+		}
+		$what = self::join_list( $on );
+		$one  = 1 === count( $on );
+
 		$intro = sprintf(
-			/* translators: %s: site name */
-			__( 'You have turned on login protection for %s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, or after losing your authenticator app.', 'securelite-security' ),
+			/* translators: 1: features turned on, e.g. "login protection and two-factor login", 2: site name */
+			$one
+				? __( 'You have turned on %1$s for %2$s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, after losing your authenticator app, or after forgetting a custom login address.', 'securelite-security' )
+				: __( 'You have turned on %1$s for %2$s. They keep attackers out, and they can occasionally keep you out too — on a new phone, a new network, after losing your authenticator app, or after forgetting a custom login address.', 'securelite-security' ),
+			$what,
 			$site
 		);
 		$any   = __( 'Any ONE of these gets you back in without logging in:', 'securelite-security' );
@@ -424,10 +447,14 @@ class Notifier {
 		$html = $this->layout(
 			array(
 				'date'      => __( 'Recovery guide', 'securelite-security' ),
-				'preheader' => __( 'Three ways back in if login protection ever keeps you out. Keep this email.', 'securelite-security' ),
+				'preheader' => __( 'Three ways back in if you are ever locked out of your own site. Keep this email.', 'securelite-security' ),
 				'band'      => array(
 					'tone'  => 'green',
-					'title' => __( 'Login protection is on. Keep this email.', 'securelite-security' ),
+					'title' => sprintf(
+						/* translators: %s: features turned on */
+						$one ? __( '%s is on. Keep this email.', 'securelite-security' ) : __( '%s are on. Keep this email.', 'securelite-security' ),
+						self::upper_first( $what )
+					),
 					'text'  => __( 'It is sent once. Save it somewhere other than this site, so you can still read it if you are locked out.', 'securelite-security' ),
 				),
 				'notes'     => array( $intro, $any ),
@@ -438,9 +465,12 @@ class Notifier {
 				),
 				'settings'  => '',
 				'footer'    => sprintf(
-					/* translators: %s: site name */
-					__( 'Sent once by SecureLite Security from your own site, %s, when login protection was turned on. It will not be sent again.', 'securelite-security' ),
-					$site
+					/* translators: 1: site name, 2: features turned on */
+					$one
+						? __( 'Sent once by SecureLite Security from your own site, %1$s, when %2$s was turned on. It will not be sent again.', 'securelite-security' )
+						: __( 'Sent once by SecureLite Security from your own site, %1$s, when %2$s were turned on. It will not be sent again.', 'securelite-security' ),
+					$site,
+					$what
 				),
 			)
 		);
@@ -505,6 +535,28 @@ class Notifier {
 			$to,
 			__( "—\nSent by SecureLite, from your own site.", 'securelite-security' )
 		);
+	}
+
+	/**
+	 * "a, b and c", using WordPress's own localised list format when present.
+	 *
+	 * @param string[] $items Items.
+	 * @return string
+	 */
+	private static function join_list( array $items ) {
+		if ( function_exists( 'wp_sprintf' ) ) {
+			return (string) wp_sprintf( '%l', $items );
+		}
+		$last = array_pop( $items );
+		return $items ? implode( ', ', $items ) . ' and ' . $last : (string) $last;
+	}
+
+	/**
+	 * @param string $s Text.
+	 * @return string
+	 */
+	private static function upper_first( $s ) {
+		return function_exists( 'mb_strtoupper' ) ? mb_strtoupper( mb_substr( (string) $s, 0, 1 ) ) . mb_substr( (string) $s, 1 ) : ucfirst( (string) $s );
 	}
 
 	/* ----------------------------------------------------------- immediate */
@@ -651,7 +703,20 @@ class Notifier {
 		);
 		$body .= "\n\n";
 		$body .= '  ' . implode( "\n  ", $this->change_lines( $changes ) ) . "\n";
-		$list  = $this->change_lines( $changes, self::EMAIL_LIST_MAX );
+		$list  = array();
+		$warn  = false;
+		foreach ( array_slice( $changes, 0, self::EMAIL_LIST_MAX ) as $c ) {
+			$list[] = array(
+				'text'    => ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c ),
+				'details' => isset( $c['details'] ) ? (array) $c['details'] : array(),
+			);
+		}
+		foreach ( $changes as $c ) {
+			$warn = $warn || ! empty( $c['warn'] );
+		}
+		if ( $warn ) {
+			$body .= "\n" . __( 'wp-config.php now has code that is not a normal setting. Open the file and look at the lines listed above now.', 'securelite-security' ) . "\n";
+		}
 		$body .= "\n" . ( $updates
 			? __( 'The version went up and no malware signature matched, so this is most likely an update. SecureLite cannot confirm who made it: if you or your host expected it, mark it as expected on the dashboard.', 'securelite-security' )
 			: __( 'If you, your host or an update made this change, it is expected: mark it as expected on the dashboard. If not, it is worth looking at now.', 'securelite-security' ) );
@@ -667,17 +732,20 @@ class Notifier {
 				'date'      => __( 'Security alert', 'securelite-security' ) . ' · ' . $this->today(),
 				'preheader' => $title,
 				'band'      => array(
-					'tone'  => 'amber',
+					'tone'  => $warn ? 'red' : 'amber',
 					'title' => $title,
-					'text'  => $updates
+					'text'  => $warn
+						? __( 'wp-config.php now has code that is not a normal setting. Open the file and look at the lines listed below now.', 'securelite-security' )
+						: ( $updates
 						? __( 'Most likely an update: the version went up and no malware signature matched. Not verified, so confirm it on the dashboard.', 'securelite-security' )
-						: __( 'If you or your host just updated the site, this is expected. If not, it is worth looking at now.', 'securelite-security' ),
+						: __( 'If you or your host just updated the site, this is expected. If not, it is worth looking at now.', 'securelite-security' ) ),
 				),
 				'list'      => $list,
 				'list_more' => $this->more_line( $count ),
 				'button'    => array(
 					'label' => __( 'Open dashboard', 'securelite-security' ),
 					'url'   => admin_url( 'admin.php?page=securelite' ),
+					'tone'  => $warn ? 'red' : 'brand',
 				),
 			)
 		);
@@ -779,7 +847,12 @@ class Notifier {
 		$out = array();
 		foreach ( array_slice( $changes, 0, $max ) as $c ) {
 			if ( is_array( $c ) ) {
-				$out[] = ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c );
+				$line = ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c );
+				// What changed inside wp-config.php, one indented line each.
+				foreach ( isset( $c['details'] ) ? (array) $c['details'] : array() as $d ) {
+					$line .= "\n      - " . $d;
+				}
+				$out[] = $line;
 			}
 		}
 		if ( $max >= 10 && count( $changes ) > $max ) {

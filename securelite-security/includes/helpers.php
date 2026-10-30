@@ -449,6 +449,38 @@ function securelite_ip_in_range( $ip, $entry ) {
 	return ( $ip_packed[ $whole_bytes ] & $mask ) === ( $sn_packed[ $whole_bytes ] & $mask );
 }
 
+if ( ! defined( 'SECURELITE_EMAIL_MAX' ) ) {
+	define( 'SECURELITE_EMAIL_MAX', 5 );
+}
+
+/**
+ * Split a "Send to" value into addresses. Commas, semicolons and spaces all
+ * separate, so pasting from a mail client works. At most SECURELITE_EMAIL_MAX
+ * addresses: alerts are for the people who act on them, not a mailing list.
+ *
+ * @param string $raw What was typed.
+ * @return array{valid:string[], invalid:string[], dropped:int}
+ */
+function securelite_email_list( $raw ) {
+	$valid   = array();
+	$invalid = array();
+	foreach ( preg_split( '/[\s,;]+/', (string) $raw, -1, PREG_SPLIT_NO_EMPTY ) as $addr ) {
+		if ( is_email( $addr ) ) {
+			$clean = function_exists( 'sanitize_email' ) ? sanitize_email( $addr ) : $addr;
+			if ( ! in_array( strtolower( $clean ), array_map( 'strtolower', $valid ), true ) ) {
+				$valid[] = $clean;
+			}
+		} else {
+			$invalid[] = $addr;
+		}
+	}
+	return array(
+		'valid'   => array_slice( $valid, 0, SECURELITE_EMAIL_MAX ),
+		'invalid' => $invalid,
+		'dropped' => max( 0, count( $valid ) - SECURELITE_EMAIL_MAX ),
+	);
+}
+
 /**
  * The three ways back in after a lockout, with this site's real values filled
  * in. Shared by the settings card and the one-time recovery email so the two can

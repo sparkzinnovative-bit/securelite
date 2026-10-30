@@ -383,9 +383,10 @@ class File_Integrity {
 	 * @param string $before_hash md5 of the contents read before the write.
 	 * @param string $after_hash  md5 of the contents written and verified.
 	 * @param string $reason      What SecureLite changed.
+	 * @param string $after       Contents written (for the wp-config shape), or null.
 	 * @return bool Whether it was recorded.
 	 */
-	public function note_own_write( $path, $before_hash, $after_hash, $reason ) {
+	public function note_own_write( $path, $before_hash, $after_hash, $reason, $after = null ) {
 		$path     = wp_normalize_path( (string) $path );
 		$baseline = State::get( 'integrity_baseline', array() );
 		$baseline = is_array( $baseline ) ? $baseline : array();
@@ -399,7 +400,8 @@ class File_Integrity {
 			? sprintf( __( 'SecureLite: %1$s (requested by %2$s)', 'securelite-security' ), $reason, $who )
 			/* translators: %s: what SecureLite changed */
 			: sprintf( __( 'SecureLite: %s', 'securelite-security' ), $reason );
-		return $this->adopt( $path, $by, true, (string) $after_hash, array( 'trust' => 'securelite_write', 'start_hash' => (string) $before_hash ) );
+		$shape = ( null !== $after && self::is_config( $path ) ) ? Config_Shape::of( $after ) : null;
+		return $this->adopt( $path, $by, true, (string) $after_hash, array( 'trust' => 'securelite_write', 'start_hash' => (string) $before_hash ), $shape );
 	}
 
 	/**
@@ -412,9 +414,10 @@ class File_Integrity {
 	 * @param string|null $hash    The hash already read and verified; saved as
 	 *                             is, never re-read. Null reads it now.
 	 * @param array       $extra   More record fields (trust, event_id, hashes).
+	 * @param array|null  $shape   wp-config shape of exactly what was written.
 	 * @return bool
 	 */
-	private function adopt( $path, $by, $changed, $hash = null, array $extra = array() ) {
+	private function adopt( $path, $by, $changed, $hash = null, array $extra = array(), $shape = null ) {
 		$rel = $this->relpath( $path );
 		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
 			if ( is_array( $c ) && isset( $c['path'] ) && $rel === (string) $c['path'] ) {
@@ -427,6 +430,12 @@ class File_Integrity {
 		$entry    = self::entry( $path );
 		if ( null !== $hash ) {
 			$entry['hash'] = (string) $hash;
+			// The shape must describe the same contents as the hash: what was
+			// written, not a fresh read that may already include a later change.
+			unset( $entry['shape'] );
+			if ( is_array( $shape ) ) {
+				$entry['shape'] = $shape;
+			}
 		}
 		if ( isset( $baseline[ $path ]['hash'] ) && $baseline[ $path ]['hash'] === $entry['hash'] ) {
 			return false; // Unchanged: nothing to accept or record.
@@ -541,10 +550,54 @@ class File_Integrity {
 	 * @return array
 	 */
 	private static function entry( $path ) {
-		return array(
+		$entry = array(
 			'hash'    => @md5_file( $path ),
 			'size'    => @filesize( $path ),
 			'version' => self::header_version( $path ),
+		);
+		// wp-config.php also keeps its shape (setting names, include lines, no
+		// values), so an alert can say what changed inside it.
+		if ( self::is_config( $path ) ) {
+			$shape = Config_Shape::of( (string) @file_get_contents( $path ) ); // phpcs:ignore
+			if ( is_array( $shape ) ) {
+				$entry['shape'] = $shape;
+			}
+		}
+		return $entry;
+	}
+
+	/**
+	 * Is this the site's wp-config.php?
+	 *
+	 * @param string $path File.
+	 * @return bool
+	 */
+	private static function is_config( $path ) {
+		if ( ! method_exists( __NAMESPACE__ . '\\Paths', 'wp_config' ) || ! class_exists( __NAMESPACE__ . '\\Config_Shape' ) ) {
+			return false;
+		}
+		return wp_normalize_path( (string) $path ) === wp_normalize_path( Paths::wp_config() );
+	}
+
+	/**
+	 * What changed inside wp-config.php, from its approved shape.
+	 *
+	 * @param string $path File.
+	 * @param array  $base Its baseline entry.
+	 * @return array Extra change fields ('details', 'warn'), or empty.
+	 */
+	private static function config_details( $path, array $base ) {
+		if ( ! self::is_config( $path ) || empty( $base['shape'] ) ) {
+			return array();
+		}
+		$now  = Config_Shape::of( (string) @file_get_contents( $path ) ); // phpcs:ignore
+		$diff = Config_Shape::diff( $base['shape'], $now );
+		if ( ! $diff['lines'] ) {
+			return array();
+		}
+		return array(
+			'details' => $diff['lines'],
+			'warn'    => (bool) $diff['warn'],
 		);
 	}
 
@@ -821,12 +874,24 @@ class File_Integrity {
 			if ( ! isset( $baseline[ $path ] ) ) {
 				$add( $path, 'new', @filemtime( $path ), $hash );
 			} elseif ( $baseline[ $path ]['hash'] !== $hash ) {
-				$add( $path, 'modified', @filemtime( $path ), $hash, $this->looks_like_update( $path, $hash, $baseline[ $path ], $before ) );
-			} elseif ( ! isset( $baseline[ $path ]['version'] ) ) {
+				$add( $path, 'modified', @filemtime( $path ), $hash, array_merge( $this->looks_like_update( $path, $hash, $baseline[ $path ], $before ), self::config_details( $path, $baseline[ $path ] ) ) );
+			} elseif ( ! isset( $baseline[ $path ]['version'] ) || ( self::is_config( $path ) && empty( $baseline[ $path ]['shape'] ) ) ) {
 				// Baselines from before 0.2.25 have no version. The file is
 				// unchanged, so its version now IS the baseline version.
-				$baseline[ $path ]['version'] = self::header_version( $path );
-				$rebased                      = true;
+				if ( ! isset( $baseline[ $path ]['version'] ) ) {
+					$baseline[ $path ]['version'] = self::header_version( $path );
+				}
+				// Same for the wp-config shape, new in 0.2.31: built from one
+				// read whose hash is checked again, so a change landing between
+				// the two reads can never be folded into the approved state.
+				if ( self::is_config( $path ) && empty( $baseline[ $path ]['shape'] ) ) {
+					$data  = (string) @file_get_contents( $path ); // phpcs:ignore
+					$shape = md5( $data ) === $hash ? Config_Shape::of( $data ) : null;
+					if ( is_array( $shape ) ) {
+						$baseline[ $path ]['shape'] = $shape;
+					}
+				}
+				$rebased = true;
 			}
 		}
 

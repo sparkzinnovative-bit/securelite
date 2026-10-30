@@ -47,6 +47,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require __DIR__ . '/../includes/class-config-shape.php';
 	require __DIR__ . '/../includes/class-file-integrity.php';
 	require __DIR__ . '/../includes/class-hardening.php';
 

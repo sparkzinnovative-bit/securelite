@@ -463,6 +463,13 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 							?>
 						</span>
 					<?php endif; ?>
+					<?php if ( ! empty( $c['details'] ) ) : ?>
+						<ul style="margin:4px 0 0 18px;list-style:disc;">
+						<?php foreach ( (array) $c['details'] as $sl_detail ) : ?>
+							<li style="margin:0;<?php echo ! empty( $c['warn'] ) ? 'color:#b32d2e;' : ''; ?>"><?php echo esc_html( $sl_detail ); ?></li>
+						<?php endforeach; ?>
+						</ul>
+					<?php endif; ?>
 					<?php if ( isset( $c['note'] ) && 'auto_accepted' === $c['note'] ) : ?>
 						<br /><span class="description"><?php esc_html_e( 'Accepted automatically by SecureLite 0.2.25 without proof of who made it. Please confirm it once.', 'securelite-security' ); ?></span>
 					<?php endif; ?>

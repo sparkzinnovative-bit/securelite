@@ -115,7 +115,8 @@ class Email_Layout {
 	 *     @type array  $hero      { label, number, caption, trend: { text, dir: up|down|same } }.
 	 *     @type array  $rows      List of { icon, label, note, value, tone: ''|green|red }.
 	 *     @type array  $notes     Plain-text paragraphs.
-	 *     @type array  $list      Plain-text lines shown in a box under the alert (file paths).
+	 *     @type array  $list      Lines shown in a box under the alert (file paths); an item
+	 *                             may be { text, details[] } to list what changed inside.
 	 *     @type string $list_more "and 7 more on the dashboard", under the list.
 	 *     @type array  $steps     Numbered steps: list of { title, code, note }. The
 	 *                             code is shown in a monospace box, whole, so it
@@ -194,6 +195,10 @@ class Email_Layout {
 			$h   .= '<tr><td style="padding:10px 20px 0;"><div style="background:#F6F5F1;border:1px solid #ECEAE4;border-radius:8px;padding:4px 12px;">';
 			$last = count( $a['list'] ) - 1;
 			foreach ( array_values( $a['list'] ) as $i => $item ) {
+				// An item is a line, or { text, details } where details are what
+				// changed inside the file (wp-config.php), shown under it.
+				$details = ( is_array( $item ) && ! empty( $item['details'] ) ) ? (array) $item['details'] : array();
+				$item    = is_array( $item ) ? ( isset( $item['text'] ) ? $item['text'] : '' ) : $item;
 				// "path — modified on 26 Oct, 14:02": the path may wrap anywhere,
 				// the date sits on its own line and never breaks mid-word.
 				$parts = explode( ' — ', (string) $item, 2 );
@@ -202,6 +207,9 @@ class Email_Layout {
 				$h    .= '<div style="font-family:Menlo,Consolas,monospace;font-size:12px;color:#2C2C2A;line-height:1.5;word-break:break-all;">' . self::e( $parts[0] ) . '</div>';
 				if ( isset( $parts[1] ) ) {
 					$h .= '<div style="font-family:' . $font . ';font-size:12px;color:#5F5E5A;line-height:1.5;">' . self::e( self::upper_first( $parts[1] ) ) . '</div>';
+				}
+				foreach ( $details as $d ) {
+					$h .= '<div style="font-family:' . $font . ';font-size:12px;color:#2C2C2A;line-height:1.5;padding-left:10px;border-left:2px solid #E5E3DC;margin-top:3px;word-break:break-word;">' . self::e( $d ) . '</div>';
 				}
 				$h .= '</div>';
 			}

@@ -552,13 +552,26 @@ class Admin {
 		// Notifications. A blank address is valid and means "use the site
 		// administrator" — it must not be coerced into something else.
 		$notify_email = isset( $input['notify_email'] ) ? trim( (string) wp_unslash( $input['notify_email'] ) ) : '';
-		if ( '' === $notify_email ) {
-			$out['notify_email'] = '';
-		} elseif ( is_email( $notify_email ) ) {
-			$out['notify_email'] = sanitize_email( $notify_email );
-		} else {
-			$out['notify_email'] = '';
-			add_settings_error( 'securelite_settings', 'bad_notify_email', __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-security' ) );
+		// Several addresses may be given, separated by commas.
+		$sl_emails           = securelite_email_list( $notify_email );
+		$out['notify_email'] = implode( ', ', $sl_emails['valid'] );
+		if ( $sl_emails['invalid'] ) {
+			add_settings_error(
+				'securelite_settings',
+				'bad_notify_email',
+				$sl_emails['valid']
+					/* translators: %s: the addresses that were removed */
+					? sprintf( __( 'These do not look like email addresses, so they were removed: %s', 'securelite-security' ), esc_html( implode( ', ', $sl_emails['invalid'] ) ) )
+					: __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-security' )
+			);
+		}
+		if ( $sl_emails['dropped'] ) {
+			add_settings_error(
+				'securelite_settings',
+				'many_notify_email',
+				/* translators: %d: maximum number of addresses */
+				sprintf( __( 'Alerts can go to at most %d addresses. Only the first ones were kept.', 'securelite-security' ), SECURELITE_EMAIL_MAX )
+			);
 		}
 
 		$notify_mode        = isset( $input['notify_mode'] ) ? sanitize_key( $input['notify_mode'] ) : 'digest';
@@ -703,13 +716,25 @@ class Admin {
 		}
 		State::set( 'recovery_mailed', time() );
 
-		$to = ! empty( $out['notify_email'] ) ? $out['notify_email'] : (string) get_option( 'admin_email' );
-		if ( ! is_email( $to ) ) {
+		$to = implode( ', ', securelite_email_list( ! empty( $out['notify_email'] ) ? $out['notify_email'] : (string) get_option( 'admin_email' ) )['valid'] );
+		if ( '' === $to ) {
 			return;
+		}
+		// Name what was actually turned on: the email is also sent when only
+		// two-factor or the hidden login page can keep the owner out.
+		$features = array();
+		if ( ! empty( $out['login_protection'] ) ) {
+			$features[] = 'login_protection';
+		}
+		if ( ! empty( $out['two_factor'] ) ) {
+			$features[] = 'two_factor';
+		}
+		if ( ! empty( $out['hide_login'] ) ) {
+			$features[] = 'hide_login';
 		}
 		// Through the Notifier, so it carries the same branded HTML frame as
 		// every other SecureLite email, with a plain-text twin.
-		$sent = ( new Notifier() )->send_recovery_guide( $to, securelite_recovery_instructions( securelite_client_ip() ) );
+		$sent = ( new Notifier() )->send_recovery_guide( $to, securelite_recovery_instructions( securelite_client_ip() ), $features );
 
 		if ( $sent ) {
 			add_settings_error(

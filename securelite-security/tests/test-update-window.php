@@ -58,6 +58,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require __DIR__ . '/../includes/class-config-shape.php';
 	require __DIR__ . '/../includes/class-file-integrity.php';
 
 	class Test_Window extends SecureLite\File_Integrity {

@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.30
+Stable tag: 0.2.31
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,12 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.31 =
+* New: the "watched files changed" alert now says what changed inside wp-config.php — for example "Added: SECURELITE_ALLOW_IP", "Value changed: WP_DEBUG", "Only comments or spacing changed", or "Added a line that loads another file: include __DIR__ . '/wp-content/uploads/favicon.ico'". Lines that load another file, and code a normal wp-config.php never runs (eval, base64_decode, shell commands), turn the alert red. The same summary is shown on the dashboard.
+* Privacy: SecureLite still never copies wp-config.php. It keeps the names of the settings and the lines that load files; values such as the database password are not kept, only a short fingerprint that shows whether a value changed.
+* New: alerts can go to several people. Enter more than one address in Settings › Notifications › Send to, separated by commas (up to 5). Each person gets their own copy, so nobody sees the other addresses, and one address failing does not stop the others.
+* Changed: the one-time "how to get back in" email names what you actually turned on (login protection, two-factor login or a custom login address) instead of always saying "login protection".
+
 = 0.2.30 =
 * Fixed: SecureLite warned you about its own changes. Pressing Fix on the file editor finding, switching the file editor on or off, "Add my IP to wp-config.php", rotating the security keys after a hack, and the restore after deactivating and reactivating all edit wp-config.php, and the next check then reported "1 watched file changed: wp-config.php". SecureLite now records its own edit at the moment it makes it, for example "SecureLite: set DISALLOW_FILE_EDIT to true (requested by naveen)", with the exact fingerprint of what it wrote.
 * Safety: this only happens when wp-config.php was exactly as you last approved it just before SecureLite wrote to it. If anything else had changed the file first, that change is still reported, and a change made right after SecureLite's edit is reported too.
@@ -349,6 +355,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
 
 == Upgrade Notice ==
+
+= 0.2.31 =
+File-change alerts now say what changed inside wp-config.php, and alerts can go to several email addresses.
 
 = 0.2.30 =
 SecureLite no longer reports its own wp-config.php edits (Fix, file-editor switch, Add my IP, key rotation) as file changes.
