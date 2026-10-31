@@ -131,7 +131,21 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 				<th scope="row"><label for="sl_notify_email"><?php esc_html_e( 'Send to', 'securelite-security' ); ?></label></th>
 				<td>
 					<input id="sl_notify_email" type="email" multiple class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>" />
-					<p class="description"><?php esc_html_e( 'Leave blank to use the site administrator address shown above. To send to several people, separate the addresses with commas (up to 5).', 'securelite-security' ); ?></p>
+					<p class="description">
+						<?php
+						/* translators: %d: maximum number of addresses */
+						echo esc_html( sprintf( __( 'Leave blank to use the site administrator address shown above. To send to several people, separate the addresses with commas (up to %d).', 'securelite-security' ), SECURELITE_EMAIL_MAX ) );
+						?>
+					</p>
+					<?php $sl_saved_emails = securelite_email_list( $g( 'notify_email', '' ), SECURELITE_EMAIL_MAX_SAVED ); ?>
+					<?php if ( count( $sl_saved_emails['valid'] ) > SECURELITE_EMAIL_MAX ) : ?>
+						<div class="notice notice-warning inline"><p>
+							<?php
+							/* translators: 1: number of saved addresses, 2: maximum number of addresses */
+							echo esc_html( sprintf( __( '%1$d addresses are saved here. SecureLite now allows %2$d. All of them still get alerts until you change this setting: remove the extra ones and save.', 'securelite-security' ), count( $sl_saved_emails['valid'] ), SECURELITE_EMAIL_MAX ) );
+							?>
+						</p></div>
+					<?php endif; ?>
 					<p>
 						<a class="button" href="<?php echo esc_url( Admin::test_email_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Send a test email to the saved addresses? Unsaved changes on this page will be lost.', 'securelite-security' ) ); ?>');"><?php esc_html_e( 'Send test email', 'securelite-security' ); ?></a>
 						<span class="description"><?php esc_html_e( 'Goes to the saved addresses. Save first if you just changed them.', 'securelite-security' ); ?></span>

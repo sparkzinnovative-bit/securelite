@@ -560,26 +560,35 @@ class Admin {
 		// Notifications. A blank address is valid and means "use the site
 		// administrator" — it must not be coerced into something else.
 		$notify_email = isset( $input['notify_email'] ) ? trim( (string) wp_unslash( $input['notify_email'] ) ) : '';
-		// Several addresses may be given, separated by commas.
-		$sl_emails           = securelite_email_list( $notify_email );
-		$out['notify_email'] = implode( ', ', $sl_emails['valid'] );
-		if ( $sl_emails['invalid'] ) {
-			add_settings_error(
-				'securelite_settings',
-				'bad_notify_email',
-				$sl_emails['valid']
-					/* translators: %s: the addresses that were removed */
-					? sprintf( __( 'These do not look like email addresses, so they were removed: %s', 'securelite-security' ), esc_html( implode( ', ', $sl_emails['invalid'] ) ) )
-					: __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-security' )
-			);
-		}
+		// Several addresses may be given, separated by commas; at most
+		// SECURELITE_EMAIL_MAX. More is refused outright rather than cut to the
+		// first ones, so the owner sees at once who would not get alerts.
+		$sl_emails = securelite_email_list( $notify_email );
 		if ( $sl_emails['dropped'] ) {
+			$sl_prev             = get_option( 'securelite_settings', array() );
+			$out['notify_email'] = is_array( $sl_prev ) && isset( $sl_prev['notify_email'] ) ? (string) $sl_prev['notify_email'] : '';
 			add_settings_error(
 				'securelite_settings',
 				'many_notify_email',
-				/* translators: %d: maximum number of addresses */
-				sprintf( __( 'Alerts can go to at most %d addresses. Only the first ones were kept.', 'securelite-security' ), SECURELITE_EMAIL_MAX )
+				sprintf(
+					/* translators: 1: maximum number of addresses, 2: number entered */
+					__( 'Alerts can go to at most %1$d email addresses. You entered %2$d, so the Send to addresses were not changed. Remove the extra ones and save again.', 'securelite-security' ),
+					SECURELITE_EMAIL_MAX,
+					$sl_emails['count']
+				)
 			);
+		} else {
+			$out['notify_email'] = implode( ', ', $sl_emails['valid'] );
+			if ( $sl_emails['invalid'] ) {
+				add_settings_error(
+					'securelite_settings',
+					'bad_notify_email',
+					$sl_emails['valid']
+						/* translators: %s: the addresses that were removed */
+						? sprintf( __( 'These do not look like email addresses, so they were removed: %s', 'securelite-security' ), esc_html( implode( ', ', $sl_emails['invalid'] ) ) )
+						: __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-security' )
+				);
+			}
 		}
 
 		$notify_mode        = isset( $input['notify_mode'] ) ? sanitize_key( $input['notify_mode'] ) : 'digest';
@@ -724,7 +733,7 @@ class Admin {
 		}
 		State::set( 'recovery_mailed', time() );
 
-		$to = implode( ', ', securelite_email_list( ! empty( $out['notify_email'] ) ? $out['notify_email'] : (string) get_option( 'admin_email' ) )['valid'] );
+		$to = implode( ', ', securelite_email_list( ! empty( $out['notify_email'] ) ? $out['notify_email'] : (string) get_option( 'admin_email' ), SECURELITE_EMAIL_MAX_SAVED )['valid'] );
 		if ( '' === $to ) {
 			return;
 		}

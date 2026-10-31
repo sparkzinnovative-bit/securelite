@@ -470,7 +470,10 @@ namespace {
 	$GLOBALS['opts']['notify_email'] = 'a@agency.example, not-an-address';
 	ok( 'a@agency.example' === $n->recipient(), 'a bad entry is skipped, the good one kept' );
 	$GLOBALS['opts']['notify_email'] = 'a@x.example, A@x.example, b@x.example, c@x.example, d@x.example, e@x.example, f@x.example';
-	ok( 5 === count( explode( ', ', $n->recipient() ) ), 'duplicates removed and at most 5 addresses' );
+	ok( 5 === count( explode( ', ', $n->recipient() ) ), 'a list saved under 0.2.31 keeps up to 5 addresses (duplicates removed) until it is edited' );
+	$l = securelite_email_list( 'a@x.example, b@x.example, c@x.example, d@x.example' );
+	ok( 3 === SECURELITE_EMAIL_MAX && 3 === count( $l['valid'] ) && 1 === $l['dropped'] && 4 === $l['count'], 'what is typed is limited to 3, and a 4th is reported (the settings screen refuses the change)' );
+	ok( 0 === securelite_email_list( 'a@x.example, b@x.example, A@x.example, c@x.example' )['dropped'], 'a repeated address does not count towards the limit' );
 	$GLOBALS['opts']['notify_email'] = 'a@agency.example, b@client.example';
 	$n->send_test();
 	ok( array( 'a@agency.example', 'b@client.example' ) === array_column( $GLOBALS['sent'], 'to' ), 'the test email goes to each of them, as a separate message' );

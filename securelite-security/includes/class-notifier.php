@@ -70,8 +70,9 @@ class Notifier {
 		if ( '' === $to ) {
 			$to = (string) get_option( 'admin_email' );
 		}
-		// One or several addresses, comma-separated; wp_mail() takes that as is.
-		return implode( ', ', securelite_email_list( $to )['valid'] );
+		// One or several addresses, comma-separated. What is saved is used as
+		// saved: a 0.2.31 list of up to 5 keeps working until it is edited.
+		return implode( ', ', securelite_email_list( $to, SECURELITE_EMAIL_MAX_SAVED )['valid'] );
 	}
 
 	/**
@@ -100,11 +101,11 @@ class Notifier {
 	 */
 	private function send( $subject, $body, $html = '', $to = '', $footer = null ) {
 		$this->last_error = '';
-		$to               = '' !== $to ? implode( ', ', securelite_email_list( $to )['valid'] ) : $this->recipient();
+		$to               = '' !== $to ? implode( ', ', securelite_email_list( $to, SECURELITE_EMAIL_MAX_SAVED )['valid'] ) : $this->recipient();
 		// One message per address: nobody sees who else gets SecureLite's
 		// emails, and one address the mailer refuses does not stop the rest.
 		// Until 0.2.32 all of them shared one message.
-		$list = '' !== $to ? securelite_email_list( $to )['valid'] : array();
+		$list = '' !== $to ? securelite_email_list( $to, SECURELITE_EMAIL_MAX_SAVED )['valid'] : array();
 		if ( ! $list ) {
 			$this->last_error = __( 'There is no valid address to send to.', 'securelite-security' );
 			$this->record_failure( $subject );
