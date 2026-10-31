@@ -21,6 +21,8 @@ namespace {
 	$GLOBALS['state'] = array();
 	$GLOBALS['queue'] = array();
 	function add_action() {}
+	function get_option( $k, $d = false ) { return $GLOBALS['wpopts'][ $k ] ?? $d; }
+	function delete_option( $k ) { unset( $GLOBALS['wpopts'][ $k ] ); return true; }
 	function wp_normalize_path( $p ) { return str_replace( '\\', '/', $p ); }
 }
 
@@ -42,6 +44,7 @@ namespace SecureLite {
 }
 
 namespace {
+	require __DIR__ . '/../includes/class-config-shape.php';
 	require __DIR__ . '/../includes/class-file-integrity.php';
 
 	class Test_Integrity extends SecureLite\File_Integrity {

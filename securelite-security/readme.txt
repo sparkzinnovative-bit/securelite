@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.29
+Stable tag: 0.2.32
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,28 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.32 =
+* Fixed: after SecureLite updated itself in the background, a child theme's functions.php could be reported as "1 watched file changed" although nothing had touched it. The first check on the new version ran before the update's own setup step, which only ran when someone opened wp-admin. That step now runs on the first request of any kind, and the file check waits for it. If you got this alert on 0.2.27 to 0.2.31 for an unchanged child theme functions.php, mark it as expected once.
+* Changed: under Recent file-integrity changes, each file has its own tick box, and "Mark selected as expected" accepts only the files you ticked. Before, the button accepted every listed file at once.
+* Fixed: accepting some of the listed files no longer re-sends the rest as a new alert, and a listed file that changes again is now emailed again. Before, both were decided on file names alone.
+* Fixed: a file whose name contains characters such as % or brackets can now be marked as expected. Before, it stayed listed for good.
+* Fixed: when SecureLite is activated without opening wp-admin (for example with WP-CLI), the first file check takes the starting snapshot instead of reporting every watched file as new.
+* Safer updates: if a step of SecureLite's own update fails, your site keeps working, wp-admin says what went wrong, and file checks pause until it succeeds (it is retried every 10 minutes) rather than report false changes.
+* Fixed: with several alert addresses (new in 0.2.31), all of them got one shared email, so each person saw the others' addresses, and one address the mail server refused stopped the email for everyone. Each address now gets its own copy, as 0.2.31 promised. If one fails, the others still get it, and the failure names that address.
+* Changed: alerts now go to at most 3 addresses (0.2.31 allowed 5). Typing a 4th shows a warning under the field straight away, and the page cannot be saved until you remove it, so nothing is half-saved. A list of 4 or 5 saved under 0.2.31 keeps working until you edit it; Settings › Notifications asks you to cut it to 3, and other settings save normally meanwhile.
+* Fixed: the Settings screen now says "Settings saved." after you save, and shows any warning about what was not saved. Before, it showed nothing, so you could not tell whether your changes had been kept.
+
+= 0.2.31 =
+* New: the "watched files changed" alert now says what changed inside wp-config.php — for example "Added: SECURELITE_ALLOW_IP", "Value changed: WP_DEBUG", "Only comments or spacing changed", or "Added a line that loads another file: include __DIR__ . '/wp-content/uploads/favicon.ico'". Lines that load another file, and code a normal wp-config.php never runs (eval, base64_decode, shell commands), turn the alert red. The same summary is shown on the dashboard.
+* Privacy: SecureLite still never copies wp-config.php. It keeps the names of the settings and the lines that load files; values such as the database password are not kept, only a short fingerprint that shows whether a value changed.
+* New: alerts can go to several people. Enter more than one address in Settings › Notifications › Send to, separated by commas (up to 5). Each person gets their own copy, so nobody sees the other addresses, and one address failing does not stop the others.
+* Changed: the one-time "how to get back in" email names what you actually turned on (login protection, two-factor login or a custom login address) instead of always saying "login protection".
+
+= 0.2.30 =
+* Fixed: SecureLite warned you about its own changes. Pressing Fix on the file editor finding, switching the file editor on or off, "Add my IP to wp-config.php", rotating the security keys after a hack, and the restore after deactivating and reactivating all edit wp-config.php, and the next check then reported "1 watched file changed: wp-config.php". SecureLite now records its own edit at the moment it makes it, for example "SecureLite: set DISALLOW_FILE_EDIT to true (requested by naveen)", with the exact fingerprint of what it wrote.
+* Safety: this only happens when wp-config.php was exactly as you last approved it just before SecureLite wrote to it. If anything else had changed the file first, that change is still reported, and a change made right after SecureLite's edit is reported too.
+* Changed: the one-time "how to get back in" email and the "your login address has changed" email now use the same SecureLite design as the daily summary, with each recovery step in its own box that is easy to copy. Both still include a plain-text version.
+
 = 0.2.29 =
 * Fixed: the firewall blocked ordinary posts and comments that only mention what an attack looks like. On a community site (tested with PeepSo), members' posts such as "wp-config.php had the wrong DB_HOST, and ../uploads permissions were 777" or "don't click javascript: links" were refused, and the member saw the post simply not appear. The same applied to WordPress comments, contact forms, forums and reviews.
 * Changed: in text people submit, the firewall now looks for the shape of an attack rather than its words. A folder path counts when it has no spaces, climbs more than once (../../) or points at a sensitive file; javascript: counts at the start of a value, where a link goes, or inside a tag; an event handler such as onclick= counts inside a tag; a semicolon counts when a real SQL statement follows it ("; drop table", "; delete from"). Script tags, iframes and other attacks are blocked exactly as before.
@@ -280,70 +302,18 @@ SecureLite does not send telemetry and does not require an account or an API key
 * A failed alert or summary is no longer silent: the mailer's error is kept and shown until the next email goes through.
 * Changed: "Block XML-RPC" is now "Protect XML-RPC". It used to refuse every request to xmlrpc.php, which broke Jetpack (and WooCommerce features that use Jetpack's connection) and other services. It now refuses only what attackers use there: logins with an account password, and pingbacks. Application passwords and services' own keys, such as Jetpack's, keep working, so there is no list of exceptions to maintain. A tool that signed in to XML-RPC with your normal password needs an application password instead (Users > Profile > Application Passwords). The setting stays on, and sites update automatically.
 
-= 0.2.21 =
-* The "PHP execution blocked in uploads" check now gives a clear answer on many more sites. If your uploads folder already holds a harmless PHP file (many plugins leave an empty "index.php" there), the check asks your server for that real file: refused means PHP is blocked, run means it is not. SecureLite reads the file first and only uses one that contains no code, and it never creates, changes or removes anything in your uploads folder.
-* Fixed: on sites whose WordPress address starts with http:// while the host forces https://, this check stopped at the redirect and reported "Inconclusive: the server answered with HTTP 301". It now follows a redirect that only changes http/https or "www.", and nothing else.
-* When the check still cannot decide (for example on LiteSpeed hosts with no harmless PHP file in uploads), it explains why and how to check by hand, instead of showing a bare status code.
-* The plugin description now says what the simulation does today: it proves each protection works on your own site. The old wording, "attacks your own site", dated from before 0.2.17, when the checks were still sent over the network.
-
-= 0.2.20 =
-* Other plugins' notices, promotions and review requests no longer appear inside SecureLite's screens. They used to land in the Agent status card on the dashboard and stretch the page. SecureLite now leaves them out on its own screens only; WordPress update and recovery notices, and SecureLite's own messages, still show. Every other admin screen is unchanged, so those plugins' notices still appear wherever else they normally do.
-* Any notice that does reach a SecureLite screen now sits above the cards instead of inside them.
-
-= 0.2.19 =
-* Attack Simulation now proves that real requests reach the protections it tests. A new first check sends one normal page request to your site (no attack, no login) and passes only if SecureLite's firewall itself inspected it. If a page cache, your host or another plugin answers instead, the report says so rather than counting it as a pass. Together with the thirteen attack checks, "Every attack was blocked" now means the attacks would be refused on your site, not only by SecureLite's rules in isolation.
-* If a CDN or proxy sits in front of your site (Cloudflare, Sucuri, CloudFront, Fastly, QUIC.cloud, LiteSpeed, Varnish), the report names it from the evidence it already has. It is detected, not tested.
-* Every report, live and printed, now ends with a plain line saying what was tested and that your host's or CDN's own firewall is not part of the test.
-* Fixed: a re-test of the firewall or login checks was meant to make no request to your server since 0.2.17, but still asked for your home page first. It now only does so when a check needs the server's answer.
-* The Support screen's local-site lockout hint reads more clearly.
-
-= 0.2.18 =
-* The plugin's name now matches its WordPress.org listing: SecureLite Security – Firewall, Malware Scanner & Attack Simulation. Nothing else about the plugin changes.
-* The plugin description on the Plugins screen no longer says it makes no outbound connections. The malware scan does ask WordPress.org for official file checksums, as the readme has always disclosed under External Services; the description now says what is true: nothing about your site is sent anywhere.
-* A one-minute video on the plugin page shows install to first Attack Simulation.
-
-= 0.2.17 =
-* Attack Simulation is now safe to run on a live site with nothing to set up. No attack and no login is sent over the network any more: each attack runs against SecureLite's real firewall, upload, enumeration, XML-RPC and lockout code inside WordPress, as data held in memory. Your host's firewall (Imunify360, ModSecurity, LiteSpeed), your CDN and other security plugins never see a test, so they have no reason to briefly ban the server's own address, and nobody receives "brute-force attack detected" emails.
-* The brute-force check no longer sends failed logins. It first confirms that SecureLite's lockout is attached at every point of the login, then trips the real lockout from a reserved test address, and deletes its own counters before the step ends. If a step dies halfway (a host time limit), what it created is removed the next time the simulation runs or the Verification screen opens.
-* Test events no longer appear in the security log, on the dashboard or in the daily summary.
-* The .git and readme.html checks read your disk first. If there is no .git folder, or readme.html is missing or does not reveal your version, the check passes without asking the server anything.
-* If the site cannot reach itself over HTTP, the simulation still runs: only the checks that need the server's answer report that they could not be tested.
-* New: if XML-RPC blocking or user-enumeration blocking is switched on while login protection is off, the check now says these run as part of login protection, instead of reporting a plain failure. It also reports when another plugin turns XML-RPC back on.
-* The simulation only asks your server for its home page when a check actually needs the server's answer, so a re-test of the firewall or login checks makes no request at all.
-* Locked out of a site on your own computer? The Support screen, Settings and FAQ now say that on localhost your address is ::1 or 127.0.0.1, not your internet address, so a trusted-IP line with only your public address does not match.
-* A run no longer lifts lockouts on the server's own address or 127.0.0.1. Earlier versions did this to undo their own test logins; behind a misconfigured proxy that could have released a real attacker.
-
-= 0.2.16 =
-* After an Attack Simulation in which every attack was blocked, one quiet line asks whether you would leave a review on WordPress.org, with "Leave a review" and "Not now". Either answer hides it for good. It never appears after a run with failures, and never on a site where a Support contact (such as the agency that looks after it) is set.
-
-= 0.2.15 =
-* Fixed: in WordPress Playground, including the Live Preview on WordPress.org, Attack Simulation reported the brute-force check as failed. Playground signs in every request automatically, so the test's deliberately wrong logins were accepted. The test now opts out of that, and the check works there as it does on a real site.
-* Attack Simulation: "Enable & re-test" now re-tests only the checks the change affects (for example the six firewall checks), in a few seconds, instead of running every attack again. The other results stay as they were, and re-tested rows are marked. When more than one protection can be turned on, an "Enable all & re-test" button does them together. "Run again" is still the full test.
-* When Attack Simulation's live view cannot start because something answers in its place (a firewall or another security plugin blocking admin-ajax.php, a hosting time limit, a PHP error), it now says so, with the HTTP status and page title, instead of "Unexpected token '<'". A button runs the simulation without the live view, which does not need admin-ajax.php.
-* The firewall checks now follow a redirect that keeps the test attack in the address (for example http to https, or another plugin's redirect) and judge where it lands, as a real attacker's request would. Previously such a redirect was reported as "Not blocked (HTTP 301)". A redirect that drops the attack is reported as "could not test", with where it went.
-* The firewall checks in Attack Simulation now use a fresh test address on every run, so a page cache or CDN can no longer answer with a response stored on an earlier run (results that flipped between Passed and Failed).
-* The uploads check no longer reports "your server ignores the rule" when it cannot actually tell. On LiteSpeed servers (Hostinger and many other hosts) a request for a missing file is answered by WordPress before the uploads rule is applied, so the check now says it could not confirm and explains a 30-second manual test.
-
-= 0.2.14 =
-* Two-factor setup shows a QR code: point your authenticator app at the screen instead of typing a 32-character key. The code is drawn by the plugin on your server; your key is never sent to an outside QR service. Typing the key by hand is still there under "Can't scan?", with a Copy button, plus a Copy setup link button for password managers.
-* Recovery codes can be copied, downloaded as a .txt file or printed. The browser asks before you leave the page until you tick "I have saved these codes", and a notice at the top of your profile points to them.
-* Security: an authenticator code now signs you in only once. Before, the same six digits could be used again for about a minute and a half.
-* On the login page, after you enter your password, your username stays filled in on the code step. WordPress cleared it, so you had to type everything again.
-* New FAQ: how to set up two-factor and how to get back in if you lose your phone.
-* Where you are already looking at a problem — malware the scan found, or a check that needs a server change — one line now says where to get hands-on help. If you have set a Support contact (for example the agency that looks after the site), it names them instead. Nothing is sent anywhere; these are ordinary links.
-* Readme: a Need help? section — free support on the forum, and where to get hands-on help.
-
-= 0.2.13 =
-* Settings > Notifications has a "Send test email" button, so you can confirm your site delivers SecureLite's email now instead of waiting for the first summary. If sending fails, it shows the mailer's error.
-* The daily summary now separates what was stopped from what was only logged. Requests seen while the firewall or rate limiting is in Monitor mode are no longer reported under "no action is needed"; the email says they were not blocked and where to switch to Block.
-* Fixed: in WordPress Playground (and setups that pass your login cookie to the site's own requests), Attack Simulation reported the firewall, user-enumeration and upload checks as failed, because each test arrived logged in as you and administrators are never filtered. Test requests are now always treated as an anonymous visitor. The bot and user-enumeration checks also work where requests go through a browser, which cannot send a custom User-Agent and follows redirects itself.
-* Attack Simulation's uploads check now recognises a hosting firewall that refuses PHP in uploads with a code other than 403 (such as LiteSpeed's 444): a harmless control request in the same folder tells a real PHP block apart from the host briefly blocking the test.
-
-= Earlier versions =
-
-The full history from 0.1.0 to 0.2.12 is in `changelog.txt` in the plugin folder. 0.2.13 was the first version published on WordPress.org.
+Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugins.trac.wordpress.org/browser/securelite-security/trunk/changelog.txt), which also ships in the plugin folder.
 
 == Upgrade Notice ==
+
+= 0.2.32 =
+No more false "watched file changed" alert for a child theme after a background update; accept changed files one at a time; alerts go to up to 3 addresses, each getting its own copy.
+
+= 0.2.31 =
+File-change alerts now say what changed inside wp-config.php, and alerts can go to several email addresses.
+
+= 0.2.30 =
+SecureLite no longer reports its own wp-config.php edits (Fix, file-editor switch, Add my IP, key rotation) as file changes.
 
 = 0.2.29 =
 Members' posts and comments that mention things like ../ or javascript: are no longer blocked; real attacks still are.

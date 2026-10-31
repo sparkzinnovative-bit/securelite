@@ -34,7 +34,7 @@ namespace {
 	// stub does the same, and records the text part as 'body' so every check
 	// written against the plain-text email still reads the plain text.
 	function wp_mail( $to, $subject, $body, $headers = array() ) {
-		if ( '' !== $GLOBALS['mail_fail'] ) {
+		if ( '' !== $GLOBALS['mail_fail'] || ( isset( $GLOBALS['mail_fail_for'] ) && $GLOBALS['mail_fail_for'] === $to ) ) {
 			foreach ( (array) ( $GLOBALS['hooks']['wp_mail_failed'] ?? array() ) as $cb ) { $cb( new WP_Error( 'wp_mail_failed', $GLOBALS['mail_fail'] ) ); }
 			return false;
 		}
@@ -57,6 +57,7 @@ namespace {
 	function get_bloginfo( $k ) { return 'Example Clinic'; }
 	function wp_specialchars_decode( $s, $q = null ) { return $s; }
 	function admin_url( $p = '' ) { return 'https://example.com/wp-admin/' . $p; }
+	function home_url( $p = '' ) { return 'https://example.com' . $p; }
 	function number_format_i18n( $n ) { return number_format( $n ); }
 	function __( $s, $d = null ) { return $s; }
 	function _n( $a, $b, $n, $d = null ) { return 1 === $n ? $a : $b; }
@@ -79,6 +80,12 @@ namespace SecureLite {
 }
 
 namespace {
+	// The real address-list helper, lifted out of helpers.php (the rest of that
+	// file needs WordPress).
+	$sl_helpers = file_get_contents( __DIR__ . '/../includes/helpers.php' );
+	preg_match( "/if \\( ! defined\\( 'SECURELITE_EMAIL_MAX' \\) \\).*?\\n}\\n\\n\\/\\*\\*.*?function securelite_email_list.*?\\n}\\n/s", $sl_helpers, $sl_m );
+	eval( $sl_m[0] ); // phpcs:ignore
+	function sanitize_email( $e ) { return $e; }
 	require __DIR__ . '/../includes/class-email-layout.php';
 	require __DIR__ . '/../includes/class-notifier.php';
 
@@ -95,6 +102,7 @@ namespace {
 		$GLOBALS['ips'] = array();
 		$GLOBALS['opts'] = array( 'notify_mode' => $mode, 'notify_email' => '' );
 		$GLOBALS['mail_fail'] = '';
+		$GLOBALS['mail_fail_for'] = '';
 		$GLOBALS['hooks'] = array();
 		$GLOBALS['next'] = array();
 		$GLOBALS['sources'] = 0;
@@ -425,6 +433,115 @@ namespace {
 	reset_all();
 	$n->send_test();
 	ok( false !== strpos( last_html(), 'Your site can send its security emails' ) && isset( last_images()['securelite-logo'] ), 'the test email shows the real design' );
+
+	echo "\nOne-time emails use the same frame (recovery guide, new login address)\n";
+	reset_all( 'digest' );
+	$rec = array(
+		'define'     => "define( 'SECURELITE_ALLOW_IP', '2406:7400:1c3:c3b2::/64' );",
+		'folder'     => 'wp-content/plugins/securelite-security',
+		'folder_off' => 'wp-content/plugins/securelite-security-off',
+		'cli'        => 'wp plugin deactivate securelite-security',
+	);
+	ok( true === $n->send_recovery_guide( 'new@agency.example', $rec ), 'the recovery guide is sent' );
+	$h = last_html();
+	ok( 'new@agency.example' === end( $GLOBALS['sent'] )['to'], 'it goes to the address being saved, not only the stored one' );
+	ok( '' !== $h && isset( last_images()['securelite-logo'] ), 'it is HTML with the embedded logo, not bare text' );
+	ok( false !== strpos( $h, "SECURELITE_ALLOW_IP&#039;, &#039;2406:7400:1c3:c3b2::/64" ), 'the define() line is in the HTML' );
+	ok( false !== strpos( $h, 'securelite-security-off' ) && false !== strpos( $h, 'wp plugin deactivate securelite-security' ), 'all three ways back in are in the HTML' );
+	$b = last_body();
+	ok( false !== strpos( $b, $rec['define'] ) && false !== strpos( $b, $rec['folder'] . '  ->  ' . $rec['folder_off'] ) && false !== strpos( $b, $rec['cli'] ), 'the plain-text part carries all three, unescaped' );
+	ok( false === strpos( $h, 'You only get a summary' ), 'it does not claim to be the daily summary' );
+	ok( '[Example Clinic] Keep this: how to get back in if SecureLite locks you out' === last_subject(), 'subject keeps the site prefix once' );
+	ok( false === $n->send_recovery_guide( 'not-an-address', $rec ), 'a bad address is refused' );
+
+	reset_all( 'digest' );
+	ok( true === $n->send_login_url( 'https://example.com/clinic-door/' ), 'the new login address email is sent' );
+	ok( 'owner@example.com' === end( $GLOBALS['sent'] )['to'], 'it goes to the site administrator' );
+	ok( false !== strpos( last_html(), 'https://example.com/clinic-door/' ) && isset( last_images()['securelite-logo'] ), 'it is branded and shows the address' );
+	ok( false !== strpos( last_body(), 'https://example.com/clinic-door/' ), 'the plain-text part shows the address' );
+
+
+	echo "\nSeveral alert addresses\n";
+	reset_all();
+	$GLOBALS['opts']['notify_email'] = 'a@agency.example, b@client.example';
+	ok( 'a@agency.example, b@client.example' === $n->recipient(), 'two addresses are both used' );
+	$GLOBALS['opts']['notify_email'] = "a@agency.example;b@client.example  c@x.example";
+	ok( 'a@agency.example, b@client.example, c@x.example' === $n->recipient(), 'semicolons and spaces separate too' );
+	$GLOBALS['opts']['notify_email'] = 'a@agency.example, not-an-address';
+	ok( 'a@agency.example' === $n->recipient(), 'a bad entry is skipped, the good one kept' );
+	$GLOBALS['opts']['notify_email'] = 'a@x.example, A@x.example, b@x.example, c@x.example, d@x.example, e@x.example, f@x.example';
+	ok( 5 === count( explode( ', ', $n->recipient() ) ), 'a list saved under 0.2.31 keeps up to 5 addresses (duplicates removed) until it is edited' );
+	$l = securelite_email_list( 'a@x.example, b@x.example, c@x.example, d@x.example' );
+	ok( 3 === SECURELITE_EMAIL_MAX && 3 === count( $l['valid'] ) && 1 === $l['dropped'] && 4 === $l['count'], 'what is typed is limited to 3, and a 4th is reported (the settings screen refuses the change)' );
+	ok( 0 === securelite_email_list( 'a@x.example, b@x.example, A@x.example, c@x.example' )['dropped'], 'a repeated address does not count towards the limit' );
+	$GLOBALS['opts']['notify_email'] = 'a@agency.example, b@client.example';
+	$n->send_test();
+	ok( array( 'a@agency.example', 'b@client.example' ) === array_column( $GLOBALS['sent'], 'to' ), 'the test email goes to each of them, as a separate message' );
+	ok( 0 === count( array_filter( array_column( $GLOBALS['sent'], 'to' ), function ( $t ) { return false !== strpos( $t, ',' ); } ) ), 'no message is addressed to more than one person (nobody sees the others)' );
+	reset_all();
+	$GLOBALS['opts']['notify_email'] = 'a@agency.example, b@client.example, c@x.example';
+	$GLOBALS['mail_fail_for'] = 'b@client.example';
+	$GLOBALS['state']['malware_findings'] = array( array( 'severity' => 2, 'path' => 'wp-content/uploads/shell.php' ) );
+	$n->check_critical();
+	ok( array( 'a@agency.example', 'c@x.example' ) === array_column( $GLOBALS['sent'], 'to' ), 'one address failing does not stop the others' );
+	ok( false !== strpos( $GLOBALS['state']['mail_last_failure']['error'] ?? '', 'b@client.example' ), 'the failure names the address that failed' );
+	ok( isset( $GLOBALS['state']['notified_malware'] ), 'the alert counts as sent, so it is not repeated to everyone next time' );
+	$GLOBALS['sent'] = array();
+	$r = $n->send_test();
+	ok( $r instanceof WP_Error && false !== strpos( $r->get_error_message(), 'b@client.example' ), 'the test email reports which address did not get it' );
+	$GLOBALS['mail_fail_for'] = '';
+	$l = securelite_email_list( 'x@y.example, oops, z@y.example' );
+	ok( array( 'oops' ) === $l['invalid'] && 2 === count( $l['valid'] ), 'the settings screen can say which entry was dropped' );
+
+	echo "\nThe recovery email names what was turned on\n";
+	reset_all();
+	$n->send_recovery_guide( 'o@x.example', $rec, array( 'two_factor' ) );
+	ok( false !== strpos( last_html(), 'Two-factor login is on. Keep this email.' ) && false !== strpos( last_body(), 'You have turned on two-factor login for Example Clinic' ), 'only two-factor: says two-factor, not login protection' );
+	ok( false === stripos( last_html(), 'login protection' ), 'and does not mention login protection anywhere' );
+	$n->send_recovery_guide( 'o@x.example', $rec, array( 'login_protection', 'two_factor', 'hide_login' ) );
+	ok( false !== strpos( last_html(), 'Login protection, two-factor login and a custom login address are on.' ), 'all three, in one sentence: ' . ( preg_match( '/>([^<]*are on[^<]*)</', last_html(), $mm ) ? $mm[1] : '?' ) );
+	ok( false !== strpos( last_body(), 'They keep attackers out' ), 'plural wording for several' );
+	$n->send_recovery_guide( 'o@x.example, p@x.example', $rec, array( 'hide_login' ) );
+	$tos = array_column( array_slice( $GLOBALS['sent'], -2 ), 'to' );
+	ok( array( 'o@x.example', 'p@x.example' ) === $tos && false !== strpos( last_html(), 'A custom login address is on.' ), 'hidden login only, one message to each of two addresses' );
+
+	echo "\nThe alert says what changed inside wp-config.php\n";
+	reset_all();
+	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-config.php', 'change' => 'modified', 'mtime' => 0, 'first_seen' => time(), 'hash' => 'h1', 'details' => array( "Added a line that loads another file: include __DIR__ . '/wp-content/uploads/favicon.ico'" ), 'warn' => true ) );
+	$n->check_critical();
+	ok( false !== strpos( last_body(), "      - Added a line that loads another file: include __DIR__ . '/wp-content/uploads/favicon.ico'" ), 'the plain text lists the line under the file' );
+	ok( false !== strpos( last_html(), 'favicon.ico' ) && false !== strpos( last_html(), '#FCEBEB' ), 'the HTML shows it and the band turns red' );
+	ok( false !== strpos( last_html(), 'not a normal setting' ), 'and says to look now' );
+	reset_all();
+	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-config.php', 'change' => 'modified', 'mtime' => 0, 'first_seen' => time(), 'hash' => 'h2', 'details' => array( 'Added: SECURELITE_ALLOW_IP' ), 'warn' => false ) );
+	$n->check_critical();
+	ok( false !== strpos( last_html(), 'Added: SECURELITE_ALLOW_IP' ) && false !== strpos( last_html(), '#FAEEDA' ), 'a plain setting stays amber, with the name shown' );
+
+	echo "\nWhich file changes are emailed (0.2.32)\n";
+	reset_all();
+	$chg = function ( $path, $hash ) { return array( 'path' => $path, 'change' => 'modified', 'mtime' => 0, 'first_seen' => time(), 'hash' => $hash ); };
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$n->check_critical();
+	ok( 1 === count( $GLOBALS['sent'] ), 'two changed files: one email' );
+	$GLOBALS['transients'] = array(); // past the one-hour cooldown
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ) ); // the owner ticked and accepted host.php only
+	$n->check_critical();
+	ok( 1 === count( $GLOBALS['sent'] ), 'accepting one of two files does not re-send the other as news' );
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h2' ) ); // changed AGAIN while listed
+	$n->check_critical();
+	ok( 2 === count( $GLOBALS['sent'] ) && false !== strpos( last_body(), 'wp-config.php' ), 'a listed file that changes again is emailed again' );
+	$GLOBALS['transients'] = array();
+	$n->check_critical();
+	ok( 2 === count( $GLOBALS['sent'] ), 'and only once' );
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h2' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$n->check_critical();
+	ok( 3 === count( $GLOBALS['sent'] ), 'an accepted file that changes back later is news again' );
+
+	reset_all();
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$GLOBALS['state']['notified_integrity']     = md5( 'wp-config.php:modified|wp-content/mu-plugins/host.php:modified' ); // stored by 0.2.31
+	$n->check_critical();
+	ok( 0 === count( $GLOBALS['sent'] ) && is_array( $GLOBALS['state']['notified_integrity'] ), 'after updating from 0.2.31, changes it already emailed are not emailed again' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

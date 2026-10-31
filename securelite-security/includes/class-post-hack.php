@@ -406,7 +406,7 @@ class Post_Hack {
 			$this->back( 'error', __( 'No salt definitions were found to rotate. Nothing changed.', 'securelite-security' ) );
 		}
 
-		$written = Hardening::write_config( $path, $original, $content );
+		$written = Hardening::write_config( $path, $original, $content, __( 'rotated the security keys (salts)', 'securelite-security' ) );
 		if ( is_wp_error( $written ) ) {
 			$this->back( 'error', $written->get_error_message() );
 		}

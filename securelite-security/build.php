@@ -115,6 +115,19 @@ if ( false === strpos( $readme_src, '= ' . $version . ' =' ) ) {
 	$fail[] = 'readme.txt has no changelog entry for ' . $version . '.';
 }
 
+// WordPress.org shows at most 5,000 words of the Changelog section and cuts
+// off the rest (warning on the 0.2.31 import, 30 Oct 2026). Keep the readme to
+// the recent versions and move older entries to changelog.txt.
+if ( preg_match( '/==\s*Changelog\s*==(.*?)(?:==\s*Upgrade Notice\s*==|\z)/s', $readme_src, $mc ) ) {
+	$cl_words = count( preg_split( '/\s+/', trim( $mc[1] ), -1, PREG_SPLIT_NO_EMPTY ) );
+	line( '  changelog words      ' . $cl_words . ' (wordpress.org limit 5000)' );
+	if ( $cl_words > 5000 ) {
+		$fail[] = 'The readme.txt Changelog is ' . $cl_words . ' words; wordpress.org truncates at 5,000. Move the oldest versions to changelog.txt.';
+	} elseif ( $cl_words > 4500 ) {
+		$warn[] = 'The readme.txt Changelog is ' . $cl_words . ' words, close to the 5,000-word limit. Move the oldest versions to changelog.txt soon.';
+	}
+}
+
 /* ------------------------------------------------------- readme sanity */
 
 step( 'readme.txt' );

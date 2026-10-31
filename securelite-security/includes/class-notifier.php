@@ -70,7 +70,9 @@ class Notifier {
 		if ( '' === $to ) {
 			$to = (string) get_option( 'admin_email' );
 		}
-		return is_email( $to ) ? $to : '';
+		// One or several addresses, comma-separated. What is saved is used as
+		// saved: a 0.2.31 list of up to 5 keeps working until it is edited.
+		return implode( ', ', securelite_email_list( $to, SECURELITE_EMAIL_MAX_SAVED )['valid'] );
 	}
 
 	/**
@@ -93,12 +95,18 @@ class Notifier {
 	 * @param string $subject Subject, without the site prefix.
 	 * @param string $body    Plain-text body.
 	 * @param string $html    Optional HTML version of the same message.
+	 * @param string $to      Optional recipient. Default: the configured one.
+	 * @param string $footer  Optional plain-text footer. Default: the settings link.
 	 * @return bool
 	 */
-	private function send( $subject, $body, $html = '' ) {
+	private function send( $subject, $body, $html = '', $to = '', $footer = null ) {
 		$this->last_error = '';
-		$to               = $this->recipient();
-		if ( '' === $to ) {
+		$to               = '' !== $to ? implode( ', ', securelite_email_list( $to, SECURELITE_EMAIL_MAX_SAVED )['valid'] ) : $this->recipient();
+		// One message per address: nobody sees who else gets SecureLite's
+		// emails, and one address the mailer refuses does not stop the rest.
+		// Until 0.2.32 all of them shared one message.
+		$list = '' !== $to ? securelite_email_list( $to, SECURELITE_EMAIL_MAX_SAVED )['valid'] : array();
+		if ( ! $list ) {
 			$this->last_error = __( 'There is no valid address to send to.', 'securelite-security' );
 			$this->record_failure( $subject );
 			return false;
@@ -113,7 +121,7 @@ class Notifier {
 				$error = $wp_error->get_error_message();
 			}
 		};
-		$text = $body . "\n\n" . $this->footer();
+		$text = $body . "\n\n" . ( null === $footer ? $this->footer() : $footer );
 
 		// The text twin rides on PHPMailer's AltBody. The hook is added for this
 		// one message and removed straight after, so no other plugin's mail is
@@ -149,12 +157,17 @@ class Notifier {
 		}
 
 		add_action( 'wp_mail_failed', $capture );
-		$sent = (bool) wp_mail(
-			$to,
-			sprintf( '[%1$s] %2$s', $site, $subject ),
-			'' !== $html ? $html : $text,
-			$headers
-		);
+		$sent   = false;
+		$failed = array();
+		foreach ( $list as $addr ) {
+			$error = '';
+			if ( wp_mail( $addr, sprintf( '[%1$s] %2$s', $site, $subject ), '' !== $html ? $html : $text, $headers ) ) {
+				$sent = true;
+			} else {
+				$why      = '' !== $error ? $error : __( 'The mailer did not say why.', 'securelite-security' );
+				$failed[] = count( $list ) > 1 ? $addr . ': ' . $why : $why;
+			}
+		}
 		remove_action( 'wp_mail_failed', $capture );
 		if ( '' !== $html ) {
 			remove_action( 'phpmailer_init', $alt );
@@ -171,10 +184,16 @@ class Notifier {
 
 		if ( $sent ) {
 			State::set( 'mail_last_ok', time() );
-		} else {
-			$this->last_error = '' !== $error ? $error : __( 'The mailer did not say why.', 'securelite-security' );
+		}
+		if ( $failed ) {
+			// With several addresses each is named, so the owner knows whose
+			// inbox to check.
+			$this->last_error = implode( '; ', $failed );
 			$this->record_failure( $subject );
 		}
+		// True when at least one address got it: the alert has gone out and is
+		// not repeated to everyone because one inbox refused it. The failure
+		// is recorded above, and send_test() reports it.
 		return $sent;
 	}
 
@@ -364,7 +383,7 @@ class Notifier {
 			)
 		);
 
-		if ( ! $sent ) {
+		if ( ! $sent || '' !== $this->last_error ) {
 			return new \WP_Error(
 				'mailfail',
 				/* translators: %s: error message from the mailer */
@@ -372,6 +391,188 @@ class Notifier {
 			);
 		}
 		return $to;
+	}
+
+	/* ------------------------------------------------------------ one-time */
+
+	/**
+	 * The recovery guide, sent once when a feature that can keep the owner out
+	 * is first turned on. Same frame as every other SecureLite email, so it is
+	 * recognisable when it is dug out of an inbox months later.
+	 *
+	 * @param string $to  Recipient (the address being saved, which may not be stored yet).
+	 * @param array  $rec      securelite_recovery_instructions() result.
+	 * @param array  $features Which of login_protection, two_factor, hide_login
+	 *                         are on, so the email names what was turned on.
+	 * @return bool
+	 */
+	public function send_recovery_guide( $to, array $rec, array $features = array( 'login_protection' ) ) {
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$home = home_url( '/' );
+
+		$names = array(
+			'login_protection' => __( 'login protection', 'securelite-security' ),
+			'two_factor'       => __( 'two-factor login', 'securelite-security' ),
+			'hide_login'       => __( 'a custom login address', 'securelite-security' ),
+		);
+		$on    = array();
+		foreach ( $features as $f ) {
+			if ( isset( $names[ $f ] ) ) {
+				$on[] = $names[ $f ];
+			}
+		}
+		if ( ! $on ) {
+			$on[] = $names['login_protection'];
+		}
+		$what = self::join_list( $on );
+		$one  = 1 === count( $on );
+
+		$intro = sprintf(
+			/* translators: 1: features turned on, e.g. "login protection and two-factor login", 2: site name */
+			$one
+				? __( 'You have turned on %1$s for %2$s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, after losing your authenticator app, or after forgetting a custom login address.', 'securelite-security' )
+				: __( 'You have turned on %1$s for %2$s. They keep attackers out, and they can occasionally keep you out too — on a new phone, a new network, after losing your authenticator app, or after forgetting a custom login address.', 'securelite-security' ),
+			$what,
+			$site
+		);
+		$any   = __( 'Any ONE of these gets you back in without logging in:', 'securelite-security' );
+		$steps = array(
+			array(
+				'title' => __( 'Add this line to wp-config.php', 'securelite-security' ),
+				'code'  => $rec['define'],
+				'note'  => __( 'It contains the address you were using when you saved.', 'securelite-security' ),
+			),
+			array(
+				'title' => __( 'Rename the plugin folder with FTP or your host\'s file manager', 'securelite-security' ),
+				'code'  => $rec['folder'] . "\n→ " . $rec['folder_off'],
+				'note'  => __( 'Rename it back afterwards and activate SecureLite again.', 'securelite-security' ),
+			),
+			array(
+				'title' => __( 'With SSH access, run', 'securelite-security' ),
+				'code'  => $rec['cli'],
+			),
+		);
+		$keep = __( 'This email is sent once. Keep it somewhere other than this site.', 'securelite-security' );
+
+		$text = $intro . "\n\n" . $any . "\n\n"
+			. '1. ' . __( 'Add this line to wp-config.php (it contains the address you were using when you saved):', 'securelite-security' ) . "\n   " . $rec['define'] . "\n\n"
+			. '2. ' . $steps[1]['title'] . ":\n   " . $rec['folder'] . '  ->  ' . $rec['folder_off'] . "\n\n"
+			. '3. ' . $steps[2]['title'] . ":\n   " . $rec['cli'] . "\n\n"
+			. $keep . "\n\n" . $home;
+
+		$html = $this->layout(
+			array(
+				'date'      => __( 'Recovery guide', 'securelite-security' ),
+				'preheader' => __( 'Three ways back in if you are ever locked out of your own site. Keep this email.', 'securelite-security' ),
+				'band'      => array(
+					'tone'  => 'green',
+					'title' => sprintf(
+						/* translators: %s: features turned on */
+						$one ? __( '%s is on. Keep this email.', 'securelite-security' ) : __( '%s are on. Keep this email.', 'securelite-security' ),
+						self::upper_first( $what )
+					),
+					'text'  => __( 'It is sent once. Save it somewhere other than this site, so you can still read it if you are locked out.', 'securelite-security' ),
+				),
+				'notes'     => array( $intro, $any ),
+				'steps'     => $steps,
+				'button'    => array(
+					'label' => __( 'Open your site', 'securelite-security' ),
+					'url'   => $home,
+				),
+				'settings'  => '',
+				'footer'    => sprintf(
+					/* translators: 1: site name, 2: features turned on */
+					$one
+						? __( 'Sent once by SecureLite Security from your own site, %1$s, when %2$s was turned on. It will not be sent again.', 'securelite-security' )
+						: __( 'Sent once by SecureLite Security from your own site, %1$s, when %2$s were turned on. It will not be sent again.', 'securelite-security' ),
+					$site,
+					$what
+				),
+			)
+		);
+
+		return $this->send(
+			__( 'Keep this: how to get back in if SecureLite locks you out', 'securelite-security' ),
+			$text,
+			$html,
+			$to,
+			__( "—\nSent once by SecureLite, from your own site.", 'securelite-security' )
+		);
+	}
+
+	/**
+	 * The new login address, sent when a custom login URL is proved and saved,
+	 * so it exists somewhere other than the browser tab it was created in.
+	 *
+	 * @param string $url    The new login URL.
+	 * @param string $folder Plugin folder name, for the escape hatch.
+	 * @return bool
+	 */
+	public function send_login_url( $url, $folder = 'securelite-security' ) {
+		$to   = (string) get_option( 'admin_email' );
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+
+		$lead   = sprintf(
+			/* translators: %s: site name */
+			__( 'The login address for %s is now:', 'securelite-security' ),
+			$site
+		);
+		$old    = __( 'The old /wp-login.php address no longer shows a login form. Save this message — you will need this address to sign in.', 'securelite-security' );
+		$escape = sprintf(
+			/* translators: %s: WP-CLI command */
+			__( 'If you are ever locked out, deactivating the SecureLite plugin (rename its folder over FTP, or run: %s) restores the normal login page immediately.', 'securelite-security' ),
+			'wp plugin deactivate ' . $folder
+		);
+
+		$html = $this->layout(
+			array(
+				'date'      => __( 'Login address changed', 'securelite-security' ),
+				'preheader' => $url,
+				'band'      => array(
+					'tone'  => 'green',
+					'title' => __( 'Your login address has changed', 'securelite-security' ),
+					'text'  => $lead,
+				),
+				'list'      => array( $url ),
+				'notes'     => array( $old ),
+				'button'    => array(
+					'label' => __( 'Sign in at the new address', 'securelite-security' ),
+					'url'   => $url,
+				),
+				'settings'  => '',
+				'footer'    => $escape,
+			)
+		);
+
+		return $this->send(
+			__( 'Your login address has changed', 'securelite-security' ),
+			$lead . "\n\n" . $url . "\n\n" . $old . "\n\n" . $escape,
+			$html,
+			$to,
+			__( "—\nSent by SecureLite, from your own site.", 'securelite-security' )
+		);
+	}
+
+	/**
+	 * "a, b and c", using WordPress's own localised list format when present.
+	 *
+	 * @param string[] $items Items.
+	 * @return string
+	 */
+	private static function join_list( array $items ) {
+		if ( function_exists( 'wp_sprintf' ) ) {
+			return (string) wp_sprintf( '%l', $items );
+		}
+		$last = array_pop( $items );
+		return $items ? implode( ', ', $items ) . ' and ' . $last : (string) $last;
+	}
+
+	/**
+	 * @param string $s Text.
+	 * @return string
+	 */
+	private static function upper_first( $s ) {
+		return function_exists( 'mb_strtoupper' ) ? mb_strtoupper( mb_substr( (string) $s, 0, 1 ) ) . mb_substr( (string) $s, 1 ) : ucfirst( (string) $s );
 	}
 
 	/* ----------------------------------------------------------- immediate */
@@ -494,14 +695,35 @@ class Notifier {
 		}
 		$updates = self::all_likely_updates( $changes );
 
+		// What has been emailed: one key per change, including the file's
+		// contents. Email only when something not yet emailed is listed. Until
+		// 0.2.32 a fingerprint of the whole list (paths only) decided, so
+		// accepting one of two files re-sent the other as news, and a listed
+		// file changed AGAIN sent nothing.
 		$paths = array();
+		$keys  = array();
 		foreach ( $changes as $c ) {
-			$paths[] = ( isset( $c['path'] ) ? (string) $c['path'] : '' ) . ':' . ( isset( $c['change'] ) ? (string) $c['change'] : '' );
+			$pc      = ( isset( $c['path'] ) ? (string) $c['path'] : '' ) . ':' . ( isset( $c['change'] ) ? (string) $c['change'] : '' );
+			$paths[] = $pc;
+			$keys[]  = $pc . ':' . ( isset( $c['hash'] ) ? (string) $c['hash'] : '' );
 		}
 		sort( $paths );
-		$fingerprint = md5( implode( '|', $paths ) );
-
-		if ( State::get( 'notified_integrity' ) === $fingerprint || ! $this->may_alert( 'integrity' ) ) {
+		sort( $keys );
+		$notified = State::get( 'notified_integrity' );
+		if ( is_string( $notified ) ) {
+			// A 0.2.31-or-earlier fingerprint. If it matches the list as it is,
+			// all of it was emailed: carry it over without sending again.
+			$notified = md5( implode( '|', $paths ) ) === $notified ? $keys : array();
+			State::set( 'notified_integrity', $notified );
+		}
+		$notified = array_values( array_intersect( (array) $notified, $keys ) );
+		if ( ! array_diff( $keys, $notified ) ) {
+			// Nothing new. Forget accepted ones, so the same change coming
+			// back later is news again.
+			State::set( 'notified_integrity', $notified );
+			return;
+		}
+		if ( ! $this->may_alert( 'integrity' ) ) {
 			return;
 		}
 
@@ -518,7 +740,20 @@ class Notifier {
 		);
 		$body .= "\n\n";
 		$body .= '  ' . implode( "\n  ", $this->change_lines( $changes ) ) . "\n";
-		$list  = $this->change_lines( $changes, self::EMAIL_LIST_MAX );
+		$list  = array();
+		$warn  = false;
+		foreach ( array_slice( $changes, 0, self::EMAIL_LIST_MAX ) as $c ) {
+			$list[] = array(
+				'text'    => ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c ),
+				'details' => isset( $c['details'] ) ? (array) $c['details'] : array(),
+			);
+		}
+		foreach ( $changes as $c ) {
+			$warn = $warn || ! empty( $c['warn'] );
+		}
+		if ( $warn ) {
+			$body .= "\n" . __( 'wp-config.php now has code that is not a normal setting. Open the file and look at the lines listed above now.', 'securelite-security' ) . "\n";
+		}
 		$body .= "\n" . ( $updates
 			? __( 'The version went up and no malware signature matched, so this is most likely an update. SecureLite cannot confirm who made it: if you or your host expected it, mark it as expected on the dashboard.', 'securelite-security' )
 			: __( 'If you, your host or an update made this change, it is expected: mark it as expected on the dashboard. If not, it is worth looking at now.', 'securelite-security' ) );
@@ -534,23 +769,26 @@ class Notifier {
 				'date'      => __( 'Security alert', 'securelite-security' ) . ' · ' . $this->today(),
 				'preheader' => $title,
 				'band'      => array(
-					'tone'  => 'amber',
+					'tone'  => $warn ? 'red' : 'amber',
 					'title' => $title,
-					'text'  => $updates
+					'text'  => $warn
+						? __( 'wp-config.php now has code that is not a normal setting. Open the file and look at the lines listed below now.', 'securelite-security' )
+						: ( $updates
 						? __( 'Most likely an update: the version went up and no malware signature matched. Not verified, so confirm it on the dashboard.', 'securelite-security' )
-						: __( 'If you or your host just updated the site, this is expected. If not, it is worth looking at now.', 'securelite-security' ),
+						: __( 'If you or your host just updated the site, this is expected. If not, it is worth looking at now.', 'securelite-security' ) ),
 				),
 				'list'      => $list,
 				'list_more' => $this->more_line( $count ),
 				'button'    => array(
 					'label' => __( 'Open dashboard', 'securelite-security' ),
 					'url'   => admin_url( 'admin.php?page=securelite' ),
+					'tone'  => $warn ? 'red' : 'brand',
 				),
 			)
 		);
 
 		if ( $this->send( __( 'Watched files changed', 'securelite-security' ), $body, $html ) ) {
-			State::set( 'notified_integrity', $fingerprint );
+			State::set( 'notified_integrity', $keys );
 			$this->stamp_alert( 'integrity' );
 		}
 	}
@@ -646,7 +884,12 @@ class Notifier {
 		$out = array();
 		foreach ( array_slice( $changes, 0, $max ) as $c ) {
 			if ( is_array( $c ) ) {
-				$out[] = ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c );
+				$line = ( isset( $c['path'] ) ? $c['path'] : '?' ) . ' — ' . $this->change_phrase( $c );
+				// What changed inside wp-config.php, one indented line each.
+				foreach ( isset( $c['details'] ) ? (array) $c['details'] : array() as $d ) {
+					$line .= "\n      - " . $d;
+				}
+				$out[] = $line;
 			}
 		}
 		if ( $max >= 10 && count( $changes ) > $max ) {

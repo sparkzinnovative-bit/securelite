@@ -449,6 +449,44 @@ function securelite_ip_in_range( $ip, $entry ) {
 	return ( $ip_packed[ $whole_bytes ] & $mask ) === ( $sn_packed[ $whole_bytes ] & $mask );
 }
 
+if ( ! defined( 'SECURELITE_EMAIL_MAX' ) ) {
+	// 0.2.32: 3 (0.2.31 allowed 5). Alerts are for the people who act on them.
+	define( 'SECURELITE_EMAIL_MAX', 3 );
+	// A list saved under 0.2.31 keeps all its addresses (up to 5) until the
+	// owner next saves the setting, so nobody stops getting alerts unnoticed.
+	define( 'SECURELITE_EMAIL_MAX_SAVED', 5 );
+}
+
+/**
+ * Split a "Send to" value into addresses. Commas, semicolons and spaces all
+ * separate, so pasting from a mail client works.
+ *
+ * @param string   $raw What was typed or saved.
+ * @param int|null $max At most this many; default SECURELITE_EMAIL_MAX.
+ * @return array{valid:string[], invalid:string[], dropped:int, count:int}
+ */
+function securelite_email_list( $raw, $max = null ) {
+	$max     = null === $max ? SECURELITE_EMAIL_MAX : (int) $max;
+	$valid   = array();
+	$invalid = array();
+	foreach ( preg_split( '/[\s,;]+/', (string) $raw, -1, PREG_SPLIT_NO_EMPTY ) as $addr ) {
+		if ( is_email( $addr ) ) {
+			$clean = function_exists( 'sanitize_email' ) ? sanitize_email( $addr ) : $addr;
+			if ( ! in_array( strtolower( $clean ), array_map( 'strtolower', $valid ), true ) ) {
+				$valid[] = $clean;
+			}
+		} else {
+			$invalid[] = $addr;
+		}
+	}
+	return array(
+		'valid'   => array_slice( $valid, 0, $max ),
+		'invalid' => $invalid,
+		'dropped' => max( 0, count( $valid ) - $max ),
+		'count'   => count( $valid ),
+	);
+}
+
 /**
  * The three ways back in after a lockout, with this site's real values filled
  * in. Shared by the settings card and the one-time recovery email so the two can
