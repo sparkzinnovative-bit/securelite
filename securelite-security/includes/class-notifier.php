@@ -101,7 +101,11 @@ class Notifier {
 	private function send( $subject, $body, $html = '', $to = '', $footer = null ) {
 		$this->last_error = '';
 		$to               = '' !== $to ? implode( ', ', securelite_email_list( $to )['valid'] ) : $this->recipient();
-		if ( '' === $to ) {
+		// One message per address: nobody sees who else gets SecureLite's
+		// emails, and one address the mailer refuses does not stop the rest.
+		// Until 0.2.32 all of them shared one message.
+		$list = '' !== $to ? securelite_email_list( $to )['valid'] : array();
+		if ( ! $list ) {
 			$this->last_error = __( 'There is no valid address to send to.', 'securelite-security' );
 			$this->record_failure( $subject );
 			return false;
@@ -152,12 +156,17 @@ class Notifier {
 		}
 
 		add_action( 'wp_mail_failed', $capture );
-		$sent = (bool) wp_mail(
-			$to,
-			sprintf( '[%1$s] %2$s', $site, $subject ),
-			'' !== $html ? $html : $text,
-			$headers
-		);
+		$sent   = false;
+		$failed = array();
+		foreach ( $list as $addr ) {
+			$error = '';
+			if ( wp_mail( $addr, sprintf( '[%1$s] %2$s', $site, $subject ), '' !== $html ? $html : $text, $headers ) ) {
+				$sent = true;
+			} else {
+				$why      = '' !== $error ? $error : __( 'The mailer did not say why.', 'securelite-security' );
+				$failed[] = count( $list ) > 1 ? $addr . ': ' . $why : $why;
+			}
+		}
 		remove_action( 'wp_mail_failed', $capture );
 		if ( '' !== $html ) {
 			remove_action( 'phpmailer_init', $alt );
@@ -174,10 +183,16 @@ class Notifier {
 
 		if ( $sent ) {
 			State::set( 'mail_last_ok', time() );
-		} else {
-			$this->last_error = '' !== $error ? $error : __( 'The mailer did not say why.', 'securelite-security' );
+		}
+		if ( $failed ) {
+			// With several addresses each is named, so the owner knows whose
+			// inbox to check.
+			$this->last_error = implode( '; ', $failed );
 			$this->record_failure( $subject );
 		}
+		// True when at least one address got it: the alert has gone out and is
+		// not repeated to everyone because one inbox refused it. The failure
+		// is recorded above, and send_test() reports it.
 		return $sent;
 	}
 
@@ -367,7 +382,7 @@ class Notifier {
 			)
 		);
 
-		if ( ! $sent ) {
+		if ( ! $sent || '' !== $this->last_error ) {
 			return new \WP_Error(
 				'mailfail',
 				/* translators: %s: error message from the mailer */

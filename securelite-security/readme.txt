@@ -222,6 +222,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 = 0.2.32 =
 * Fixed: after SecureLite updated itself in the background, a child theme's functions.php could be reported as "1 watched file changed" although nothing had touched it. The first check on the new version ran before the update's own setup step, which only ran when someone opened wp-admin. That step now runs on the first request of any kind, and the file check waits for it. If you got this alert on 0.2.27 to 0.2.31 for an unchanged child theme functions.php, mark it as expected once.
 * Changed: under Recent file-integrity changes, each file has its own tick box, and "Mark selected as expected" accepts only the files you ticked. Before, the button accepted every listed file at once.
+* Fixed: with several alert addresses (new in 0.2.31), all of them got one shared email, so each person saw the others' addresses, and one address the mail server refused stopped the email for everyone. Each address now gets its own copy, as 0.2.31 promised. If one fails, the others still get it, and the failure names that address.
 
 = 0.2.31 =
 * New: the "watched files changed" alert now says what changed inside wp-config.php — for example "Added: SECURELITE_ALLOW_IP", "Value changed: WP_DEBUG", "Only comments or spacing changed", or "Added a line that loads another file: include __DIR__ . '/wp-content/uploads/favicon.ico'". Lines that load another file, and code a normal wp-config.php never runs (eval, base64_decode, shell commands), turn the alert red. The same summary is shown on the dashboard.
@@ -300,7 +301,7 @@ Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugin
 == Upgrade Notice ==
 
 = 0.2.32 =
-No more false "watched file changed" alert for a child theme after a background update; accept changed files one at a time.
+No more false "watched file changed" alert for a child theme after a background update; accept changed files one at a time; several alert addresses each get their own copy.
 
 = 0.2.31 =
 File-change alerts now say what changed inside wp-config.php, and alerts can go to several email addresses.
