@@ -332,10 +332,15 @@ class Core_Integrity {
 	/**
 	 * Official core checksums for a version (default: the running one), cached.
 	 *
-	 * @param string|null $version WordPress version.
-	 * @return array|false relpath => md5, or false if unavailable.
+	 * @param string|null $version     WordPress version.
+	 * @param bool        $allow_fetch False: answer from the cache only, never
+	 *                                 contact WordPress.org (screens that are not
+	 *                                 the malware scan use this, so the one
+	 *                                 disclosed request stays the scan's).
+	 * @return array|false|null relpath => md5; false if unavailable; null if
+	 *                          not cached and $allow_fetch is false.
 	 */
-	public static function core_checksums( $version = null ) {
+	public static function core_checksums( $version = null, $allow_fetch = true ) {
 		global $wp_version;
 		$version = null === $version ? (string) $wp_version : (string) $version;
 		$locale  = function_exists( 'get_locale' ) ? get_locale() : 'en_US';
@@ -347,6 +352,9 @@ class Core_Integrity {
 		}
 		if ( 'none' === $cached ) {
 			return false;
+		}
+		if ( ! $allow_fetch ) {
+			return null;
 		}
 
 		$sums = self::fetch_core( $version, $locale );
