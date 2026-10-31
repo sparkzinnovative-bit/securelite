@@ -206,9 +206,17 @@ class Admin {
 		}
 
 		$user   = wp_get_current_user();
-		$result = ( new File_Integrity() )->accept_changes( $approved, $user ? (string) $user->user_login : '' );
+		$result = $approved
+			? ( new File_Integrity() )->accept_changes( $approved, $user ? (string) $user->user_login : '' )
+			: array(
+				'accepted' => 0,
+				'skipped'  => 0,
+			);
 
 		$message = '';
+		if ( ! $approved ) {
+			$message = __( 'No file was selected, so nothing was marked as expected. Tick the files you recognise, then try again.', 'securelite-security' );
+		}
 		if ( $result['accepted'] > 0 ) {
 			$message = __( 'Marked as expected. SecureLite now treats these files as they are today, and will tell you if they change again. Who accepted them, and when, is recorded on the dashboard.', 'securelite-security' );
 		}
@@ -231,7 +239,7 @@ class Admin {
 		set_transient(
 			'securelite_trust_ip_notice_' . get_current_user_id(),
 			array(
-				'type'    => $result['skipped'] > 0 ? 'warning' : 'success',
+				'type'    => ( $result['skipped'] > 0 || ! $approved ) ? 'warning' : 'success',
 				'message' => $message,
 			),
 			5 * MINUTE_IN_SECONDS
