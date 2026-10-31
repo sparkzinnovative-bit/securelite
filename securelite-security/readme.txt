@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.31
+Stable tag: 0.2.32
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,17 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.32 =
+* Fixed: after SecureLite updated itself in the background, a child theme's functions.php could be reported as "1 watched file changed" although nothing had touched it. The first check on the new version ran before the update's own setup step, which only ran when someone opened wp-admin. That step now runs on the first request of any kind, and the file check waits for it. If you got this alert on 0.2.27 to 0.2.31 for an unchanged child theme functions.php, mark it as expected once.
+* Changed: under Recent file-integrity changes, each file has its own tick box, and "Mark selected as expected" accepts only the files you ticked. Before, the button accepted every listed file at once.
+* Fixed: accepting some of the listed files no longer re-sends the rest as a new alert, and a listed file that changes again is now emailed again. Before, both were decided on file names alone.
+* Fixed: a file whose name contains characters such as % or brackets can now be marked as expected. Before, it stayed listed for good.
+* Fixed: when SecureLite is activated without opening wp-admin (for example with WP-CLI), the first file check takes the starting snapshot instead of reporting every watched file as new.
+* Safer updates: if a step of SecureLite's own update fails, your site keeps working, wp-admin says what went wrong, and file checks pause until it succeeds (it is retried every 10 minutes) rather than report false changes.
+* Fixed: with several alert addresses (new in 0.2.31), all of them got one shared email, so each person saw the others' addresses, and one address the mail server refused stopped the email for everyone. Each address now gets its own copy, as 0.2.31 promised. If one fails, the others still get it, and the failure names that address.
+* Changed: alerts now go to at most 3 addresses (0.2.31 allowed 5). Typing a 4th shows a warning under the field straight away, and the page cannot be saved until you remove it, so nothing is half-saved. A list of 4 or 5 saved under 0.2.31 keeps working until you edit it; Settings › Notifications asks you to cut it to 3, and other settings save normally meanwhile.
+* Fixed: the Settings screen now says "Settings saved." after you save, and shows any warning about what was not saved. Before, it showed nothing, so you could not tell whether your changes had been kept.
+
 = 0.2.31 =
 * New: the "watched files changed" alert now says what changed inside wp-config.php — for example "Added: SECURELITE_ALLOW_IP", "Value changed: WP_DEBUG", "Only comments or spacing changed", or "Added a line that loads another file: include __DIR__ . '/wp-content/uploads/favicon.ico'". Lines that load another file, and code a normal wp-config.php never runs (eval, base64_decode, shell commands), turn the alert red. The same summary is shown on the dashboard.
 * Privacy: SecureLite still never copies wp-config.php. It keeps the names of the settings and the lines that load files; values such as the database password are not kept, only a short fingerprint that shows whether a value changed.
@@ -294,6 +305,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugins.trac.wordpress.org/browser/securelite-security/trunk/changelog.txt), which also ships in the plugin folder.
 
 == Upgrade Notice ==
+
+= 0.2.32 =
+No more false "watched file changed" alert for a child theme after a background update; accept changed files one at a time; alerts go to up to 3 addresses, each getting its own copy.
 
 = 0.2.31 =
 File-change alerts now say what changed inside wp-config.php, and alerts can go to several email addresses.

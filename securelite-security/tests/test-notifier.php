@@ -470,7 +470,10 @@ namespace {
 	$GLOBALS['opts']['notify_email'] = 'a@agency.example, not-an-address';
 	ok( 'a@agency.example' === $n->recipient(), 'a bad entry is skipped, the good one kept' );
 	$GLOBALS['opts']['notify_email'] = 'a@x.example, A@x.example, b@x.example, c@x.example, d@x.example, e@x.example, f@x.example';
-	ok( 5 === count( explode( ', ', $n->recipient() ) ), 'duplicates removed and at most 5 addresses' );
+	ok( 5 === count( explode( ', ', $n->recipient() ) ), 'a list saved under 0.2.31 keeps up to 5 addresses (duplicates removed) until it is edited' );
+	$l = securelite_email_list( 'a@x.example, b@x.example, c@x.example, d@x.example' );
+	ok( 3 === SECURELITE_EMAIL_MAX && 3 === count( $l['valid'] ) && 1 === $l['dropped'] && 4 === $l['count'], 'what is typed is limited to 3, and a 4th is reported (the settings screen refuses the change)' );
+	ok( 0 === securelite_email_list( 'a@x.example, b@x.example, A@x.example, c@x.example' )['dropped'], 'a repeated address does not count towards the limit' );
 	$GLOBALS['opts']['notify_email'] = 'a@agency.example, b@client.example';
 	$n->send_test();
 	ok( array( 'a@agency.example', 'b@client.example' ) === array_column( $GLOBALS['sent'], 'to' ), 'the test email goes to each of them, as a separate message' );
@@ -513,6 +516,32 @@ namespace {
 	$GLOBALS['state']['integrity_last_changes'] = array( array( 'path' => 'wp-config.php', 'change' => 'modified', 'mtime' => 0, 'first_seen' => time(), 'hash' => 'h2', 'details' => array( 'Added: SECURELITE_ALLOW_IP' ), 'warn' => false ) );
 	$n->check_critical();
 	ok( false !== strpos( last_html(), 'Added: SECURELITE_ALLOW_IP' ) && false !== strpos( last_html(), '#FAEEDA' ), 'a plain setting stays amber, with the name shown' );
+
+	echo "\nWhich file changes are emailed (0.2.32)\n";
+	reset_all();
+	$chg = function ( $path, $hash ) { return array( 'path' => $path, 'change' => 'modified', 'mtime' => 0, 'first_seen' => time(), 'hash' => $hash ); };
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$n->check_critical();
+	ok( 1 === count( $GLOBALS['sent'] ), 'two changed files: one email' );
+	$GLOBALS['transients'] = array(); // past the one-hour cooldown
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ) ); // the owner ticked and accepted host.php only
+	$n->check_critical();
+	ok( 1 === count( $GLOBALS['sent'] ), 'accepting one of two files does not re-send the other as news' );
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h2' ) ); // changed AGAIN while listed
+	$n->check_critical();
+	ok( 2 === count( $GLOBALS['sent'] ) && false !== strpos( last_body(), 'wp-config.php' ), 'a listed file that changes again is emailed again' );
+	$GLOBALS['transients'] = array();
+	$n->check_critical();
+	ok( 2 === count( $GLOBALS['sent'] ), 'and only once' );
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h2' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$n->check_critical();
+	ok( 3 === count( $GLOBALS['sent'] ), 'an accepted file that changes back later is news again' );
+
+	reset_all();
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$GLOBALS['state']['notified_integrity']     = md5( 'wp-config.php:modified|wp-content/mu-plugins/host.php:modified' ); // stored by 0.2.31
+	$n->check_critical();
+	ok( 0 === count( $GLOBALS['sent'] ) && is_array( $GLOBALS['state']['notified_integrity'] ), 'after updating from 0.2.31, changes it already emailed are not emailed again' );
 
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );

@@ -446,7 +446,9 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 				);
 				?>
 				<li>
-					<code><?php echo esc_html( $c['path'] ); ?></code> —
+					<label>
+					<input type="checkbox" name="approve[<?php echo esc_attr( md5( (string) $c['path'] ) ); ?>]" value="<?php echo esc_attr( isset( $c['hash'] ) ? $c['hash'] : '' ); ?>" />
+					<code><?php echo esc_html( $c['path'] ); ?></code></label> —
 					<?php
 					if ( $sl_is_update ) {
 						/* translators: 1: old version, 2: new version */
@@ -473,14 +475,13 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 					<?php if ( isset( $c['note'] ) && 'auto_accepted' === $c['note'] ) : ?>
 						<br /><span class="description"><?php esc_html_e( 'Accepted automatically by SecureLite 0.2.25 without proof of who made it. Please confirm it once.', 'securelite-security' ); ?></span>
 					<?php endif; ?>
-					<input type="hidden" name="approve[<?php echo esc_attr( $c['path'] ); ?>]" value="<?php echo esc_attr( isset( $c['hash'] ) ? $c['hash'] : '' ); ?>" />
 				</li>
 			<?php endforeach; ?>
 			</ul>
-			<p class="description" style="max-width:74ch;"><?php esc_html_e( 'If you, your host or an update made these changes, mark them as expected. If not, open the file and look before doing anything else. A higher version number alone does not prove a file is safe: anyone who can change the file can change its version too.', 'securelite-security' ); ?></p>
+			<p class="description" style="max-width:74ch;"><?php esc_html_e( 'Tick each file you, your host or an update changed, and mark it as expected; the others stay listed. If you do not know who changed a file, open it and look before doing anything else. A higher version number alone does not prove a file is safe: anyone who can change the file can change its version too.', 'securelite-security' ); ?></p>
 				<input type="hidden" name="action" value="securelite_accept_changes" />
 				<?php wp_nonce_field( 'securelite_accept_changes' ); ?>
-				<button type="submit" class="button"><?php esc_html_e( 'These changes are expected', 'securelite-security' ); ?></button>
+				<button type="submit" class="button"><?php esc_html_e( 'Mark selected as expected', 'securelite-security' ); ?></button>
 			</form>
 		<?php endif; ?>
 		<?php

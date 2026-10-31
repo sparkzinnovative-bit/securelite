@@ -22,6 +22,8 @@ namespace {
 	$GLOBALS['user']  = (object) array( 'user_login' => 'naveen' );
 	function add_action() {}
 	function add_filter() {}
+	function get_option( $k, $d = false ) { return $GLOBALS['wpopts'][ $k ] ?? $d; }
+	function delete_option( $k ) { unset( $GLOBALS['wpopts'][ $k ] ); return true; }
 	function __( $s, $d = null ) { return $s; }
 	function wp_normalize_path( $p ) { return str_replace( '\\', '/', $p ); }
 	function wp_is_writable( $p ) { return is_writable( $p ); }

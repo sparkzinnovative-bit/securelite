@@ -821,6 +821,22 @@ class File_Integrity {
 	 * signature knows yet.
 	 */
 	public function sweep() {
+		// New code, old state: until the update's migrations have run, the
+		// baseline may lack files this version watches (0.2.27's child theme
+		// functions.php), and each would be reported as changed. Wait for them.
+		if ( class_exists( __NAMESPACE__ . '\\Activator' ) && Activator::upgrade_pending() ) {
+			return;
+		}
+		// No snapshot taken since activation yet (it is taken on the first
+		// admin page load, which may not have happened: activated with WP-CLI,
+		// say). Take it now instead of reporting every watched file as new.
+		if ( get_option( 'securelite_needs_baseline' ) ) {
+			$this->capture_baseline();
+			delete_option( 'securelite_needs_baseline' );
+			State::set( 'integrity_last_sweep', time() );
+			return;
+		}
+
 		$baseline = State::get( 'integrity_baseline', array() );
 		if ( ! is_array( $baseline ) ) {
 			$baseline = array();

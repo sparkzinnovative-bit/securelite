@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       SecureLite Security – Firewall, Malware Scanner & Attack Simulation
  * Description:       Free firewall, malware scanner, limit login attempts, 2FA and hide login, plus an attack simulation that proves each protection works. Runs on your own site; nothing about your site is sent anywhere.
- * Version:           0.2.31
+ * Version:           0.2.32
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            SecureLite
@@ -50,7 +50,7 @@ function securelite_requirements_notice() {
 	echo '</p></div>';
 }
 
-define( 'SECURELITE_VERSION', '0.2.31' );
+define( 'SECURELITE_VERSION', '0.2.32' );
 define( 'SECURELITE_FILE', __FILE__ );
 define( 'SECURELITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SECURELITE_URL', plugin_dir_url( __FILE__ ) );
@@ -100,9 +100,16 @@ register_deactivation_hook( __FILE__, array( 'SecureLite\\Deactivator', 'deactiv
 
 /**
  * Updating a plugin in place does not fire the activation hook, so version-gated
- * work runs here instead. One option read per admin request when up to date.
+ * work runs here instead. One option read per request when up to date.
+ *
+ * On init, not admin_init: background updates (WordPress's own, or a host's
+ * such as Hostinger's Smart Auto Updates) are followed by cron requests, and
+ * until 0.2.32 the integrity sweep ran on them with the new code before anyone
+ * opened wp-admin. A child theme's functions.php, watched from 0.2.27, was
+ * then reported as changed although nothing had touched it. init fires on
+ * every request, cron and WP-CLI included, before any scheduled event runs.
  */
-add_action( 'admin_init', array( 'SecureLite\\Activator', 'maybe_upgrade' ), 1 );
+add_action( 'init', array( 'SecureLite\\Activator', 'maybe_upgrade' ), 1 );
 
 /**
  * Scheduled tasks that went missing are put back on the next admin visit, so the

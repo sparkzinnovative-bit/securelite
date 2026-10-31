@@ -31,6 +31,7 @@ class Admin {
 		// them back. Neither moment can show a notice at the time
 		// it happens — the plugin is not running — so it is said here, once.
 		add_action( 'admin_notices', array( $this, 'restored_notice' ) );
+		add_action( 'admin_notices', array( $this, 'upgrade_error_notice' ) );
 
 		// One click to put the lockout escape hatch into wp-config.php.
 		add_action( 'admin_post_securelite_trust_ip_config', array( $this, 'handle_trust_ip_config' ) );
@@ -194,21 +195,38 @@ class Admin {
 		}
 		check_admin_referer( 'securelite_accept_changes' );
 
-		// The exact contents the owner was shown: path => hash.
+		// The exact contents the owner was shown: path => hash. Each tick box
+		// is keyed by md5( path ), not the path itself: a file name with %,
+		// brackets or similar would not survive the form and text cleaning,
+		// and could then never be accepted.
+		$listed = array();
+		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
+			if ( is_array( $c ) && isset( $c['path'] ) ) {
+				$listed[ md5( (string) $c['path'] ) ] = (string) $c['path'];
+			}
+		}
 		$approved = array();
 		$posted   = isset( $_POST['approve'] ) && is_array( $_POST['approve'] ) ? wp_unslash( $_POST['approve'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each key and value is sanitized below.
-		foreach ( $posted as $path => $hash ) {
-			$path = sanitize_text_field( (string) $path );
+		foreach ( $posted as $key => $hash ) {
+			$key  = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) $key ) );
 			$hash = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) $hash ) );
-			if ( '' !== $path ) {
-				$approved[ $path ] = (string) $hash;
+			if ( isset( $listed[ $key ] ) ) {
+				$approved[ $listed[ $key ] ] = (string) $hash;
 			}
 		}
 
 		$user   = wp_get_current_user();
-		$result = ( new File_Integrity() )->accept_changes( $approved, $user ? (string) $user->user_login : '' );
+		$result = $approved
+			? ( new File_Integrity() )->accept_changes( $approved, $user ? (string) $user->user_login : '' )
+			: array(
+				'accepted' => 0,
+				'skipped'  => 0,
+			);
 
 		$message = '';
+		if ( ! $approved ) {
+			$message = __( 'No file was selected, so nothing was marked as expected. Tick the files you recognise, then try again.', 'securelite-security' );
+		}
 		if ( $result['accepted'] > 0 ) {
 			$message = __( 'Marked as expected. SecureLite now treats these files as they are today, and will tell you if they change again. Who accepted them, and when, is recorded on the dashboard.', 'securelite-security' );
 		}
@@ -231,7 +249,7 @@ class Admin {
 		set_transient(
 			'securelite_trust_ip_notice_' . get_current_user_id(),
 			array(
-				'type'    => $result['skipped'] > 0 ? 'warning' : 'success',
+				'type'    => ( $result['skipped'] > 0 || ! $approved ) ? 'warning' : 'success',
 				'message' => $message,
 			),
 			5 * MINUTE_IN_SECONDS
@@ -319,6 +337,29 @@ class Admin {
 			echo '<button type="button" class="button sl-copy" data-sl-copy="sl_trust_ip_line" data-sl-done="' . esc_attr__( 'Copied', 'securelite-security' ) . '">' . esc_html__( 'Copy line', 'securelite-security' ) . '</button></p>';
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The update's setup step failed (Activator::maybe_upgrade()). File
+	 * monitoring waits until it succeeds, so say so rather than go quiet.
+	 */
+	public function upgrade_error_notice() {
+		$err = get_option( Activator::UPGRADE_ERROR );
+		if ( ! is_array( $err ) || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-error"><p><strong>%1$s</strong> %2$s</p><p><code>%3$s</code></p></div>',
+			esc_html__( 'SecureLite could not finish updating.', 'securelite-security' ),
+			esc_html(
+				sprintf(
+					/* translators: %s: version number */
+					__( 'File monitoring is paused until the update to %s completes. It is tried again every 10 minutes. If this notice stays, send the error below to SecureLite support.', 'securelite-security' ),
+					isset( $err['to'] ) ? (string) $err['to'] : ''
+				)
+			),
+			esc_html( isset( $err['error'] ) ? (string) $err['error'] : '' )
+		);
 	}
 
 	/**
@@ -552,26 +593,45 @@ class Admin {
 		// Notifications. A blank address is valid and means "use the site
 		// administrator" — it must not be coerced into something else.
 		$notify_email = isset( $input['notify_email'] ) ? trim( (string) wp_unslash( $input['notify_email'] ) ) : '';
-		// Several addresses may be given, separated by commas.
-		$sl_emails           = securelite_email_list( $notify_email );
-		$out['notify_email'] = implode( ', ', $sl_emails['valid'] );
-		if ( $sl_emails['invalid'] ) {
-			add_settings_error(
-				'securelite_settings',
-				'bad_notify_email',
-				$sl_emails['valid']
-					/* translators: %s: the addresses that were removed */
-					? sprintf( __( 'These do not look like email addresses, so they were removed: %s', 'securelite-security' ), esc_html( implode( ', ', $sl_emails['invalid'] ) ) )
-					: __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-security' )
-			);
-		}
-		if ( $sl_emails['dropped'] ) {
+		// Several addresses may be given, separated by commas; at most
+		// SECURELITE_EMAIL_MAX. More is refused outright rather than cut to the
+		// first ones, so the owner sees at once who would not get alerts.
+		$sl_emails = securelite_email_list( $notify_email );
+		$sl_prev   = get_option( 'securelite_settings', array() );
+		$sl_prev   = is_array( $sl_prev ) && isset( $sl_prev['notify_email'] ) ? (string) $sl_prev['notify_email'] : '';
+		$sl_same   = strtolower( implode( ',', securelite_email_list( $notify_email, SECURELITE_EMAIL_MAX_SAVED )['valid'] ) ) === strtolower( implode( ',', securelite_email_list( $sl_prev, SECURELITE_EMAIL_MAX_SAVED )['valid'] ) );
+		if ( $sl_emails['dropped'] && $sl_same ) {
+			// A list saved under 0.2.31 (up to 5), left as it was: keep it and
+			// save the rest of the page without complaint. The settings screen
+			// asks for it to be cut to SECURELITE_EMAIL_MAX.
+			$out['notify_email'] = $sl_prev;
+		} elseif ( $sl_emails['dropped'] ) {
+			// The page blocks this before saving; this is the fallback (no
+			// JavaScript, or a request made another way).
+			$out['notify_email'] = $sl_prev;
 			add_settings_error(
 				'securelite_settings',
 				'many_notify_email',
-				/* translators: %d: maximum number of addresses */
-				sprintf( __( 'Alerts can go to at most %d addresses. Only the first ones were kept.', 'securelite-security' ), SECURELITE_EMAIL_MAX )
+				sprintf(
+					/* translators: 1: maximum number of addresses, 2: number entered */
+					__( 'Alerts can go to at most %1$d email addresses. You entered %2$d, so the Send to addresses were NOT changed. Your other settings were saved. Remove the extra addresses and save again.', 'securelite-security' ),
+					SECURELITE_EMAIL_MAX,
+					$sl_emails['count']
+				),
+				'warning'
 			);
+		} else {
+			$out['notify_email'] = implode( ', ', $sl_emails['valid'] );
+			if ( $sl_emails['invalid'] ) {
+				add_settings_error(
+					'securelite_settings',
+					'bad_notify_email',
+					$sl_emails['valid']
+						/* translators: %s: the addresses that were removed */
+						? sprintf( __( 'These do not look like email addresses, so they were removed: %s', 'securelite-security' ), esc_html( implode( ', ', $sl_emails['invalid'] ) ) )
+						: __( 'That notification address does not look like an email address, so it was cleared. Alerts will go to the site administrator instead.', 'securelite-security' )
+				);
+			}
 		}
 
 		$notify_mode        = isset( $input['notify_mode'] ) ? sanitize_key( $input['notify_mode'] ) : 'digest';
@@ -716,7 +776,7 @@ class Admin {
 		}
 		State::set( 'recovery_mailed', time() );
 
-		$to = implode( ', ', securelite_email_list( ! empty( $out['notify_email'] ) ? $out['notify_email'] : (string) get_option( 'admin_email' ) )['valid'] );
+		$to = implode( ', ', securelite_email_list( ! empty( $out['notify_email'] ) ? $out['notify_email'] : (string) get_option( 'admin_email' ), SECURELITE_EMAIL_MAX_SAVED )['valid'] );
 		if ( '' === $to ) {
 			return;
 		}

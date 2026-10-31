@@ -23,6 +23,13 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 <div class="wrap securelite-wrap">
 	<?php $sl_page = __( 'Settings', 'securelite-security' ); require SECURELITE_DIR . 'admin/views/_header.php'; ?>
 
+	<?php
+	// WordPress prints "Settings saved." and the save's warnings by itself only
+	// on pages under its own Settings menu. Without this, saving here showed
+	// nothing, so it was unclear whether anything had been saved.
+	settings_errors();
+	?>
+
 	<form method="post" action="options.php">
 		<?php settings_fields( 'securelite_settings_group' ); ?>
 
@@ -130,8 +137,28 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><label for="sl_notify_email"><?php esc_html_e( 'Send to', 'securelite-security' ); ?></label></th>
 				<td>
-					<input id="sl_notify_email" type="email" multiple class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>" />
-					<p class="description"><?php esc_html_e( 'Leave blank to use the site administrator address shown above. To send to several people, separate the addresses with commas (up to 5).', 'securelite-security' ); ?></p>
+					<input id="sl_notify_email" type="email" multiple class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>"
+						data-sl-email-max="<?php echo esc_attr( (string) SECURELITE_EMAIL_MAX ); ?>"
+						data-sl-email-saved="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>"
+						<?php /* translators: 1: maximum number of addresses, 2: number entered, 3: how many to remove */ ?>
+						data-sl-email-too-many="<?php echo esc_attr( __( 'Alerts can go to at most %1$d addresses. You have entered %2$d: remove %3$d to save. Nothing on this page has been saved yet.', 'securelite-security' ) ); ?>"
+						aria-describedby="sl_notify_email_limit" />
+					<p id="sl_notify_email_limit" class="sl-email-limit" role="alert" style="color:#b32d2e;font-weight:600;margin:6px 0 0;" hidden></p>
+					<p class="description">
+						<?php
+						/* translators: %d: maximum number of addresses */
+						echo esc_html( sprintf( __( 'Leave blank to use the site administrator address shown above. To send to several people, separate the addresses with commas (up to %d).', 'securelite-security' ), SECURELITE_EMAIL_MAX ) );
+						?>
+					</p>
+					<?php $sl_saved_emails = securelite_email_list( $g( 'notify_email', '' ), SECURELITE_EMAIL_MAX_SAVED ); ?>
+					<?php if ( count( $sl_saved_emails['valid'] ) > SECURELITE_EMAIL_MAX ) : ?>
+						<div class="notice notice-warning inline"><p>
+							<?php
+							/* translators: 1: number of saved addresses, 2: maximum number of addresses */
+							echo esc_html( sprintf( __( '%1$d addresses are saved here. SecureLite now allows %2$d. All of them still get alerts until you change this setting: remove the extra ones and save.', 'securelite-security' ), count( $sl_saved_emails['valid'] ), SECURELITE_EMAIL_MAX ) );
+							?>
+						</p></div>
+					<?php endif; ?>
 					<p>
 						<a class="button" href="<?php echo esc_url( Admin::test_email_url() ); ?>" onclick="return confirm('<?php echo esc_js( __( 'Send a test email to the saved addresses? Unsaved changes on this page will be lost.', 'securelite-security' ) ); ?>');"><?php esc_html_e( 'Send test email', 'securelite-security' ); ?></a>
 						<span class="description"><?php esc_html_e( 'Goes to the saved addresses. Save first if you just changed them.', 'securelite-security' ); ?></span>
