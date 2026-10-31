@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.32
+Stable tag: 0.2.33
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,11 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.33 =
+* Fixed: Recovery › Recently modified files called a WordPress update "Targeted — what an injection looks like", because a minor update rewrites only some core files. Changed core files, and wp-signup.php or readme.html in the site root, are now compared with the official WordPress release, using the checksums your last malware scan already downloaded. Files identical to the release are counted as an update and no longer listed; a core file that differs from the release is marked "Altered" and listed on its own. The same applies to a wordpress.org plugin whose checksums were downloaded. This screen makes no request to WordPress.org itself; if nothing has been downloaded yet, it asks you to run a malware scan.
+* Fixed: in WordPress Playground (including the Live Preview on WordPress.org), two Attack Simulation checks said your hosting server or its firewall had refused them and told you to ask your host. Playground runs WordPress inside your browser with no web server, so those two checks cannot run there. They now say so, and that they run normally on a real website.
+* Fixed: when a check could not run, the result still said "real requests reach them". It now says how many checks could not run and that they are not counted.
+
 = 0.2.32 =
 * Fixed: after SecureLite updated itself in the background, a child theme's functions.php could be reported as "1 watched file changed" although nothing had touched it. The first check on the new version ran before the update's own setup step, which only ran when someone opened wp-admin. That step now runs on the first request of any kind, and the file check waits for it. If you got this alert on 0.2.27 to 0.2.31 for an unchanged child theme functions.php, mark it as expected once.
 * Changed: under Recent file-integrity changes, each file has its own tick box, and "Mark selected as expected" accepts only the files you ticked. Before, the button accepted every listed file at once.
@@ -305,6 +310,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugins.trac.wordpress.org/browser/securelite-security/trunk/changelog.txt), which also ships in the plugin folder.
 
 == Upgrade Notice ==
+
+= 0.2.33 =
+A WordPress update no longer looks like an injection under Recently modified files; clearer Attack Simulation results in WordPress Playground.
 
 = 0.2.32 =
 No more false "watched file changed" alert for a child theme after a background update; accept changed files one at a time; alerts go to up to 3 addresses, each getting its own copy.
