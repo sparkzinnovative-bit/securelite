@@ -517,6 +517,32 @@ namespace {
 	$n->check_critical();
 	ok( false !== strpos( last_html(), 'Added: SECURELITE_ALLOW_IP' ) && false !== strpos( last_html(), '#FAEEDA' ), 'a plain setting stays amber, with the name shown' );
 
+	echo "\nWhich file changes are emailed (0.2.32)\n";
+	reset_all();
+	$chg = function ( $path, $hash ) { return array( 'path' => $path, 'change' => 'modified', 'mtime' => 0, 'first_seen' => time(), 'hash' => $hash ); };
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$n->check_critical();
+	ok( 1 === count( $GLOBALS['sent'] ), 'two changed files: one email' );
+	$GLOBALS['transients'] = array(); // past the one-hour cooldown
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ) ); // the owner ticked and accepted host.php only
+	$n->check_critical();
+	ok( 1 === count( $GLOBALS['sent'] ), 'accepting one of two files does not re-send the other as news' );
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h2' ) ); // changed AGAIN while listed
+	$n->check_critical();
+	ok( 2 === count( $GLOBALS['sent'] ) && false !== strpos( last_body(), 'wp-config.php' ), 'a listed file that changes again is emailed again' );
+	$GLOBALS['transients'] = array();
+	$n->check_critical();
+	ok( 2 === count( $GLOBALS['sent'] ), 'and only once' );
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h2' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$n->check_critical();
+	ok( 3 === count( $GLOBALS['sent'] ), 'an accepted file that changes back later is news again' );
+
+	reset_all();
+	$GLOBALS['state']['integrity_last_changes'] = array( $chg( 'wp-config.php', 'h1' ), $chg( 'wp-content/mu-plugins/host.php', 'm1' ) );
+	$GLOBALS['state']['notified_integrity']     = md5( 'wp-config.php:modified|wp-content/mu-plugins/host.php:modified' ); // stored by 0.2.31
+	$n->check_critical();
+	ok( 0 === count( $GLOBALS['sent'] ) && is_array( $GLOBALS['state']['notified_integrity'] ), 'after updating from 0.2.31, changes it already emailed are not emailed again' );
+
 	echo "\n$pass passed, $fail failed\n";
 	exit( $fail ? 1 : 0 );
 }

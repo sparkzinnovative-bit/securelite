@@ -31,6 +31,7 @@ class Admin {
 		// them back. Neither moment can show a notice at the time
 		// it happens — the plugin is not running — so it is said here, once.
 		add_action( 'admin_notices', array( $this, 'restored_notice' ) );
+		add_action( 'admin_notices', array( $this, 'upgrade_error_notice' ) );
 
 		// One click to put the lockout escape hatch into wp-config.php.
 		add_action( 'admin_post_securelite_trust_ip_config', array( $this, 'handle_trust_ip_config' ) );
@@ -194,14 +195,23 @@ class Admin {
 		}
 		check_admin_referer( 'securelite_accept_changes' );
 
-		// The exact contents the owner was shown: path => hash.
+		// The exact contents the owner was shown: path => hash. Each tick box
+		// is keyed by md5( path ), not the path itself: a file name with %,
+		// brackets or similar would not survive the form and text cleaning,
+		// and could then never be accepted.
+		$listed = array();
+		foreach ( (array) State::get( 'integrity_last_changes', array() ) as $c ) {
+			if ( is_array( $c ) && isset( $c['path'] ) ) {
+				$listed[ md5( (string) $c['path'] ) ] = (string) $c['path'];
+			}
+		}
 		$approved = array();
 		$posted   = isset( $_POST['approve'] ) && is_array( $_POST['approve'] ) ? wp_unslash( $_POST['approve'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each key and value is sanitized below.
-		foreach ( $posted as $path => $hash ) {
-			$path = sanitize_text_field( (string) $path );
+		foreach ( $posted as $key => $hash ) {
+			$key  = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) $key ) );
 			$hash = preg_replace( '/[^a-f0-9]/', '', strtolower( (string) $hash ) );
-			if ( '' !== $path ) {
-				$approved[ $path ] = (string) $hash;
+			if ( isset( $listed[ $key ] ) ) {
+				$approved[ $listed[ $key ] ] = (string) $hash;
 			}
 		}
 
@@ -332,6 +342,29 @@ class Admin {
 	/**
 	 * Report what reactivating restored. Shown once, then forgotten.
 	 */
+	/**
+	 * The update's setup step failed (Activator::maybe_upgrade()). File
+	 * monitoring waits until it succeeds, so say so rather than go quiet.
+	 */
+	public function upgrade_error_notice() {
+		$err = get_option( Activator::UPGRADE_ERROR );
+		if ( ! is_array( $err ) || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-error"><p><strong>%1$s</strong> %2$s</p><p><code>%3$s</code></p></div>',
+			esc_html__( 'SecureLite could not finish updating.', 'securelite-security' ),
+			esc_html(
+				sprintf(
+					/* translators: %s: version number */
+					__( 'File monitoring is paused until the update to %s completes. It is tried again every 10 minutes. If this notice stays, send the error below to SecureLite support.', 'securelite-security' ),
+					isset( $err['to'] ) ? (string) $err['to'] : ''
+				)
+			),
+			esc_html( isset( $err['error'] ) ? (string) $err['error'] : '' )
+		);
+	}
+
 	public function restored_notice() {
 		$restored = get_option( Reversal::NOTICE_OPTION, array() );
 		if ( empty( $restored ) || ! is_array( $restored ) ) {

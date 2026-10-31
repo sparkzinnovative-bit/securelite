@@ -28,6 +28,8 @@ namespace {
 	$GLOBALS['transient']  = false;
 	function add_action() {}
 	function add_filter() {}
+	function get_option( $k, $d = false ) { return $GLOBALS['wpopts'][ $k ] ?? $d; }
+	function delete_option( $k ) { unset( $GLOBALS['wpopts'][ $k ] ); return true; }
 	function __( $s ) { return $s; }
 	function wp_normalize_path( $p ) { return str_replace( '\\', '/', $p ); }
 	function wp_parse_url( $u, $c = -1 ) { return parse_url( $u, $c ); }

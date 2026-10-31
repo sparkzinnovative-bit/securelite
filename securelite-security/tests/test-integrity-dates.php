@@ -21,6 +21,8 @@ namespace {
 	$GLOBALS['state'] = array();
 	$GLOBALS['queue'] = array();
 	function add_action() {}
+	function get_option( $k, $d = false ) { return $GLOBALS['wpopts'][ $k ] ?? $d; }
+	function delete_option( $k ) { unset( $GLOBALS['wpopts'][ $k ] ); return true; }
 	function wp_normalize_path( $p ) { return str_replace( '\\', '/', $p ); }
 }
 

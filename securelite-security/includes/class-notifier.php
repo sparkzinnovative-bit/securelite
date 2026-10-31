@@ -695,14 +695,35 @@ class Notifier {
 		}
 		$updates = self::all_likely_updates( $changes );
 
+		// What has been emailed: one key per change, including the file's
+		// contents. Email only when something not yet emailed is listed. Until
+		// 0.2.32 a fingerprint of the whole list (paths only) decided, so
+		// accepting one of two files re-sent the other as news, and a listed
+		// file changed AGAIN sent nothing.
 		$paths = array();
+		$keys  = array();
 		foreach ( $changes as $c ) {
-			$paths[] = ( isset( $c['path'] ) ? (string) $c['path'] : '' ) . ':' . ( isset( $c['change'] ) ? (string) $c['change'] : '' );
+			$pc      = ( isset( $c['path'] ) ? (string) $c['path'] : '' ) . ':' . ( isset( $c['change'] ) ? (string) $c['change'] : '' );
+			$paths[] = $pc;
+			$keys[]  = $pc . ':' . ( isset( $c['hash'] ) ? (string) $c['hash'] : '' );
 		}
 		sort( $paths );
-		$fingerprint = md5( implode( '|', $paths ) );
-
-		if ( State::get( 'notified_integrity' ) === $fingerprint || ! $this->may_alert( 'integrity' ) ) {
+		sort( $keys );
+		$notified = State::get( 'notified_integrity' );
+		if ( is_string( $notified ) ) {
+			// A 0.2.31-or-earlier fingerprint. If it matches the list as it is,
+			// all of it was emailed: carry it over without sending again.
+			$notified = md5( implode( '|', $paths ) ) === $notified ? $keys : array();
+			State::set( 'notified_integrity', $notified );
+		}
+		$notified = array_values( array_intersect( (array) $notified, $keys ) );
+		if ( ! array_diff( $keys, $notified ) ) {
+			// Nothing new. Forget accepted ones, so the same change coming
+			// back later is news again.
+			State::set( 'notified_integrity', $notified );
+			return;
+		}
+		if ( ! $this->may_alert( 'integrity' ) ) {
 			return;
 		}
 
@@ -767,7 +788,7 @@ class Notifier {
 		);
 
 		if ( $this->send( __( 'Watched files changed', 'securelite-security' ), $body, $html ) ) {
-			State::set( 'notified_integrity', $fingerprint );
+			State::set( 'notified_integrity', $keys );
 			$this->stamp_alert( 'integrity' );
 		}
 	}

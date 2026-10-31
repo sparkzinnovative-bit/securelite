@@ -56,10 +56,29 @@ class Activator {
 			self::seed_options();
 			self::run_migrations( $stored );
 			update_option( 'securelite_version', SECURELITE_VERSION, true );
-		} finally {
-			delete_option( self::UPGRADE_LOCK );
+		} catch ( \Throwable $e ) {
+			// This runs on visitors' requests too: a failed step must never
+			// break the site. The lock is left in place, so it is tried again
+			// once the lock goes stale (UPGRADE_LOCK_MAX), not on every request.
+			// Until it succeeds the file check waits, and the owner is told.
+			update_option(
+				self::UPGRADE_ERROR,
+				array(
+					'at'    => time(),
+					'from'  => $stored,
+					'to'    => SECURELITE_VERSION,
+					'error' => substr( $e->getMessage(), 0, 300 ),
+				),
+				false
+			);
+			return;
 		}
+		delete_option( self::UPGRADE_LOCK );
+		delete_option( self::UPGRADE_ERROR );
 	}
+
+	/** Option holding why the last upgrade attempt failed, until one succeeds. */
+	const UPGRADE_ERROR = 'securelite_upgrade_error';
 
 	/** Option holding the time an upgrade started, while it runs. */
 	const UPGRADE_LOCK = 'securelite_upgrade_lock';

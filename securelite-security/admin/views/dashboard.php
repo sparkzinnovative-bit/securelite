@@ -447,7 +447,7 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 				?>
 				<li>
 					<label>
-					<input type="checkbox" name="approve[<?php echo esc_attr( $c['path'] ); ?>]" value="<?php echo esc_attr( isset( $c['hash'] ) ? $c['hash'] : '' ); ?>" />
+					<input type="checkbox" name="approve[<?php echo esc_attr( md5( (string) $c['path'] ) ); ?>]" value="<?php echo esc_attr( isset( $c['hash'] ) ? $c['hash'] : '' ); ?>" />
 					<code><?php echo esc_html( $c['path'] ); ?></code></label> —
 					<?php
 					if ( $sl_is_update ) {

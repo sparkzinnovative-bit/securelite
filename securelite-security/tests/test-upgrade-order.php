@@ -19,7 +19,7 @@
 namespace {
 	$tmp = sys_get_temp_dir() . '/sl-upgrade-' . getmypid();
 	foreach ( array( 'themes/parent', 'themes/child', 'wp-admin/includes' ) as $d ) { @mkdir( "$tmp/$d", 0777, true ); }
-	file_put_contents( "$tmp/wp-admin/includes/upgrade.php", '<?php function dbDelta( $q ) { return array(); }' );
+	file_put_contents( "$tmp/wp-admin/includes/upgrade.php", '<?php function dbDelta( $q ) { if ( ! empty( $GLOBALS["fail_dbdelta"] ) ) { throw new Exception( "Table creation failed" ); } return array(); }' );
 	define( 'ABSPATH', $tmp . '/' );
 	define( 'SECURELITE_VERSION', '0.2.32' );
 	$GLOBALS['tmp']    = $tmp;
@@ -134,6 +134,38 @@ namespace {
 	ok( ! isset( $GLOBALS['wpopts']['securelite_upgrade_lock'] ) && '0.2.26' === get_option( 'securelite_version' ), 'a lock left by a request that died (over 10 minutes) is cleared' );
 	SecureLite\Activator::maybe_upgrade();
 	ok( '0.2.32' === get_option( 'securelite_version' ) && isset( $GLOBALS['state']['integrity_baseline'][ $child ] ), 'and the next request runs the upgrade' );
+
+	echo "\nA failed update step never breaks the site, and is not retried on every request\n";
+	$setup( '0.2.26' );
+	$GLOBALS['fail_dbdelta'] = true;
+	$threw = false;
+	try { SecureLite\Activator::maybe_upgrade(); } catch ( Throwable $e ) { $threw = true; }
+	ok( ! $threw, 'the error does not reach the visitor\'s page' );
+	$err = get_option( 'securelite_upgrade_error' );
+	ok( is_array( $err ) && 'Table creation failed' === $err['error'] && '0.2.26' === $err['from'], 'the error is recorded for the owner (shown in wp-admin)' );
+	ok( '0.2.26' === get_option( 'securelite_version' ) && SecureLite\Activator::upgrade_pending(), 'the version is not marked as done' );
+	$fi->sweep();
+	ok( array() === listed(), 'the file check keeps waiting, so nothing is falsely reported' );
+	ok( isset( $GLOBALS['wpopts']['securelite_upgrade_lock'] ), 'the lock is kept, so it is not retried on every request' );
+	$GLOBALS['fail_dbdelta'] = false;
+	SecureLite\Activator::maybe_upgrade();
+	ok( '0.2.26' === get_option( 'securelite_version' ), 'not retried within 10 minutes' );
+	$GLOBALS['wpopts']['securelite_upgrade_lock'] = (string) ( time() - 601 );
+	SecureLite\Activator::maybe_upgrade(); // clears the stale lock
+	SecureLite\Activator::maybe_upgrade(); // and the next request retries
+	ok( '0.2.32' === get_option( 'securelite_version' ) && false === get_option( 'securelite_upgrade_error' ), 'retried after 10 minutes: done, and the error notice goes away' );
+
+	echo "\nActivated without an admin visit (WP-CLI): the first snapshot is taken, not every file reported\n";
+	$GLOBALS['state']  = array();
+	$GLOBALS['queue']  = array();
+	$GLOBALS['wpopts'] = array( 'securelite_version' => '0.2.32', 'securelite_needs_baseline' => 1 );
+	$fi->sweep();
+	ok( array() === listed() && array() === $GLOBALS['queue'], 'the first sweep reports nothing' );
+	ok( isset( $GLOBALS['state']['integrity_baseline'][ $parent ], $GLOBALS['state']['integrity_baseline'][ $child ] ) && false === get_option( 'securelite_needs_baseline' ), 'it takes the snapshot of every watched file' );
+	file_put_contents( $parent, '<?php // parent theme, edited' );
+	$fi->sweep();
+	ok( array( 'themes/parent/functions.php' ) === listed(), 'and the next sweep reports a real edit' );
+	file_put_contents( $parent, '<?php // parent theme' );
 
 	echo "\nWired to every request, not only admin visits\n";
 	$boot = file_get_contents( __DIR__ . '/../securelite-security.php' );

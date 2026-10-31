@@ -827,6 +827,15 @@ class File_Integrity {
 		if ( class_exists( __NAMESPACE__ . '\\Activator' ) && Activator::upgrade_pending() ) {
 			return;
 		}
+		// No snapshot taken since activation yet (it is taken on the first
+		// admin page load, which may not have happened: activated with WP-CLI,
+		// say). Take it now instead of reporting every watched file as new.
+		if ( get_option( 'securelite_needs_baseline' ) ) {
+			$this->capture_baseline();
+			delete_option( 'securelite_needs_baseline' );
+			State::set( 'integrity_last_sweep', time() );
+			return;
+		}
 
 		$baseline = State::get( 'integrity_baseline', array() );
 		if ( ! is_array( $baseline ) ) {
