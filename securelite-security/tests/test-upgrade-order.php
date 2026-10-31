@@ -1,6 +1,6 @@
 <?php
 /**
- * After a background update, migrations run before the integrity sweep (0.2.30).
+ * After a background update, migrations run before the integrity sweep (0.2.32).
  *
  * Field report (Oct 2026): "1 watched file changed" for a child theme's
  * functions.php that nobody had touched (same contents, same date). SecureLite
@@ -21,7 +21,7 @@ namespace {
 	foreach ( array( 'themes/parent', 'themes/child', 'wp-admin/includes' ) as $d ) { @mkdir( "$tmp/$d", 0777, true ); }
 	file_put_contents( "$tmp/wp-admin/includes/upgrade.php", '<?php function dbDelta( $q ) { return array(); }' );
 	define( 'ABSPATH', $tmp . '/' );
-	define( 'SECURELITE_VERSION', '0.2.30' );
+	define( 'SECURELITE_VERSION', '0.2.32' );
 	$GLOBALS['tmp']    = $tmp;
 	$GLOBALS['state']  = array();
 	$GLOBALS['queue']  = array();
@@ -106,7 +106,7 @@ namespace {
 	$fi->sweep();
 	ok( array() === listed() && array() === $GLOBALS['queue'], 'the sweep waits: the untouched child theme file is not reported, no alert queued' );
 	SecureLite\Activator::maybe_upgrade();
-	ok( '0.2.30' === get_option( 'securelite_version' ) && ! SecureLite\Activator::upgrade_pending(), 'the upgrade runs (on init, so on that same cron request) and records the version' );
+	ok( '0.2.32' === get_option( 'securelite_version' ) && ! SecureLite\Activator::upgrade_pending(), 'the upgrade runs (on init, so on that same cron request) and records the version' );
 	ok( isset( $GLOBALS['state']['integrity_baseline'][ $child ] ), 'the 0.2.27 migration took the child theme\'s snapshot' );
 	ok( ! isset( $GLOBALS['wpopts']['securelite_upgrade_lock'] ), 'the upgrade lock is released' );
 	$fi->sweep();
@@ -117,7 +117,7 @@ namespace {
 	file_put_contents( $child, '<?php // child theme, untouched' );
 
 	echo "\nWhat happened before the fix (sweep first, migration second)\n";
-	$setup( '0.2.30' ); // pretend the version was already current, as the sweep's guard did not exist
+	$setup( '0.2.32' ); // pretend the version was already current, as the sweep's guard did not exist
 	$fi->sweep();
 	ok( array( 'themes/child/functions.php' ) === listed(), 'the untouched child theme file was reported as changed' );
 	ok( 0 === $fi->adopt_missing_theme_files( 'SecureLite 0.2.27 update' ), 'and the migration could not clear it: adopt() leaves listed files for the owner' );
@@ -133,7 +133,7 @@ namespace {
 	SecureLite\Activator::maybe_upgrade();
 	ok( ! isset( $GLOBALS['wpopts']['securelite_upgrade_lock'] ) && '0.2.26' === get_option( 'securelite_version' ), 'a lock left by a request that died (over 10 minutes) is cleared' );
 	SecureLite\Activator::maybe_upgrade();
-	ok( '0.2.30' === get_option( 'securelite_version' ) && isset( $GLOBALS['state']['integrity_baseline'][ $child ] ), 'and the next request runs the upgrade' );
+	ok( '0.2.32' === get_option( 'securelite_version' ) && isset( $GLOBALS['state']['integrity_baseline'][ $child ] ), 'and the next request runs the upgrade' );
 
 	echo "\nWired to every request, not only admin visits\n";
 	$boot = file_get_contents( __DIR__ . '/../securelite-security.php' );

@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.31
+Stable tag: 0.2.32
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,10 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.32 =
+* Fixed: after SecureLite updated itself in the background, a child theme's functions.php could be reported as "1 watched file changed" although nothing had touched it. The first check on the new version ran before the update's own setup step, which only ran when someone opened wp-admin. That step now runs on the first request of any kind, and the file check waits for it. If you got this alert on 0.2.27 to 0.2.31 for an unchanged child theme functions.php, mark it as expected once.
+* Changed: under Recent file-integrity changes, each file has its own tick box, and "Mark selected as expected" accepts only the files you ticked. Before, the button accepted every listed file at once.
+
 = 0.2.31 =
 * New: the "watched files changed" alert now says what changed inside wp-config.php — for example "Added: SECURELITE_ALLOW_IP", "Value changed: WP_DEBUG", "Only comments or spacing changed", or "Added a line that loads another file: include __DIR__ . '/wp-content/uploads/favicon.ico'". Lines that load another file, and code a normal wp-config.php never runs (eval, base64_decode, shell commands), turn the alert red. The same summary is shown on the dashboard.
 * Privacy: SecureLite still never copies wp-config.php. It keeps the names of the settings and the lines that load files; values such as the database password are not kept, only a short fingerprint that shows whether a value changed.
@@ -294,6 +298,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugins.trac.wordpress.org/browser/securelite-security/trunk/changelog.txt), which also ships in the plugin folder.
 
 == Upgrade Notice ==
+
+= 0.2.32 =
+No more false "watched file changed" alert for a child theme after a background update; accept changed files one at a time.
 
 = 0.2.31 =
 File-change alerts now say what changed inside wp-config.php, and alerts can go to several email addresses.
