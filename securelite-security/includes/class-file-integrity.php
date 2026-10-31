@@ -821,6 +821,13 @@ class File_Integrity {
 	 * signature knows yet.
 	 */
 	public function sweep() {
+		// New code, old state: until the update's migrations have run, the
+		// baseline may lack files this version watches (0.2.27's child theme
+		// functions.php), and each would be reported as changed. Wait for them.
+		if ( class_exists( __NAMESPACE__ . '\\Activator' ) && Activator::upgrade_pending() ) {
+			return;
+		}
+
 		$baseline = State::get( 'integrity_baseline', array() );
 		if ( ! is_array( $baseline ) ) {
 			$baseline = array();

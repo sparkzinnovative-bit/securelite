@@ -41,7 +41,7 @@ foreach ( array( 'securelite_queue', 'securelite_rules_cache', 'securelite_state
 }
 
 // Remove options.
-foreach ( array( 'securelite_settings', 'securelite_secret', 'securelite_install_id', 'securelite_needs_baseline', 'securelite_version', 'securelite_restored_notice', 'securelite_comment_form_seen', 'securelite_cs_cache_cleared' ) as $securelite_opt ) {
+foreach ( array( 'securelite_settings', 'securelite_secret', 'securelite_install_id', 'securelite_needs_baseline', 'securelite_version', 'securelite_upgrade_lock', 'securelite_restored_notice', 'securelite_comment_form_seen', 'securelite_cs_cache_cleared' ) as $securelite_opt ) {
 	delete_option( $securelite_opt );
 }
 

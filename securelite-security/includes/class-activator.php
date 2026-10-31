@@ -45,10 +45,60 @@ class Activator {
 		if ( SECURELITE_VERSION === $stored ) {
 			return;
 		}
-		self::create_tables();
-		self::seed_options();
-		self::run_migrations( $stored );
-		update_option( 'securelite_version', SECURELITE_VERSION, true );
+		// This runs on every request (init), so right after an update several
+		// may arrive at once. One runs the migrations; the rest leave it, and
+		// the integrity sweep waits for it (upgrade_pending()).
+		if ( ! self::take_upgrade_lock() ) {
+			return;
+		}
+		try {
+			self::create_tables();
+			self::seed_options();
+			self::run_migrations( $stored );
+			update_option( 'securelite_version', SECURELITE_VERSION, true );
+		} finally {
+			delete_option( self::UPGRADE_LOCK );
+		}
+	}
+
+	/** Option holding the time an upgrade started, while it runs. */
+	const UPGRADE_LOCK = 'securelite_upgrade_lock';
+
+	/** A lock older than this belongs to a request that died; take it over. */
+	const UPGRADE_LOCK_MAX = 600;
+
+	/**
+	 * Has the plugin's code been updated without its migrations having run
+	 * yet? Then stored state may not match what the new code expects, and the
+	 * integrity sweep must not compare against it.
+	 *
+	 * @return bool
+	 */
+	public static function upgrade_pending() {
+		return SECURELITE_VERSION !== (string) get_option( 'securelite_version', '' );
+	}
+
+	/**
+	 * Take the upgrade lock. INSERT IGNORE is atomic: add_option() is not
+	 * (it checks, then upserts), so two requests could both win with it.
+	 *
+	 * @return bool True when this request holds the lock.
+	 */
+	private static function take_upgrade_lock() {
+		global $wpdb;
+		$sql = "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')";
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- atomic lock on the plugin's own option; the table name is WordPress's.
+		if ( 1 === (int) $wpdb->query( $wpdb->prepare( $sql, self::UPGRADE_LOCK, (string) time() ) ) ) {
+			wp_cache_delete( 'notoptions', 'options' );
+			return true;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- read past the options cache, which another request's lock never reaches.
+		$since = (int) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::UPGRADE_LOCK ) );
+		if ( $since && time() - $since > self::UPGRADE_LOCK_MAX ) {
+			// Stale: remove it so the next request can take it.
+			delete_option( self::UPGRADE_LOCK );
+		}
+		return false;
 	}
 
 	/**
