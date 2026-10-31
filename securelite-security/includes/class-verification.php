@@ -251,6 +251,11 @@ class Verification {
 					/* translators: 1: blocked count, 2: total */
 					'done'     => __( '%1$d of %2$d protections held', 'securelite-security' ),
 					'subAll'   => __( 'Every protection blocked its attack, and real requests reach them. Nothing the test used was left behind.', 'securelite-security' ),
+					// When a check could not run, "real requests reach them" was never
+					// shown, so the line says what was tested instead.
+					'subSkip1' => __( 'Every protection that could be tested blocked its attack. 1 check could not run and is not counted. Nothing the test used was left behind.', 'securelite-security' ),
+					/* translators: %1$d: number of checks that could not run (2 or more) */
+					'subSkipN' => __( 'Every protection that could be tested blocked its attack. %1$d checks could not run and are not counted. Nothing the test used was left behind.', 'securelite-security' ),
 					'scope'    => self::scope_text(),
 					'subFix'   => __( 'Use the buttons below to fix anything that did not hold, then re-test.', 'securelite-security' ),
 					'fix'      => __( 'Enable & re-test', 'securelite-security' ),
@@ -1358,6 +1363,9 @@ class Verification {
 		}
 
 		$res = $this->probe( add_query_arg( 'sl_reach', strtolower( wp_generate_password( 12, false ) ), $this->base( $token ) ), $token, array( 'method' => 'GET' ) );
+		if ( securelite_is_playground() && ! self::reached_wordpress( $res ) ) {
+			return $this->playground_skip( 'reach', $label );
+		}
 		if ( is_wp_error( $res ) ) {
 			return $this->result( 'reach', $label, 'error', sprintf( /* translators: %s: transport error */ __( 'Could not test: the request to your site did not complete (%s). Run again; if it repeats, your host may be refusing requests from the server to itself.', 'securelite-security' ), $res->get_error_message() ) );
 		}
@@ -1450,6 +1458,9 @@ class Verification {
 	 * @return array Result row.
 	 */
 	private function unreachable( $key, $label ) {
+		if ( securelite_is_playground() ) {
+			return $this->playground_skip( $key, $label );
+		}
 		return $this->result( $key, $label, 'error', __( 'Could not test: this check asks your web server for a file, and the site could not reach itself over HTTP (some hosts and local setups block this). The other checks do not need it.', 'securelite-security' ) );
 	}
 
@@ -1606,6 +1617,11 @@ class Verification {
 		$up    = wp_get_upload_dir();
 		if ( ! empty( $up['error'] ) || empty( $up['baseurl'] ) ) {
 			return $this->result( $key, $label, 'error', __( 'Could not locate the uploads folder.', 'securelite-security' ) );
+		}
+		// Decided before any request: Playground runs every .php path it is
+		// asked for, so any answer here would describe the preview, not a site.
+		if ( securelite_is_playground() ) {
+			return $this->playground_skip( $key, $label );
 		}
 
 		$decided = $this->real_file_check( $up, $token, $key, $label );
@@ -2225,6 +2241,30 @@ class Verification {
 		// Usernames only an earlier version's HTTP test could have created.
 		State::delete( 'lockout_user_' . md5( strtolower( 'sl_selftest_' . substr( md5( $token ), 0, 6 ) ) ) );
 		State::delete( 'selftest_ips' );
+	}
+
+	/**
+	 * A check that needs a real web server, run in WordPress Playground.
+	 *
+	 * Playground has no web server, so a request from the site to itself does
+	 * not travel anywhere real, and nothing decides whether a file is served
+	 * or run. The host wording ("ask your host", "wait a minute") is wrong
+	 * there: there is no host, and waiting changes nothing.
+	 *
+	 * @param string $key   Check key.
+	 * @param string $label Check label.
+	 * @return array Result row.
+	 */
+	private function playground_skip( $key, $label ) {
+		$why = 'uploads_exec' === $key
+			? __( 'Whether a .php file in uploads can run is decided by the web server, and this preview has none.', 'securelite-security' )
+			: __( 'This check sends one real request to your site, and this preview has no web server to receive it.', 'securelite-security' );
+		return $this->result(
+			$key,
+			$label,
+			'error',
+			__( 'Skipped in this preview: WordPress Playground runs WordPress inside your browser.', 'securelite-security' ) . ' ' . $why . ' ' . __( 'On a real website this check runs normally.', 'securelite-security' )
+		);
 	}
 
 	private function result( $key, $label, $status, $detail ) {

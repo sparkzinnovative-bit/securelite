@@ -300,6 +300,25 @@ function securelite_user_agent() {
 }
 
 /**
+ * Is this WordPress Playground (including the Live Preview on WordPress.org)?
+ *
+ * Playground runs PHP compiled to WebAssembly, in the browser or in Node, with
+ * no web server. Two marks no real host has: the server name PHP.wasm, and
+ * post_message_to_js(), a function built into Playground's PHP. Both come
+ * from the runtime, never from the visitor's request. Only used to word
+ * results correctly; no protection behaves differently because of it.
+ *
+ * @return bool
+ */
+function securelite_is_playground() {
+	if ( function_exists( 'post_message_to_js' ) ) {
+		return true;
+	}
+	$software = isset( $_SERVER['SERVER_SOFTWARE'] ) ? (string) $_SERVER['SERVER_SOFTWARE'] : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared to a fixed prefix, never stored or output.
+	return 0 === stripos( $software, 'PHP.wasm' );
+}
+
+/**
  * Read a single setting with default.
  *
  * @param string $key     Setting key.

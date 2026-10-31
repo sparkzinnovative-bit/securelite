@@ -218,8 +218,18 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 				<?php foreach ( $sl_groups as $g ) : ?>
 					<tr>
 						<td>
-							<?php $sl_whole = ( empty( $g['bulk'] ) && (int) $g['changed'] === (int) $g['total'] ); ?>
-							<?php if ( $sl_whole ) : ?>
+							<?php
+							$sl_official_all = ! empty( $g['official_all'] );
+							$sl_differs      = isset( $g['differs'] ) ? (int) $g['differs'] : 0;
+							$sl_official     = isset( $g['official'] ) ? (int) $g['official'] : 0;
+							$sl_remaining    = isset( $g['remaining'] ) ? (int) $g['remaining'] : (int) $g['changed'];
+							$sl_whole        = ( empty( $g['bulk'] ) && ! $sl_official_all && (int) $g['changed'] === (int) $g['total'] );
+							?>
+							<?php if ( $sl_official_all ) : ?>
+								<span class="securelite-sev"><?php esc_html_e( 'Update', 'securelite-security' ); ?></span>
+							<?php elseif ( $sl_differs > 0 ) : ?>
+								<span class="securelite-sev sev-2"><?php esc_html_e( 'Altered', 'securelite-security' ); ?></span>
+							<?php elseif ( $sl_whole ) : ?>
 								<span class="securelite-sev sev-1"><?php esc_html_e( 'Check', 'securelite-security' ); ?></span>
 							<?php elseif ( empty( $g['bulk'] ) ) : ?>
 								<span class="securelite-sev sev-1"><?php esc_html_e( 'Targeted', 'securelite-security' ); ?></span>
@@ -238,12 +248,48 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 									(int) $g['total']
 								);
 								echo ' ';
-								if ( $sl_whole ) {
-									esc_html_e( 'Everything here changed, but there are too few files to tell an update from an edit. Check whether you or your host changed it at that time; if not, open it.', 'securelite-security' );
-								} elseif ( empty( $g['bulk'] ) ) {
-									esc_html_e( 'Only part of this location changed — that is what an injection into existing code looks like. Worth opening.', 'securelite-security' );
+								if ( $sl_official_all ) {
+									printf(
+										/* translators: %s: release, such as "WordPress 7.1.1" */
+										esc_html__( 'Every one is identical to the official %s files, so this was an update, not an edit.', 'securelite-security' ),
+										esc_html( $g['release'] )
+									);
 								} else {
-									esc_html_e( 'Nearly everything here was written at once, which is an install or an update rather than an edit.', 'securelite-security' );
+									if ( $sl_official > 0 ) {
+										printf(
+											/* translators: 1: number of files, 2: release, such as "WordPress 7.1.1" */
+											esc_html( _n( '%1$d is identical to the official %2$s file (an update).', '%1$d are identical to the official %2$s files (an update).', $sl_official, 'securelite-security' ) ),
+											(int) $sl_official,
+											esc_html( $g['release'] )
+										);
+										echo ' ';
+										printf(
+											/* translators: %d: number of files still listed */
+											esc_html( _n( 'The other %d is listed below.', 'The other %d are listed below.', $sl_remaining, 'securelite-security' ) ),
+											(int) $sl_remaining
+										);
+										echo ' ';
+									}
+									if ( $sl_differs > 0 ) {
+										printf(
+											/* translators: 1: number of files, 2: release, such as "WordPress 7.1.1" */
+											esc_html( _n( '%1$d file differs from the official %2$s copy, so it was edited after it was installed. Open it now.', '%1$d files differ from the official %2$s copies, so they were edited after they were installed. Open them now.', $sl_differs, 'securelite-security' ) ),
+											(int) $sl_differs,
+											esc_html( $g['release'] )
+										);
+									} elseif ( $sl_whole ) {
+									esc_html_e( 'Everything here changed, but there are too few files to tell an update from an edit. Check whether you or your host changed it at that time; if not, open it.', 'securelite-security' );
+									} elseif ( $sl_official > 0 && empty( $g['bulk'] ) ) {
+										esc_html_e( 'Anything listed is not part of that release; check whether you or your host changed it.', 'securelite-security' );
+									} elseif ( empty( $g['bulk'] ) ) {
+										esc_html_e( 'Only part of this location changed — that is what an injection into existing code looks like. Worth opening.', 'securelite-security' );
+									} else {
+										esc_html_e( 'Nearly everything here was written at once, which is an install or an update rather than an edit.', 'securelite-security' );
+									}
+									if ( ! empty( $g['no_sums'] ) ) {
+										echo ' ';
+										esc_html_e( 'Run a malware scan and reload this page to compare these files with the official WordPress release.', 'securelite-security' );
+									}
 								}
 								?>
 							</span>
@@ -251,13 +297,13 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 								<?php foreach ( $g['samples'] as $sl_path => $sl_m ) : ?>
 									<code style="display:block;word-break:break-all;font-size:11px;margin:2px 0;"><?php echo esc_html( $sl_path ); ?></code>
 								<?php endforeach; ?>
-								<?php if ( (int) $g['changed'] > count( $g['samples'] ) ) : ?>
+								<?php if ( $sl_remaining > count( $g['samples'] ) ) : ?>
 									<span class="description" style="font-size:11px;">
 										<?php
 										printf(
 											/* translators: %d: number of further changed files not listed */
 											esc_html__( '…and %d more', 'securelite-security' ),
-											(int) $g['changed'] - count( $g['samples'] )
+											$sl_remaining - count( $g['samples'] )
 										);
 										?>
 									</span>

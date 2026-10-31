@@ -214,6 +214,7 @@ class Post_Hack {
 							'newest'  => 0,
 							'oldest'  => PHP_INT_MAX,
 							'samples' => array(),
+							'paths'   => array(),
 						);
 					}
 					$g = &$groups[ $owner['key'] ];
@@ -226,6 +227,7 @@ class Post_Hack {
 						$g['newest'] = max( $g['newest'], $m );
 						$g['oldest'] = min( $g['oldest'], $m );
 						$g['samples'][ Paths::relative( $path ) ] = $m;
+						$g['paths'][ $path ]                      = $m;
 					}
 					unset( $g );
 				}
@@ -245,8 +247,24 @@ class Post_Hack {
 			$ratio  = $g['total'] > 0 ? ( $g['changed'] / $g['total'] ) : 1.0;
 
 			// A copy: most of the directory, written within a few minutes.
-			$g['bulk']  = ( $g['changed'] >= 8 && $ratio >= 0.6 && $spread <= 600 );
-			$g['ratio'] = $ratio;
+			$g['bulk']         = ( $g['changed'] >= 8 && $ratio >= 0.6 && $spread <= 600 );
+			$g['ratio']        = $ratio;
+			$g['remaining']    = $g['changed'];
+			$g['official']     = 0;
+			$g['differs']      = 0;
+			$g['release']      = '';
+			$g['no_sums']      = false;
+			$g['official_all'] = false;
+
+			// A minor WordPress update rewrites only the files that changed, so
+			// it looks "targeted" by shape alone. Where the official checksums
+			// are already cached, files identical to the release are an update,
+			// whatever the shape; a file that differs from its release was
+			// edited after install.
+			if ( ! $g['bulk'] ) {
+				$g = $this->verify_against_release( $g );
+			}
+			unset( $g['paths'] );
 
 			arsort( $g['samples'] );
 			$g['samples'] = array_slice( $g['samples'], 0, $g['bulk'] ? 3 : 12, true );
@@ -254,12 +272,15 @@ class Post_Hack {
 			$out[] = $g;
 		}
 
-		// Targeted changes first — those are the ones worth opening.
+		// Targeted changes first — those are the ones worth opening. A group
+		// whose every file matches its official release reads like a copy.
 		usort(
 			$out,
 			function ( $a, $b ) {
-				if ( $a['bulk'] !== $b['bulk'] ) {
-					return $a['bulk'] ? 1 : -1;
+				$qa = $a['bulk'] || $a['official_all'];
+				$qb = $b['bulk'] || $b['official_all'];
+				if ( $qa !== $qb ) {
+					return $qa ? 1 : -1;
 				}
 				return $b['newest'] - $a['newest'];
 			}
@@ -269,6 +290,129 @@ class Post_Hack {
 			'groups'        => $out,
 			'total_changed' => $changed,
 		);
+	}
+
+	/**
+	 * Compare a group's changed files with the official release, using only
+	 * checksums the malware scan has already cached (no request is made here).
+	 *
+	 * Core and the site root are compared with the WordPress release on disk;
+	 * a plugin folder with that wordpress.org plugin's release. Themes, must-use
+	 * plugins, loose content files and premium plugins have nothing official to
+	 * compare with and are left as they are.
+	 *
+	 * @param array $g Group, with 'paths' (absolute path => mtime).
+	 * @return array Group with official / differs / remaining / release /
+	 *               no_sums / official_all set, and samples reduced to the
+	 *               files that are not identical to the release.
+	 */
+	private function verify_against_release( array $g ) {
+		$sums = null;
+		$base = '';
+
+		if ( 'core' === $g['key'] || 'root' === $g['key'] ) {
+			$base    = Paths::wordpress();
+			$version = Core_Integrity::disk_version( $base );
+			if ( '' === $version ) {
+				global $wp_version;
+				$version = (string) $wp_version;
+			}
+			$sums = Core_Integrity::core_checksums( $version, false );
+			if ( is_array( $sums ) ) {
+				/* translators: %s: WordPress version */
+				$g['release'] = sprintf( __( 'WordPress %s', 'securelite-security' ), $version );
+			} elseif ( 'core' === $g['key'] ) {
+				$g['no_sums'] = true; // Nothing cached yet: a scan fetches them.
+			}
+		} elseif ( 0 === strpos( $g['key'], 'plugins:' ) ) {
+			$slug     = substr( $g['key'], 8 );
+			$versions = self::plugin_versions();
+			if ( isset( $versions[ $slug ] ) ) {
+				$files = Core_Integrity::plugin_checksums( $slug, $versions[ $slug ], false );
+				if ( is_array( $files ) ) {
+					$sums         = $files;
+					$base         = trailingslashit( Paths::plugins() . $slug );
+					/* translators: 1: plugin folder name, 2: plugin version */
+					$g['release'] = sprintf( __( '%1$s %2$s from WordPress.org', 'securelite-security' ), $slug, $versions[ $slug ] );
+				}
+			}
+		}
+
+		if ( ! is_array( $sums ) || '' === $base ) {
+			return $g;
+		}
+
+		$split = self::split_by_release( $g['paths'], $base, $sums );
+
+		$g['official']     = count( $split['official'] );
+		$g['differs']      = count( $split['differs'] );
+		$g['remaining']    = $g['changed'] - $g['official'];
+		$g['official_all'] = ( 0 === $g['remaining'] );
+
+		$left = array();
+		foreach ( array_merge( $split['differs'], $split['unknown'] ) as $path ) {
+			$left[ Paths::relative( $path ) ] = $g['paths'][ $path ];
+		}
+		$g['samples'] = $left;
+		return $g;
+	}
+
+	/**
+	 * Sort changed files by what the official release says about them.
+	 * Pure: no WordPress needed, so it is tested directly.
+	 *
+	 * @param array  $paths Absolute path => mtime.
+	 * @param string $base  Folder the checksum paths are relative to (trailing slash).
+	 * @param array  $sums  relpath => md5 (core), or relpath => md5 / {md5:...} (plugin).
+	 * @return array{official:string[],differs:string[],unknown:string[]}
+	 *         official = identical to the release; differs = in the release but
+	 *         different; unknown = not part of the release at all.
+	 */
+	public static function split_by_release( array $paths, $base, array $sums ) {
+		$base = rtrim( str_replace( '\\', '/', (string) $base ), '/' ) . '/';
+		$out  = array(
+			'official' => array(),
+			'differs'  => array(),
+			'unknown'  => array(),
+		);
+		foreach ( array_keys( $paths ) as $path ) {
+			$norm = str_replace( '\\', '/', (string) $path );
+			if ( 0 !== strpos( $norm, $base ) ) {
+				$out['unknown'][] = $path;
+				continue;
+			}
+			$rel = substr( $norm, strlen( $base ) );
+			if ( ! isset( $sums[ $rel ] ) ) {
+				$out['unknown'][] = $path;
+				continue;
+			}
+			$entry = $sums[ $rel ];
+			$md5   = is_array( $entry ) && isset( $entry['md5'] ) ? $entry['md5'] : $entry;
+			if ( Core_Integrity::file_matches( $path, $md5 ) ) {
+				$out['official'][] = $path;
+			} else {
+				$out['differs'][] = $path;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Installed plugin versions by folder name.
+	 *
+	 * @return array slug => version
+	 */
+	private static function plugin_versions() {
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$out = array();
+		foreach ( (array) get_plugins() as $file => $data ) {
+			if ( false !== strpos( $file, '/' ) && ! empty( $data['Version'] ) ) {
+				$out[ dirname( $file ) ] = (string) $data['Version'];
+			}
+		}
+		return $out;
 	}
 
 	/**

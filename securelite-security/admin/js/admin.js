@@ -292,7 +292,9 @@
 					panel.classList.remove( 'is-running' );
 					panel.classList.add( all ? 'is-pass' : 'is-attention' );
 					live.querySelector( '.sl-sim-title' ).textContent = all ? t.doneAll : fmt( t.done, sum.passed, sum.total );
-					live.querySelector( '.sl-sim-sub' ).textContent = all ? t.subAll : t.subFix;
+					var skipped = done - counted;
+					var allSub  = 0 === skipped ? t.subAll : ( 1 === skipped ? t.subSkip1 : fmt( t.subSkipN, skipped ) );
+					live.querySelector( '.sl-sim-sub' ).textContent = all ? allSub : t.subFix;
 					count.textContent = sum.passed + ' / ' + sum.total;
 
 					// The finished run IS the report: same rows, now with a one-click
