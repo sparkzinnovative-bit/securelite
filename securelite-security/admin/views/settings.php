@@ -23,6 +23,13 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 <div class="wrap securelite-wrap">
 	<?php $sl_page = __( 'Settings', 'securelite-security' ); require SECURELITE_DIR . 'admin/views/_header.php'; ?>
 
+	<?php
+	// WordPress prints "Settings saved." and the save's warnings by itself only
+	// on pages under its own Settings menu. Without this, saving here showed
+	// nothing, so it was unclear whether anything had been saved.
+	settings_errors();
+	?>
+
 	<form method="post" action="options.php">
 		<?php settings_fields( 'securelite_settings_group' ); ?>
 
@@ -130,7 +137,13 @@ $g = function ( $k, $d = '' ) use ( $o ) {
 			<tr>
 				<th scope="row"><label for="sl_notify_email"><?php esc_html_e( 'Send to', 'securelite-security' ); ?></label></th>
 				<td>
-					<input id="sl_notify_email" type="email" multiple class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>" />
+					<input id="sl_notify_email" type="email" multiple class="regular-text" name="securelite_settings[notify_email]" value="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>"
+						data-sl-email-max="<?php echo esc_attr( (string) SECURELITE_EMAIL_MAX ); ?>"
+						data-sl-email-saved="<?php echo esc_attr( $g( 'notify_email', '' ) ); ?>"
+						<?php /* translators: 1: maximum number of addresses, 2: number entered, 3: how many to remove */ ?>
+						data-sl-email-too-many="<?php echo esc_attr( __( 'Alerts can go to at most %1$d addresses. You have entered %2$d: remove %3$d to save. Nothing on this page has been saved yet.', 'securelite-security' ) ); ?>"
+						aria-describedby="sl_notify_email_limit" />
+					<p id="sl_notify_email_limit" class="sl-email-limit" role="alert" style="color:#b32d2e;font-weight:600;margin:6px 0 0;" hidden></p>
 					<p class="description">
 						<?php
 						/* translators: %d: maximum number of addresses */

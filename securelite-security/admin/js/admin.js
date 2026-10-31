@@ -576,6 +576,44 @@
 			reveal( a.getAttribute( 'href' ).slice( 1 ) );
 		}
 	} );
+	/**
+	 * Send to: at most N alert addresses (the server enforces it too). Warn
+	 * while typing and block saving, so it is never unclear whether the page
+	 * was saved. A list saved before the limit, left as it is, does not block
+	 * saving other settings.
+	 */
+	( function () {
+		var field = document.getElementById( 'sl_notify_email' );
+		var note  = document.getElementById( 'sl_notify_email_limit' );
+		if ( ! field || ! note ) {
+			return;
+		}
+		var max   = parseInt( field.getAttribute( 'data-sl-email-max' ), 10 ) || 3;
+		var saved = field.getAttribute( 'data-sl-email-saved' ) || '';
+		var tmpl  = field.getAttribute( 'data-sl-email-too-many' ) || '';
+		function addresses( v ) {
+			var seen = {};
+			return String( v ).split( /[\s,;]+/ ).filter( function ( a ) {
+				var k = a.toLowerCase();
+				if ( '' === a || seen[ k ] ) {
+					return false;
+				}
+				seen[ k ] = true;
+				return true;
+			} );
+		}
+		function check() {
+			var n   = addresses( field.value ).length;
+			var bad = n > max && addresses( field.value ).join( ',' ).toLowerCase() !== addresses( saved ).join( ',' ).toLowerCase();
+			var msg = bad ? tmpl.replace( '%1$d', max ).replace( '%2$d', n ).replace( '%3$d', n - max ) : '';
+			field.setCustomValidity( msg );
+			note.textContent = msg;
+			note.hidden      = ! bad;
+		}
+		field.addEventListener( 'input', check );
+		check();
+	}() );
+
 	// A setting with a value the browser refuses cannot be focused while the
 	// section is closed, and the form would silently not save.
 	document.addEventListener( 'invalid', function ( ev ) {

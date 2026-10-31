@@ -564,18 +564,28 @@ class Admin {
 		// SECURELITE_EMAIL_MAX. More is refused outright rather than cut to the
 		// first ones, so the owner sees at once who would not get alerts.
 		$sl_emails = securelite_email_list( $notify_email );
-		if ( $sl_emails['dropped'] ) {
-			$sl_prev             = get_option( 'securelite_settings', array() );
-			$out['notify_email'] = is_array( $sl_prev ) && isset( $sl_prev['notify_email'] ) ? (string) $sl_prev['notify_email'] : '';
+		$sl_prev   = get_option( 'securelite_settings', array() );
+		$sl_prev   = is_array( $sl_prev ) && isset( $sl_prev['notify_email'] ) ? (string) $sl_prev['notify_email'] : '';
+		$sl_same   = strtolower( implode( ',', securelite_email_list( $notify_email, SECURELITE_EMAIL_MAX_SAVED )['valid'] ) ) === strtolower( implode( ',', securelite_email_list( $sl_prev, SECURELITE_EMAIL_MAX_SAVED )['valid'] ) );
+		if ( $sl_emails['dropped'] && $sl_same ) {
+			// A list saved under 0.2.31 (up to 5), left as it was: keep it and
+			// save the rest of the page without complaint. The settings screen
+			// asks for it to be cut to SECURELITE_EMAIL_MAX.
+			$out['notify_email'] = $sl_prev;
+		} elseif ( $sl_emails['dropped'] ) {
+			// The page blocks this before saving; this is the fallback (no
+			// JavaScript, or a request made another way).
+			$out['notify_email'] = $sl_prev;
 			add_settings_error(
 				'securelite_settings',
 				'many_notify_email',
 				sprintf(
 					/* translators: 1: maximum number of addresses, 2: number entered */
-					__( 'Alerts can go to at most %1$d email addresses. You entered %2$d, so the Send to addresses were not changed. Remove the extra ones and save again.', 'securelite-security' ),
+					__( 'Alerts can go to at most %1$d email addresses. You entered %2$d, so the Send to addresses were NOT changed. Your other settings were saved. Remove the extra addresses and save again.', 'securelite-security' ),
 					SECURELITE_EMAIL_MAX,
 					$sl_emails['count']
-				)
+				),
+				'warning'
 			);
 		} else {
 			$out['notify_email'] = implode( ', ', $sl_emails['valid'] );
