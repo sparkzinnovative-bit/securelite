@@ -340,9 +340,6 @@ class Admin {
 	}
 
 	/**
-	 * Report what reactivating restored. Shown once, then forgotten.
-	 */
-	/**
 	 * The update's setup step failed (Activator::maybe_upgrade()). File
 	 * monitoring waits until it succeeds, so say so rather than go quiet.
 	 */
@@ -365,6 +362,9 @@ class Admin {
 		);
 	}
 
+	/**
+	 * Report what reactivating restored. Shown once, then forgotten.
+	 */
 	public function restored_notice() {
 		$restored = get_option( Reversal::NOTICE_OPTION, array() );
 		if ( empty( $restored ) || ! is_array( $restored ) ) {
