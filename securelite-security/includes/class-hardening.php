@@ -669,6 +669,41 @@ class Hardening {
 	}
 
 	/**
+	 * What the dashboard should say about PHP in the uploads folder. Pure.
+	 *
+	 * The .htaccess rule is only one place the block can live: a host can
+	 * refuse PHP there in the server's own configuration (LiteSpeed, nginx,
+	 * Imunify, a parent .htaccess), which SecureLite cannot read. The Attack
+	 * Simulation measures the server itself, so its last answer wins over the
+	 * file check — unless the rule was added or removed after that run, in which
+	 * case the measurement describes a setup that no longer exists.
+	 *
+	 * @param bool       $rule_present Whether the uploads .htaccess has the rule now.
+	 * @param array|null $results      Saved Attack Simulation results.
+	 * @return string 'enforced' (server refused PHP there), 'runs' (PHP ran
+	 *                there), 'rule' (rule found, not measured) or 'none'.
+	 */
+	public static function uploads_state( $rule_present, $results ) {
+		$rule_present = (bool) $rule_present;
+		foreach ( (array) $results as $r ) {
+			if ( ! is_array( $r ) || ! isset( $r['key'], $r['status'] ) || 'uploads_exec' !== $r['key'] ) {
+				continue;
+			}
+			if ( array_key_exists( 'rule_present', $r ) && (bool) $r['rule_present'] !== $rule_present ) {
+				break; // The rule changed since this run: the result is out of date.
+			}
+			if ( 'passed' === $r['status'] ) {
+				return 'enforced';
+			}
+			if ( 'failed' === $r['status'] ) {
+				return 'runs';
+			}
+			break; // Could not run: fall back to the file.
+		}
+		return $rule_present ? 'rule' : 'none';
+	}
+
+	/**
 	 * Does this .htaccess text refuse PHP files?
 	 *
 	 * @param string $content .htaccess contents.

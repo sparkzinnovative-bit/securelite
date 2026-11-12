@@ -55,6 +55,10 @@ $scan_done    = isset( $_GET['sl_scan'] ) && 'done' === $_GET['sl_scan']; // php
 
 $hardening    = new Hardening();
 $uploads_safe = $hardening->is_protected();
+// The Attack Simulation measures the server itself, so a block in the host's
+// own configuration (which SecureLite cannot read) still counts.
+$uploads_state = Hardening::uploads_state( $uploads_safe, State::get( 'verification_results', array() ) );
+$uploads_at    = (int) State::get( 'verification_at', 0 );
 $uploads_rel  = Paths::relative( Paths::uploads() );
 $hard_status  = isset( $_GET['sl_hardening'] ) ? sanitize_key( wp_unslash( $_GET['sl_hardening'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
 $hard_msg     = get_transient( 'securelite_hardening_msg' );
@@ -397,21 +401,48 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 
 		<p>
 			<strong><?php esc_html_e( 'PHP in the uploads folder:', 'securelite-security' ); ?></strong>
-			<?php if ( $uploads_safe ) : ?>
+			<?php if ( 'enforced' === $uploads_state ) : ?>
+				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php echo esc_html( $uploads_safe ? __( 'Rule found and enforced', 'securelite-security' ) : __( 'Blocked by your server', 'securelite-security' ) ); ?></span>
+			<?php elseif ( 'runs' === $uploads_state ) : ?>
+				<span class="securelite-sev sev-2"><?php esc_html_e( 'PHP runs here', 'securelite-security' ); ?></span>
+			<?php elseif ( 'rule' === $uploads_state ) : ?>
 				<span class="securelite-sev sev-0" style="background:#e5f3ea;color:#1d7a49;padding:2px 8px;border-radius:999px;"><?php esc_html_e( 'Rule found', 'securelite-security' ); ?></span>
 			<?php else : ?>
-				<span class="securelite-sev sev-2"><?php esc_html_e( 'No rule found', 'securelite-security' ); ?></span>
+				<span class="securelite-sev sev-1"><?php esc_html_e( 'No rule found', 'securelite-security' ); ?></span>
 			<?php endif; ?>
 		</p>
+		<?php if ( 'enforced' === $uploads_state ) : ?>
 		<p class="description">
 			<?php
-			printf(
-				/* translators: %s: the uploads folder, relative to the WordPress folder */
-				esc_html__( 'Almost every break-in ends with a PHP file dropped into %s. Refusing PHP there stops it running. This is server configuration, so SecureLite does not change it for you: add one of the rules below (or ask your host to), then run the Attack Simulation to confirm the server enforces it.', 'securelite-security' ),
-				'<code>' . esc_html( $uploads_rel ) . '</code>'
+			echo esc_html(
+				sprintf(
+					/* translators: 1: uploads folder, 2: how long ago the Attack Simulation ran */
+					$uploads_safe
+						? __( 'The Attack Simulation (%2$s ago) confirmed your server refuses PHP in %1$s. Nothing to do.', 'securelite-security' )
+						: __( 'The Attack Simulation (%2$s ago) confirmed your server refuses PHP in %1$s. The block is in your server\'s own setup, not in the uploads .htaccess, so there is nothing to add. Run the simulation again after moving host or changing server settings.', 'securelite-security' ),
+					$uploads_rel,
+					$uploads_at ? human_time_diff( $uploads_at ) : __( 'recently', 'securelite-security' )
+				)
 			);
 			?>
 		</p>
+		<details>
+			<summary><?php esc_html_e( 'Show the rules anyway (for another server or host)', 'securelite-security' ); ?></summary>
+		<?php else : ?>
+		<p class="description">
+			<?php
+			if ( 'runs' === $uploads_state ) {
+				esc_html_e( 'The last Attack Simulation found that PHP runs in this folder, so a file an attacker drops there would run too. Add one of the rules below (or ask your host to), then run the Attack Simulation again.', 'securelite-security' );
+			} else {
+				printf(
+					/* translators: %s: the uploads folder, relative to the WordPress folder */
+					esc_html__( 'Almost every break-in ends with a PHP file dropped into %s. Refusing PHP there stops it running. This is server configuration, so SecureLite does not change it for you: add one of the rules below (or ask your host to), then run the Attack Simulation to confirm the server enforces it. Some hosts already block it in their own setup; the Attack Simulation will show that too.', 'securelite-security' ),
+					'<code>' . esc_html( $uploads_rel ) . '</code>'
+				);
+			}
+			?>
+		</p>
+		<?php endif; ?>
 		<p><strong><?php esc_html_e( 'Apache or LiteSpeed', 'securelite-security' ); ?></strong> —
 			<?php
 			printf(
@@ -424,6 +455,9 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 		<textarea readonly rows="11" class="large-text code" onclick="this.select();"><?php echo esc_textarea( implode( "\n", $hardening->rules() ) ); ?></textarea>
 		<p><strong><?php esc_html_e( 'nginx', 'securelite-security' ); ?></strong> — <?php esc_html_e( 'add to the site\'s server block, above the PHP location, then reload nginx:', 'securelite-security' ); ?></p>
 		<textarea readonly rows="3" class="large-text code" onclick="this.select();"><?php echo esc_textarea( implode( "\n", $hardening->nginx_rules() ) ); ?></textarea>
+		<?php if ( 'enforced' === $uploads_state ) : ?>
+		</details>
+		<?php endif; ?>
 		<p>
 			<a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=securelite-verify' ) ); ?>"><?php esc_html_e( 'Check with Attack Simulation', 'securelite-security' ); ?></a>
 		</p>
