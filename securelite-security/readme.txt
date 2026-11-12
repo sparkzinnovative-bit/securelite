@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.33
+Stable tag: 0.2.34
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,11 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.34 =
+* Fixed: the dashboard said "No rule found" for PHP in the uploads folder even when Attack Simulation had just confirmed that your server refuses it. SecureLite only looked for a rule in the uploads .htaccess, but many hosts block PHP there in their own server setup, which SecureLite cannot read. The dashboard now uses the last Attack Simulation result: "Blocked by your server" when the server refused a PHP file there, with the rules tucked under "Show the rules anyway" in case you move host.
+* Fixed: a rule in the uploads .htaccess that your server ignores showed as "Rule found" in green. If the last Attack Simulation saw PHP run there, the dashboard now says "PHP runs here".
+* If you add or remove the rule after a simulation, the dashboard goes back to checking the file until you run the simulation again.
+
 = 0.2.33 =
 * Fixed: Recovery › Recently modified files called a WordPress update "Targeted — what an injection looks like", because a minor update rewrites only some core files. Changed core files, and wp-signup.php or readme.html in the site root, are now compared with the official WordPress release, using the checksums your last malware scan already downloaded. Files identical to the release are counted as an update and no longer listed; a core file that differs from the release is marked "Altered" and listed on its own. The same applies to a wordpress.org plugin whose checksums were downloaded. This screen makes no request to WordPress.org itself; if nothing has been downloaded yet, it asks you to run a malware scan.
 * Fixed: in WordPress Playground (including the Live Preview on WordPress.org), two Attack Simulation checks said your hosting server or its firewall had refused them and told you to ask your host. Playground runs WordPress inside your browser with no web server, so those two checks cannot run there. They now say so, and that they run normally on a real website.
@@ -311,6 +316,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugins.trac.wordpress.org/browser/securelite-security/trunk/changelog.txt), which also ships in the plugin folder.
 
 == Upgrade Notice ==
+
+= 0.2.34 =
+The dashboard no longer says "No rule found" for PHP in uploads when Attack Simulation confirmed your server blocks it.
 
 = 0.2.33 =
 A WordPress update no longer looks like an injection under Recently modified files; clearer Attack Simulation results in WordPress Playground.
