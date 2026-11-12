@@ -111,6 +111,7 @@ class Plugin {
 			( new Post_Hack() )->hooks();
 			( new Verification() )->hooks();
 			( new Support() )->hooks();
+			( new Exit_Feedback() )->hooks(); // Optional "why are you leaving?"; sends nothing.
 		}
 
 		// Capture baseline once after activation, on first admin load.

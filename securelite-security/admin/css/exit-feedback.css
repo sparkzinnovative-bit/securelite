@@ -1,0 +1,38 @@
+/* SecureLite — exit feedback dialog on the Plugins screen. */
+.securelite-exit {
+	max-width: 520px;
+	width: calc(100% - 40px);
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	padding: 24px 28px;
+	box-shadow: 0 10px 40px rgba(0, 0, 0, .18);
+}
+.securelite-exit::backdrop {
+	background: rgba(0, 0, 0, .45);
+}
+.securelite-exit h2 {
+	margin: 0 0 8px;
+	font-size: 18px;
+}
+.securelite-exit fieldset {
+	margin: 12px 0;
+}
+.securelite-exit fieldset label {
+	display: block;
+	padding: 5px 0;
+}
+.securelite-exit-note,
+.securelite-exit-temporary {
+	color: #50575e;
+	font-size: 12.5px;
+}
+.securelite-exit-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-top: 18px;
+}
+.securelite-exit-actions .button-link {
+	margin-left: auto;
+}

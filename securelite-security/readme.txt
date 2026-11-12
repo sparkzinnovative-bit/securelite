@@ -4,7 +4,7 @@ Tags: security, firewall, malware scanner, brute force, two-factor
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.34
+Stable tag: 0.2.35
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -209,6 +209,8 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 **WordPress.org checksums.** During a malware scan, SecureLite requests the official file checksums for your WordPress release from `https://api.wordpress.org/core/checksums/1.0/` (sending the WordPress version and locale), and for wordpress.org plugins that matched a scanner pattern from `https://downloads.wordpress.org/plugin-checksums/` (sending the plugin's folder name and version). When core files do not match the installed release, it also asks `https://api.wordpress.org/core/version-check/1.7/` for the newest WordPress version (nothing is sent) so it can recognise files from a half-finished update. No site address, user data or file content is sent. Responses are cached for seven days, the newest-version answer for twelve hours. These are WordPress.org services: [Terms of Service](https://wordpress.org/about/terms-of-service/), [Privacy Policy](https://wordpress.org/about/privacy/).
 
+**Optional feedback when deactivating.** When you deactivate SecureLite on the Plugins screen, a box asks why, which you can skip. If you pick a reason and click "Send feedback", your browser opens `https://securelite.app/feedback/` in a new tab, with only the reason and the SecureLite version in the address. The plugin itself makes no request and stores nothing; whatever you type on that page is sent only if you send it there. This is SecureLite's own site: [Privacy Policy](https://securelite.app/privacy), [Terms](https://securelite.app/terms).
+
 == Screenshots ==
 
 1. Attack Simulation — fifteen real attacks run against SecureLite's protections, plus a check that real requests reach them, with an honest pass, not-enabled or failed result for each, and a printable report.
@@ -218,6 +220,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 5. Recovery — log out all sessions, regenerate salts, reset passwords, rename the user 1 account.
 
 == Changelog ==
+
+= 0.2.35 =
+* New: when you deactivate SecureLite, an optional box asks why: for example a lockout, something broken, a conflict, too many emails. "Skip & deactivate" works straight away, and Cancel keeps it active. If you pick a reason and send feedback, securelite.app opens in a new tab so you can say what happened. The plugin itself sends nothing; the tab's address holds only the reason and the SecureLite version. Picking "Only for a moment" just reminds you that your settings are kept.
 
 = 0.2.34 =
 * Fixed: the dashboard said "No rule found" for PHP in the uploads folder even when Attack Simulation had just confirmed that your server refuses it. SecureLite only looked for a rule in the uploads .htaccess, but many hosts block PHP there in their own server setup, which SecureLite cannot read. The dashboard now uses the last Attack Simulation result: "Blocked by your server" when the server refused a PHP file there, with the rules tucked under "Show the rules anyway" in case you move host.
@@ -316,6 +321,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugins.trac.wordpress.org/browser/securelite-security/trunk/changelog.txt), which also ships in the plugin folder.
 
 == Upgrade Notice ==
+
+= 0.2.35 =
+An optional, skippable "why are you deactivating?" box. The plugin sends nothing; your feedback goes only where you send it.
 
 = 0.2.34 =
 The dashboard no longer says "No rule found" for PHP in uploads when Attack Simulation confirmed your server blocks it.
