@@ -1,6 +1,6 @@
 === SecureLite Security – Firewall, Malware Scanner & Attack Simulation ===
 Contributors: naveenfriendly
-Tags: security, firewall, malware scanner, brute force, two-factor
+Tags: limit login attempts, hide login, anti-spam, firewall, malware scanner
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
@@ -8,11 +8,11 @@ Stable tag: 0.2.35
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free firewall, malware scanner, limit login attempts, 2FA and hide login, plus an attack simulation that proves each protection works.
+Free firewall, malware scanner, limit login attempts, hide login, 2FA and anti-spam, plus an attack simulation that proves each protection works.
 
 == Description ==
 
-SecureLite Security is a free WordPress security plugin: a firewall, a malware scanner, brute force protection that limits login attempts, two-factor authentication (2FA) and hide login. It also does one thing other security plugins don't: it proves each of those protections works on your own site, with one click.
+SecureLite Security is a free WordPress security plugin: a firewall, a malware scanner, brute force protection that limits login attempts, hide login (a custom login URL), two-factor authentication (2FA), and comment spam blocking that stops bots without a CAPTCHA. It also does one thing other security plugins don't: it proves each of those protections works on your own site, with one click.
 
 https://www.youtube.com/watch?v=wMXKVXDOcWo
 
@@ -99,6 +99,14 @@ What is different is how you know it works. Attack Simulation runs fifteen real 
 It is also deliberately quiet and private: no account or licence key, no upgrade nags, nothing about your site sent anywhere, and safeguards so you can't lock yourself out.
 
 What it does not do: there is no live threat-intelligence feed (its signatures are updated with each release), and a PHP plugin cannot stop a large DDoS attack. For that, put Cloudflare or your host's firewall in front of the site. SecureLite works alongside both.
+
+= How do I limit login attempts? =
+
+It is on as soon as you activate SecureLite. After 5 wrong passwords, that address is locked out for 15 minutes. If it is locked again within a day it waits at least an hour, and after that at least 24 hours. Change the numbers under **SecureLite > Settings > Login protection**, and add your own address to Trusted IPs if you share an office connection. A locked username still opens for the right password, so nobody can lock you out by knowing your login name.
+
+= How do I hide or change the WordPress login URL? =
+
+Go to **SecureLite > Settings > Login URL**, tick **Hide default login** and choose a login slug. Your login page then lives only at that address, and wp-login.php and wp-admin return "not found" to logged-out visitors. The new address is tested before it is kept and emailed to you. If you ever forget it, see "I'm locked out of my own site" below.
 
 = I'm locked out of my own site. How do I get back in? =
 
@@ -222,6 +230,7 @@ SecureLite does not send telemetry and does not require an account or an API key
 == Changelog ==
 
 = 0.2.35 =
+* The plugin page now names what SecureLite does in the words people search for: limit login attempts, hide login and comment spam blocking. New FAQ answers explain how to limit login attempts and how to change the login URL. No code change for this.
 * New: when you deactivate SecureLite, an optional box asks why: for example a lockout, something broken, a conflict, too many emails. "Skip & deactivate" works straight away, and Cancel keeps it active. If you pick a reason and send feedback, securelite.app opens in a new tab so you can say what happened. The plugin itself sends nothing; the tab's address holds only the reason and the SecureLite version. Picking "Only for a moment" just reminds you that your settings are kept.
 
 = 0.2.34 =
