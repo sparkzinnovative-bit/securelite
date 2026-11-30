@@ -308,6 +308,96 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 		<?php endif; ?>
 	<?php endif; ?>
 
+	<?php
+	$st      = Server_Time::summary( 1 );
+	$st_days = 1;
+	if ( $st['samples'] < 20 ) {
+		$st      = Server_Time::summary( 7 );
+		$st_days = 7;
+	}
+	$st_names = array(
+		'person'      => __( 'People', 'securelite-security' ),
+		'logged_in'   => __( 'Logged-in users', 'securelite-security' ),
+		'search_bot'  => __( 'Search engines', 'securelite-security' ),
+		'ai_bot'      => __( 'AI scrapers', 'securelite-security' ),
+		'other_bot'   => __( 'Other bots and scripts', 'securelite-security' ),
+		'turned_away' => __( 'Turned away by SecureLite', 'securelite-security' ),
+	);
+	$st_kinds = array(
+		'page'    => __( 'Pages', 'securelite-security' ),
+		'search'  => __( 'Searches', 'securelite-security' ),
+		'404'     => __( 'Pages not found (404)', 'securelite-security' ),
+		'feed'    => __( 'Feeds', 'securelite-security' ),
+		'login'   => __( 'Login page', 'securelite-security' ),
+		'comment' => __( 'Comment posts', 'securelite-security' ),
+		'xmlrpc'  => __( 'XML-RPC', 'securelite-security' ),
+		'ajax'    => __( 'admin-ajax', 'securelite-security' ),
+		'rest'    => __( 'REST API', 'securelite-security' ),
+		'cron'    => __( 'Scheduled tasks (cron)', 'securelite-security' ),
+		'admin'   => __( 'Admin screens', 'securelite-security' ),
+	);
+	$st_total = max( 1, (int) $st['ms'] );
+	?>
+	<div class="securelite-card">
+		<h2><?php esc_html_e( 'Where your server time went', 'securelite-security' ); ?></h2>
+		<?php if ( $st['samples'] < 20 ) : ?>
+			<p class="description">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %d: number of requests measured so far */
+						_n( 'Collecting: %d request measured so far. This fills in as visitors arrive.', 'Collecting: %d requests measured so far. This fills in as visitors arrive.', (int) $st['samples'], 'securelite-security' ),
+						(int) $st['samples']
+					)
+				);
+				?>
+			</p>
+		<?php else : ?>
+			<p class="description">
+				<?php
+				echo esc_html(
+					1 === $st_days
+						/* translators: %d: requests measured */
+						? sprintf( __( 'Today, from %d measured requests.', 'securelite-security' ), (int) $st['samples'] )
+						/* translators: %d: requests measured */
+						: sprintf( __( 'Last 7 days, from %d measured requests.', 'securelite-security' ), (int) $st['samples'] )
+				);
+				?>
+			</p>
+			<table class="widefat striped">
+				<thead><tr><th><?php esc_html_e( 'Who used it', 'securelite-security' ); ?></th><th><?php esc_html_e( 'Share of server time', 'securelite-security' ); ?></th></tr></thead>
+				<tbody>
+				<?php foreach ( $st['by_sender'] as $st_k => $st_ms ) : ?>
+					<?php
+					if ( $st_ms <= 0 ) {
+						continue;
+					}
+					$st_pct = (int) round( 100 * $st_ms / $st_total );
+					?>
+					<tr><td><?php echo esc_html( $st_names[ $st_k ] ); ?></td><td><span style="display:inline-block;height:8px;border-radius:4px;background:#1d7a49;vertical-align:middle;width:<?php echo (int) max( 2, $st_pct ); ?>px;max-width:100px"></span> <?php echo esc_html( max( 1, $st_pct ) . '%' ); ?></td></tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+			<table class="widefat striped" style="margin-top:10px">
+				<thead><tr><th><?php esc_html_e( 'Kind of request', 'securelite-security' ); ?></th><th><?php esc_html_e( 'Share', 'securelite-security' ); ?></th><th><?php esc_html_e( 'Average time', 'securelite-security' ); ?></th><th><?php esc_html_e( 'Average queries', 'securelite-security' ); ?></th></tr></thead>
+				<tbody>
+				<?php foreach ( array_slice( $st['by_kind'], 0, 5, true ) as $st_k => $st_r ) : ?>
+					<tr>
+						<td><?php echo esc_html( isset( $st_kinds[ $st_k ] ) ? $st_kinds[ $st_k ] : $st_k ); ?></td>
+						<td><?php echo esc_html( max( 1, (int) round( 100 * $st_r['ms'] / $st_total ) ) . '%' ); ?></td>
+						<td><?php echo esc_html( (int) round( $st_r['ms'] / max( 1, $st_r['n'] ) ) . ' ms' ); ?></td>
+						<td><?php echo esc_html( (int) round( $st_r['queries'] / max( 1, $st_r['n'] ) ) ); ?></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+			<?php if ( $st['by_sender']['ai_bot'] / $st_total >= 0.25 ) : ?>
+				<p><strong><?php esc_html_e( 'AI scrapers are a large share.', 'securelite-security' ); ?></strong> <?php esc_html_e( 'If your site is on Cloudflare, its free plan can block AI crawlers before they reach your server (Security, then Bots).', 'securelite-security' ); ?></p>
+			<?php endif; ?>
+		<?php endif; ?>
+		<p class="description"><?php esc_html_e( 'Measured on one request in 20 that reaches WordPress. Pages answered by a page cache or a CDN such as Cloudflare, and load outside WordPress, are not seen here. Nothing about these requests leaves your site.', 'securelite-security' ); ?></p>
+	</div>
+
 	<div class="securelite-card">
 		<h2><?php esc_html_e( 'Rate limiting', 'securelite-security' ); ?></h2>
 		<p>

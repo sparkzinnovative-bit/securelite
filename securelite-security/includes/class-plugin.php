@@ -44,6 +44,11 @@ class Plugin {
 			return;
 		}
 
+		// Where the server time goes: one request in 20 measured at shutdown,
+		// totals kept on this site only. Hooked before the rate limiter so the
+		// requests it turns away are counted too.
+		( new Server_Time() )->hooks();
+
 		// Rate limiting runs first so abusive requests are dropped before any
 		// of the heavier work below.
 		if ( securelite_setting( 'rate_limit', 1 ) ) {
