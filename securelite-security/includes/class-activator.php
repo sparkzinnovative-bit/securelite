@@ -105,9 +105,8 @@ class Activator {
 	 */
 	private static function take_upgrade_lock() {
 		global $wpdb;
-		$sql = "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')";
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- atomic lock on the plugin's own option; the table name is WordPress's.
-		if ( 1 === (int) $wpdb->query( $wpdb->prepare( $sql, self::UPGRADE_LOCK, (string) time() ) ) ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- atomic lock on the plugin's own option.
+		if ( 1 === (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $wpdb->options, self::UPGRADE_LOCK, (string) time() ) ) ) {
 			wp_cache_delete( 'notoptions', 'options' );
 			return true;
 		}

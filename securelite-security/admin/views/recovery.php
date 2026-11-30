@@ -303,7 +303,7 @@ $post    = esc_url( admin_url( 'admin-post.php' ) );
 										printf(
 											/* translators: %d: number of further changed files not listed */
 											esc_html__( '…and %d more', 'securelite-security' ),
-											$sl_remaining - count( $g['samples'] )
+											(int) ( $sl_remaining - count( $g['samples'] ) )
 										);
 										?>
 									</span>

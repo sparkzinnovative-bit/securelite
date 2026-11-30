@@ -314,7 +314,7 @@ function securelite_is_playground() {
 	if ( function_exists( 'post_message_to_js' ) ) {
 		return true;
 	}
-	$software = isset( $_SERVER['SERVER_SOFTWARE'] ) ? (string) $_SERVER['SERVER_SOFTWARE'] : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared to a fixed prefix, never stored or output.
+	$software = isset( $_SERVER['SERVER_SOFTWARE'] ) ? (string) wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- compared to a fixed prefix, never stored or output.
 	return 0 === stripos( $software, 'PHP.wasm' );
 }
 

@@ -27,6 +27,7 @@ namespace {
 	function get_option( $k, $d = false ) { return $GLOBALS['opts'][ $k ] ?? $d; }
 	function is_multisite() { return false; }
 	function get_site_option( $k, $d = false ) { return $d; }
+	function get_site_transient( $k ) { return false; } // Read by the update-check part of the fingerprint (0.2.36).
 	function get_theme_root() { return $GLOBALS['tmp'] . '/themes'; }
 	function wp_json_encode( $v ) { return json_encode( $v ); }
 	function wp_doing_ajax() { return $GLOBALS['ajax']; }

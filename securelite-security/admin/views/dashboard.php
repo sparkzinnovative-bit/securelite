@@ -416,9 +416,10 @@ $sl_offset = ( null === $score ) ? $sl_circ : $sl_circ * ( 1 - ( max( 0, min( 10
 			<?php
 			echo esc_html(
 				sprintf(
-					/* translators: 1: uploads folder, 2: how long ago the Attack Simulation ran */
 					$uploads_safe
+						/* translators: 1: uploads folder, 2: how long ago the Attack Simulation ran */
 						? __( 'The Attack Simulation (%2$s ago) confirmed your server refuses PHP in %1$s. Nothing to do.', 'securelite-security' )
+						/* translators: 1: uploads folder, 2: how long ago the Attack Simulation ran */
 						: __( 'The Attack Simulation (%2$s ago) confirmed your server refuses PHP in %1$s. The block is in your server\'s own setup, not in the uploads .htaccess, so there is nothing to add. Run the simulation again after moving host or changing server settings.', 'securelite-security' ),
 					$uploads_rel,
 					$uploads_at ? human_time_diff( $uploads_at ) : __( 'recently', 'securelite-security' )

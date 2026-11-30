@@ -428,9 +428,10 @@ class Notifier {
 		$one  = 1 === count( $on );
 
 		$intro = sprintf(
-			/* translators: 1: features turned on, e.g. "login protection and two-factor login", 2: site name */
 			$one
+				/* translators: 1: features turned on, e.g. "login protection and two-factor login", 2: site name */
 				? __( 'You have turned on %1$s for %2$s. It keeps attackers out, and it can occasionally keep you out too — on a new phone, a new network, after losing your authenticator app, or after forgetting a custom login address.', 'securelite-security' )
+				/* translators: 1: features turned on, e.g. "login protection and two-factor login", 2: site name */
 				: __( 'You have turned on %1$s for %2$s. They keep attackers out, and they can occasionally keep you out too — on a new phone, a new network, after losing your authenticator app, or after forgetting a custom login address.', 'securelite-security' ),
 			$what,
 			$site
@@ -481,9 +482,10 @@ class Notifier {
 				),
 				'settings'  => '',
 				'footer'    => sprintf(
-					/* translators: 1: site name, 2: features turned on */
 					$one
+						/* translators: 1: site name, 2: features turned on */
 						? __( 'Sent once by SecureLite Security from your own site, %1$s, when %2$s was turned on. It will not be sent again.', 'securelite-security' )
+						/* translators: 1: site name, 2: features turned on */
 						: __( 'Sent once by SecureLite Security from your own site, %1$s, when %2$s were turned on. It will not be sent again.', 'securelite-security' ),
 					$site,
 					$what

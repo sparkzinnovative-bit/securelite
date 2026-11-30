@@ -2,9 +2,9 @@
 Contributors: naveenfriendly
 Tags: limit login attempts, hide login, anti-spam, firewall, malware scanner
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.2.35
+Stable tag: 0.2.36
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -229,6 +229,11 @@ SecureLite does not send telemetry and does not require an account or an API key
 
 == Changelog ==
 
+= 0.2.36 =
+* Tested with WordPress 7.2, including its new way of uploading images (resized in your browser before they reach the site). SecureLite still checks every uploaded file.
+* The "updates waiting" notice now refreshes the next time you open a SecureLite page after WordPress checks for updates, instead of at the moment of the check. SecureLite still only reads what WordPress already found and never checks for updates itself.
+* Code tidy-ups from the WordPress.org Plugin Check: clearer notes for translators, stricter escaping of one number on the Recovery screen, and a safer way of writing one database query. No change to how protection works.
+
 = 0.2.35 =
 * The plugin page now names what SecureLite does in the words people search for: limit login attempts, hide login and comment spam blocking. New FAQ answers explain how to limit login attempts and how to change the login URL. No code change for this.
 * New: when you deactivate SecureLite, an optional box asks why: for example a lockout, something broken, a conflict, too many emails. "Skip & deactivate" works straight away, and Cancel keeps it active. If you pick a reason and send feedback, securelite.app opens in a new tab so you can say what happened. The plugin itself sends nothing; the tab's address holds only the reason and the SecureLite version. Picking "Only for a moment" just reminds you that your settings are kept.
@@ -330,6 +335,9 @@ SecureLite does not send telemetry and does not require an account or an API key
 Older versions (0.2.21 and earlier) are listed in [changelog.txt](https://plugins.trac.wordpress.org/browser/securelite-security/trunk/changelog.txt), which also ships in the plugin folder.
 
 == Upgrade Notice ==
+
+= 0.2.36 =
+Ready for WordPress 7.2. Small code tidy-ups; protection works the same.
 
 = 0.2.35 =
 An optional, skippable "why are you deactivating?" box. The plugin sends nothing; your feedback goes only where you send it.

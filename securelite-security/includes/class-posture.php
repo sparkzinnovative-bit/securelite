@@ -49,11 +49,9 @@ class Posture {
 			add_action( $hook, array( __CLASS__, 'rescan_later' ) );
 		}
 		// The waiting-updates advisory follows WordPress's own update check:
-		// when WordPress refreshes its list of available updates, the count
-		// is refreshed with it. SecureLite never checks for updates itself.
-		foreach ( array( 'set_site_transient_update_plugins', 'set_site_transient_update_themes', 'set_site_transient_update_core' ) as $hook ) {
-			add_action( $hook, array( __CLASS__, 'rescan_later' ) );
-		}
+		// the time of WordPress's last check is part of the fingerprint below,
+		// so the next SecureLite page after a refresh rescans. SecureLite never
+		// checks for updates itself and never hooks the update routines.
 		// …and SecureLite's own pages check for anything removed outside
 		// WordPress (FTP, the host's file manager), before reading the findings.
 		add_action( 'admin_init', array( $this, 'rescan_if_extensions_changed' ) );
@@ -144,8 +142,23 @@ class Posture {
 			is_multisite() ? array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) : array(),
 			(string) get_option( 'stylesheet' ),
 			(string) get_option( 'template' ),
+			self::update_check_times(),
 		);
 		return md5( (string) wp_json_encode( $parts ) );
+	}
+
+	/**
+	 * When WordPress last refreshed its lists of available updates. Read only.
+	 *
+	 * @return array
+	 */
+	private static function update_check_times() {
+		$out = array();
+		foreach ( array( 'update_plugins', 'update_themes', 'update_core' ) as $name ) {
+			$tx    = get_site_transient( $name );
+			$out[] = is_object( $tx ) && isset( $tx->last_checked ) ? (int) $tx->last_checked : 0;
+		}
+		return $out;
 	}
 
 	/**

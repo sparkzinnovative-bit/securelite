@@ -374,7 +374,7 @@ class Comment_Shield {
 	public static function clear_page_caches() {
 		$done = array();
 		if ( has_action( 'litespeed_purge_all' ) ) {
-			do_action( 'litespeed_purge_all' );
+			do_action( 'litespeed_purge_all' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- that cache plugin's own documented purge action.
 			$done[] = 'LiteSpeed Cache';
 		}
 		if ( function_exists( 'rocket_clean_domain' ) ) {
@@ -394,11 +394,11 @@ class Comment_Shield {
 			$done[] = 'SiteGround Speed Optimizer';
 		}
 		if ( has_action( 'breeze_clear_all_cache' ) ) {
-			do_action( 'breeze_clear_all_cache' );
+			do_action( 'breeze_clear_all_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- that cache plugin's own documented purge action.
 			$done[] = 'Breeze';
 		}
 		if ( has_action( 'cache_enabler_clear_complete_cache' ) ) {
-			do_action( 'cache_enabler_clear_complete_cache' );
+			do_action( 'cache_enabler_clear_complete_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- that cache plugin's own documented purge action.
 			$done[] = 'Cache Enabler';
 		}
 		/**

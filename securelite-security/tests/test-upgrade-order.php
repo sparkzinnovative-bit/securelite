@@ -48,6 +48,7 @@ namespace {
 		public function prepare( $sql, ...$args ) { return array( $sql, $args ); }
 		public function query( $q ) {
 			list( $sql, $args ) = $q;
+			if ( false !== strpos( $sql, '%i' ) ) { array_shift( $args ); } // Table name passed as %i (0.2.36).
 			if ( 0 === strpos( $sql, 'INSERT IGNORE' ) ) {
 				if ( isset( $GLOBALS['wpopts'][ $args[0] ] ) ) { return 0; }
 				$GLOBALS['wpopts'][ $args[0] ] = $args[1];
